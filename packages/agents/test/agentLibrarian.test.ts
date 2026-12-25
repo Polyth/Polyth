@@ -45,7 +45,8 @@ function library(t: TestContext, archiveName = "runs.sqlite") {
   };
   /** Pages of the archive's whole run list that were read. */
   const pages = { read: 0 };
-  const librarian = createLibrarian({
+  /** A librarian with nothing remembered, as after a restart. */
+  const start = () => createLibrarian({
     cells,
     runsOf: (task, sessionId) => {
       const older = archive.bySession(task.id, sessionId);
@@ -61,8 +62,9 @@ function library(t: TestContext, archiveName = "runs.sqlite") {
     },
     now: () => clock.now,
   });
+  const librarian = start();
   t.after(() => librarian.stop());
-  return { file, archiveFile, cells, archive, clock, model, pages, librarian };
+  return { file, archiveFile, cells, archive, clock, model, pages, librarian, start };
 }
 
 /** Keep everyone else out of a file, readers too: in WAL mode only an exclusive holder does. */
@@ -362,10 +364,59 @@ test("backfill is not done until the archive could be read too", async (t) => {
   assert.equal(cells.get("a1", "s1"), undefined);
 
   other.close();
-  await librarian.tick([task]);
+  // The agent that could not be read waits its turn.
+  for (let i = 0; i < 10; i += 1) await librarian.tick([task]);
   assert.match(cells.get("a1", "s1")!.capsule!, /Older/);
   assert.match(cells.get("a1", "s2")!.capsule!, /How it began[^]*Newer/, "what was made without the archive is made again");
   assert.equal(model.calls.length, 0);
+});
+
+test("a summary backfilled without the archive is made again after a restart", async (t) => {
+  const { archiveFile, cells, archive, librarian, model, start } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  // s3 has nothing to say without the archive.
+  const task = agentOf([said("r2", "s2", START, "Newer"), run("r3", "s3", START, { signal: "quiet" })]);
+  archive.put("a1", said("r0", "s2", START - MINUTE, "How it began"));
+  archive.put("a1", said("r1", "s3", START - MINUTE, "What was asked"));
+  archive.close();
+  const other = lockOut(t, archiveFile);
+  await librarian.tick([task]);
+  const read = () => ["s2", "s3"].map((id) => cells.get("a1", id)!);
+  assert.deepEqual(read().map((cell) => cell.capsuleSource), ["runs-partial", "runs-partial"]);
+  librarian.stop();
+
+  other.close();
+  const restarted = start();
+  t.after(() => restarted.stop());
+  await restarted.tick([task]);
+  const [began, asked] = read();
+  assert.match(began!.capsule!, /How it began[^]*Newer/);
+  assert.match(asked!.capsule!, /What was asked/);
+  assert.deepEqual([began!.capsuleSource, asked!.capsuleSource], ["runs", "runs"]);
+  assert.equal(model.calls.length, 0);
+});
+
+test("an agent whose archive cannot be read does not hold the backfill, and is tried every 10th tick", async (t) => {
+  const { cells, archive, librarian } = library(t);
+  const page = archive.page.bind(archive);
+  const tried: string[] = [];
+  t.mock.method(archive, "page", (agentId: string, after: string, limit: number) => {
+    tried.push(agentId);
+    return agentId === "a1" ? undefined : page(agentId, after, limit);
+  });
+  const [x, y] = ["a1", "a2"].map((id) => agentOf([run("r1", "s1", START)], { id }));
+  // As the server ticks: one agent at a time, all of them sharing what one tick may do.
+  const serverTick = async () => {
+    const share = { ask: true, backfill: true };
+    for (const task of [x!, y!]) await librarian.tick([task], share);
+  };
+  await serverTick();
+  await serverTick();
+  assert.equal(cells.get("a2", "s1")?.state, "digested");
+  for (let i = 2; i < 10; i += 1) await serverTick();
+  assert.deepEqual(tried, ["a1", "a2"], "not again within ten ticks");
+  await serverTick();
+  assert.deepEqual(tried, ["a1", "a2", "a1"]);
 });
 
 test("backfill makes summaries only for sessions without a cell, and lets others work in between", async (t) => {
@@ -430,6 +481,29 @@ test("a summary made while the archive was locked is not the last word", async (
   await librarian.tick([task]);
   assert.match(model.calls[0]!.prompt, /How it began/);
   assert.equal(cells.get("a1", "s1")!.capsule, "From the model");
+});
+
+test("ticks that could not ask the model for a locked archive use up none of its attempts", async (t) => {
+  const { archiveFile, cells, archive, clock, librarian, model } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  const task = agentOf([said("r1", "s1", START, "Book the train")]);
+  archive.put("a1", run("r0", "s0", START));
+  archive.close();
+  cells.open("a1", "s1", START);
+  cells.close("a1", "s1", START, "asked");
+  const other = lockOut(t, archiveFile);
+  for (let i = 0; i < 5; i += 1) {
+    await librarian.tick([task]);
+    assert.ok(cells.get("a1", "s1")!.digestNextAt! > clock.now, "put off all the same");
+    clock.now += 160 * MINUTE;
+  }
+  assert.equal(model.calls.length, 0);
+  other.close();
+  model.reply = async () => { throw new Error("no model"); };
+  // The backfill that met the lock has its own wait; this one is about the digest.
+  await librarian.tick([task]);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([model.calls.length, cell.state, cell.digestAttempts], [1, "closed", 1]);
 });
 
 test("without a small model no attempt or call is used up, and it is tried in an hour", async (t) => {

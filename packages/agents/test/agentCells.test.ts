@@ -265,13 +265,55 @@ test("a version 1 file gets the renamed column, with its rows", (t) => {
     capsule: "Earlier", capsuleSource: "runs", digestAttempts: 0,
   });
   const once = read();
-  assert.equal(RUNS_SCHEMA_VERSION, 2);
-  assert.equal(once.version, 2);
+  assert.equal(once.version, RUNS_SCHEMA_VERSION);
   assert.ok(once.columns.includes("base_tokens") && !once.columns.includes("used_tokens"));
   const again = storeAt(t, file);
   assert.equal(again.get("a1", "s1")?.capsule, "Earlier");
   assert.deepEqual(read(), once, "opening it again changes nothing");
   assert.equal(again.setBase("a1", "s1", 9), 9);
+});
+
+test("a version 2 file gets the index for reading runs by session, with its rows", (t) => {
+  const file = runsFile(t);
+  const run = { runId: "r1", sessionId: "s1", status: "ok" };
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE runs (
+      agent_id TEXT NOT NULL, run_id TEXT NOT NULL, data TEXT NOT NULL,
+      PRIMARY KEY (agent_id, run_id)
+    );
+    PRAGMA user_version = 2;
+  `);
+  old.prepare("INSERT INTO runs VALUES (?, ?, ?)").run("a1", "r1", JSON.stringify(run));
+  old.close();
+
+  const prepare = t.mock.method(DatabaseSync.prototype, "prepare");
+  const archive = new RunArchive(file);
+  t.after(() => archive.close());
+  assert.deepEqual(archive.bySession("a1", "s1"), [run as unknown as ScheduleRunRecord]);
+  const query = prepare.mock.calls.map((call) => String(call.arguments[0])).find((sql) => sql.includes("json_extract") && sql.startsWith("SELECT"))!;
+  prepare.mock.restore();
+
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  const schema = () => ({
+    version: db.prepare("PRAGMA user_version").get()!.user_version,
+    objects: db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY name").all(),
+    rows: db.prepare("SELECT * FROM runs").all(),
+  });
+  const once = schema();
+  assert.equal(RUNS_SCHEMA_VERSION, 3);
+  assert.equal(once.version, 3);
+  assert.equal(once.rows.length, 1);
+  assert.ok(!once.objects.some((object) => object.name === "cells"), "the step from 2 only adds the index");
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all("a1", "s1").map((row) => String(row.detail)).join("\n");
+  assert.match(plan, /runs_session/);
+
+  const again = new RunArchive(file);
+  t.after(() => again.close());
+  assert.equal(again.bySession("a1", "s1")?.length, 1);
+  ensureRunsSchema(db);
+  assert.deepEqual(schema(), once, "opening it again changes nothing");
 });
 
 test("the archive makes the cell tables too, and a newer version is not lowered", (t) => {

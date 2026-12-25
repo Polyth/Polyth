@@ -29,6 +29,8 @@ const BATCH = 200;
 const HANDOVER_CELLS = 3;
 /** Of this many newest cells: those no run went on in are not counted. */
 const HANDOVER_LOOK = 20;
+/** An agent whose archive could not be read is backfilled again on this many-th tick after. */
+const BACKFILL_RETRY_TICKS = 10;
 
 /** `whole` is false when the archive could not be read now. */
 export interface KnownRuns { runs: ScheduleRunRecord[]; whole: boolean }
@@ -109,8 +111,8 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return { runs: runs.map(cleanRun), whole };
   };
   const backfilled = new Set<string>();
-  /** Sessions backfilled while the archive could not be read, by agent: summarised again once it can. */
-  const partly = new Map<string, Set<string>>();
+  /** Ticks still to pass over an agent whose archive could not be read. */
+  const backfillWait = new Map<string, number>();
   const removed = new Set<string>();
   /** Model calls under way, by cell: a second caller waits for the same answer. */
   const asking = new Map<string, Promise<void>>();
@@ -122,13 +124,19 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   /** Cells for the sessions that have none, once per process: done when the
    *  cells, the document and the archive were all read and the cells are
    *  there. Only the timer does this, a batch at a time: an archive can hold
-   *  years of runs. */
+   *  years of runs. An archive that cannot be read leaves the tick's backfill
+   *  to the next agent. */
   const backfill = async (task: ScheduleTask, share: TickShare): Promise<void> => {
-    if (!share.backfill || backfilled.has(task.id)) return;
+    if (backfilled.has(task.id)) return;
+    // Counted per agent: the server may tick them one at a time.
+    const wait = backfillWait.get(task.id);
+    if (wait) backfillWait.set(task.id, wait - 1);
+    if (wait || !share.backfill) return;
     const known = cells.sessionIds(task.id);
-    if (!known) return;
+    // Summarised without the archive, also before a restart: made again with it.
+    const again = cells.partialIds(task.id);
+    if (!known || !again) return;
     share.backfill = false;
-    const again = partly.get(task.id) ?? new Set<string>();
     const wanted = (run: ScheduleRunRecord): boolean =>
       run.sessionId !== undefined && (!known.has(run.sessionId) || again.has(run.sessionId));
     // The document first: a run archived meanwhile is in one or the other.
@@ -138,7 +146,11 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     let whole = false;
     for (let after = ""; !whole;) {
       const page = deps.archived(task, after, BATCH);
-      if (!page) break;
+      if (!page) {
+        share.backfill = true;
+        backfillWait.set(task.id, BACKFILL_RETRY_TICKS - 1);
+        break;
+      }
       for (const run of page) if (wanted(run) && !here.has(run.runId)) runs.push(run);
       whole = page.length < BATCH;
       after = page.at(-1)?.runId ?? after;
@@ -146,19 +158,22 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       if (!serves(task)) return;
     }
     const sessions = [...runsBySession(runs)];
-    if (!whole) partly.set(task.id, new Set([...again, ...sessions.map(([sessionId]) => sessionId)]));
     for (let from = 0; from < sessions.length; from += BATCH) {
       const found = sessions.slice(from, from + BATCH).map(([sessionId, its]) => ({
         sessionId,
         openedAt: Math.min(...its.map((run) => run.startedAt)),
         movedAt: lastMoved(its),
         capsule: capsuleFromRuns(its.map(cleanRun), zoneOf(task)),
+        // Marked even with nothing to say: the archive may have something.
+        ...(whole ? {} : { capsuleSource: "runs-partial" as const }),
       }));
       cells.backfill(task.id, found);
       for (const { sessionId, capsule } of found) {
-        if (!capsule || !again.has(sessionId)) continue;
-        const cell = cells.get(task.id, sessionId);
-        if (cell && cell.capsuleSource !== "model") cells.setCapsule(task.id, sessionId, capsule, "runs");
+        if (!whole || !again.has(sessionId)) continue;
+        // A run may have summarised it since it was listed.
+        if (cells.get(task.id, sessionId)?.capsuleSource === "runs-partial") {
+          cells.setCapsule(task.id, sessionId, capsule ?? "", "runs");
+        }
       }
       await breath();
       if (!serves(task)) return;
@@ -172,7 +187,6 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       }
     }
     if (!whole) return;
-    partly.delete(task.id);
     backfilled.add(task.id);
   };
 
@@ -208,12 +222,17 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   };
 
   /** Try again later. After the last attempt what the cell has stands, unless
-   *  that was made without the archive (`whole` false). */
+   *  that was made without the archive (`whole` false): then no model was
+   *  asked, and no attempt is counted. */
   const failed = (cell: AgentCell, whole = true): void => {
     if (!unmoved(cell)) return;
-    if (!whole || cell.digestAttempts + 1 < DIGEST_ATTEMPTS) {
-      const wait = RETRY_MS * 2 ** Math.min(cell.digestAttempts, DIGEST_ATTEMPTS - 1);
-      cells.digestFailed(cell.agentId, cell.sessionId, deps.now() + wait);
+    const nextAt = deps.now() + RETRY_MS * 2 ** Math.min(cell.digestAttempts, DIGEST_ATTEMPTS - 1);
+    if (!whole) {
+      cells.digestLater(cell.agentId, cell.sessionId, nextAt);
+      return;
+    }
+    if (cell.digestAttempts + 1 < DIGEST_ATTEMPTS) {
+      cells.digestFailed(cell.agentId, cell.sessionId, nextAt);
       return;
     }
     const { capsule = "", capsuleSource = "runs" } = cells.get(cell.agentId, cell.sessionId) ?? cell;

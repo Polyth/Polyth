@@ -11,7 +11,10 @@ import { runLines, type RunLine } from "./runEntries.ts";
 export const archiveFileFor = (documentFile: string): string => join(dirname(documentFile), "runs.sqlite");
 
 /** The version of the file's tables; a file from before versions is 0. */
-export const RUNS_SCHEMA_VERSION = 2;
+export const RUNS_SCHEMA_VERSION = 3;
+
+/** The expression must stay as `bySession` asks for it, or the index is not used. */
+const BY_SESSION_INDEX = "CREATE INDEX IF NOT EXISTS runs_session ON runs (agent_id, json_extract(data, '$.sessionId'))";
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS runs (
@@ -24,6 +27,7 @@ const SCHEMA = `
     PRIMARY KEY (agent_id, id)
   );
   CREATE INDEX IF NOT EXISTS lines_at ON lines (agent_id, at);
+  ${BY_SESSION_INDEX};
   CREATE TABLE IF NOT EXISTS cells (
     agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
     opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
@@ -41,7 +45,7 @@ const SCHEMA = `
 const versionOf = (db: DatabaseSync): number => Number(db.prepare("PRAGMA user_version").get()!.user_version);
 
 /** Bring the file to this version, whole or not at all. It only adds tables
- *  and renames a column nothing had written, so nothing archived is touched. */
+ *  and indexes and renames a column nothing had written, so nothing archived is touched. */
 export function ensureRunsSchema(db: DatabaseSync): void {
   if (versionOf(db) >= RUNS_SCHEMA_VERSION) return;
   db.exec("BEGIN IMMEDIATE");
@@ -49,8 +53,11 @@ export function ensureRunsSchema(db: DatabaseSync): void {
     // Another handle may have done it while this one waited for the lock.
     const version = versionOf(db);
     if (version < RUNS_SCHEMA_VERSION) {
-      if (version === 1) db.exec("ALTER TABLE cells RENAME COLUMN used_tokens TO base_tokens");
-      db.exec(SCHEMA);
+      if (version === 2) db.exec(BY_SESSION_INDEX);
+      else {
+        if (version === 1) db.exec("ALTER TABLE cells RENAME COLUMN used_tokens TO base_tokens");
+        db.exec(SCHEMA);
+      }
       db.exec(`PRAGMA user_version = ${RUNS_SCHEMA_VERSION}`);
     }
     db.exec("COMMIT");
