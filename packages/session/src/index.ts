@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { installWorkspaceReferences, projectionUsesWorkspace, workspaceReferences } from "./workspaceReferences.ts";
 
-import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson, stripRecoveryContextBlocks } from "@polyth/contracts";
+import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_PURPOSE_CONVERSATION, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson, stripRecoveryContextBlocks } from "@polyth/contracts";
+import { createProjectionRows } from "./projectionRows.ts";
 import { withImmediateTransaction, type SyncOnly } from "./syncTransaction.ts";
 import { REPOSITORY_SCOPE_ID_MAX, sessionRepositoryScope, type SessionRepositoryScope, type SessionWorkspace } from "@polyth/contracts/workspace";
 import type {
@@ -2118,7 +2119,7 @@ export function createStore(dbPath: string): Store {
           });
         }
         const prepared = prep(
-          "SELECT * FROM events WHERE session_id = ? AND type = 'mutation/prepared' AND json_extract(data, '$.operationId') = ? ORDER BY seq LIMIT 1",
+          "SELECT * FROM events INDEXED BY idx_events_session_type WHERE session_id = ? AND type = 'mutation/prepared' AND json_extract(data, '$.operationId') = ? ORDER BY seq LIMIT 1",
         ).get(operation.sessionId, operation.operationId) as unknown as Row | undefined;
         if (!prepared) throw Object.assign(new Error("durable operation has no preparation event"), { code: "corrupt-operation" });
         const preparedData = JSON.parse(prepared.data) as { clientRequestFingerprint?: unknown };
@@ -2347,9 +2348,13 @@ export function createStore(dbPath: string): Store {
 
   const bindingEpoch = (binding: PersistedRuntimeBinding): number => binding.epoch ?? 0;
 
-  const priorEpochEvents = (sessionId: string): SessionEvent[] =>
-    (prep("SELECT * FROM events WHERE session_id = ? ORDER BY seq")
-      .all(sessionId) as unknown as Row[]).map(rowToEvent);
+  /** Every type the two readers below look at; the rest of the log stays unread. */
+  const EPOCH_STATE_TYPES = JSON.stringify([
+    "permission/requested", "permission/resolved", "permission/expired",
+    "question/asked", "question/answered", "question/expired",
+    "secret/requested", "secret/resolved", "secret/expired",
+    "task/snapshot", "subagent/snapshot",
+  ]);
 
   const appendEpochRequestExpirations = (
     sessionId: string,
@@ -2480,7 +2485,7 @@ export function createStore(dbPath: string): Store {
       }
       const oldEpoch = bindingEpoch(currentBinding);
       const replacement = input.replacementBinding;
-      const priorEvents = priorEpochEvents(input.sessionId);
+      const priorEvents = eventsByType(input.sessionId, EPOCH_STATE_TYPES);
       if (
         !Number.isSafeInteger(replacement.epoch)
         || replacement.epoch !== oldEpoch + 1
@@ -2972,9 +2977,31 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve(row?.type === "turn/started" ? "started" : row?.type === "turn/stopped" ? "stopped" : undefined);
   }
 
+  /** Events of these types (a JSON list) in log order, found by type. Ordered
+   *  by `seq` alone, SQLite reads the whole log for them, mostly from disk. */
+  function eventsByType(sessionId: string, types: string, afterSeq = 0, throughSeq = Number.MAX_SAFE_INTEGER, limit = -1): SessionEvent[] {
+    const rows = prep(`SELECT e.* FROM (
+        SELECT rowid AS id, seq FROM events INDEXED BY idx_events_session_type
+        WHERE session_id = ? AND type IN (SELECT value FROM json_each(?)) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?
+      ) found CROSS JOIN events e ON e.rowid = found.id ORDER BY found.seq`)
+      .all(sessionId, types, afterSeq, throughSeq, limit) as unknown as Row[];
+    return rows.map(rowToEvent);
+  }
+
   function eventsOfTypes(sessionId: string, types: readonly string[], afterSeq: number, throughSeq: number, limit = 500): Promise<SessionEvent[]> {
     if (!types.length) return Promise.resolve([]);
     if (types.length > 64 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw Object.assign(new Error("invalid fact query"), { code: "invalid-input" });
+    // In log order SQLite reads until the page is full, and types a chat hardly
+    // holds never fill it, so those are found by type. A range no longer than a
+    // page is read as it is.
+    if (throughSeq - afterSeq > TYPED_READ_ROWS) {
+      const wanted = JSON.stringify(types);
+      const { held } = prep(`SELECT COUNT(*) AS held FROM (
+          SELECT 1 FROM events INDEXED BY idx_events_session_type
+          WHERE session_id = ? AND type IN (SELECT value FROM json_each(?)) LIMIT ${TYPED_READ_ROWS + 1}
+        )`).get(sessionId, wanted) as { held: number };
+      if (held <= TYPED_READ_ROWS) return Promise.resolve(held ? eventsByType(sessionId, wanted, afterSeq, throughSeq, limit) : []);
+    }
     const rows = prepShaped(`SELECT * FROM events WHERE session_id = ? AND type IN (${types.map(() => "?").join(",")}) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`)
       .all(sessionId, ...types, afterSeq, throughSeq, limit) as unknown as Row[];
     return Promise.resolve(rows.map(rowToEvent));
@@ -3204,30 +3231,26 @@ export function createStore(dbPath: string): Store {
     } finally { runtimeStorageLeases.delete(lease); }
   }
 
+  const projectionRows = createProjectionRows({
+    inTransaction: () => { assertOpen(); return raw.isTransaction; },
+    revision: () => (prep("SELECT space_id AS s, revision AS r FROM session_catalog_revision ORDER BY space_id")
+      .all() as Array<{ s: string; r: number }>).map(({ s, r }) => `${s}\0${r}`).join("\0"),
+    read: () => prep("SELECT session_id AS id, data FROM projections").all() as Array<{ id: string; data: string }>,
+  });
+
   function projections(
     projectId?: string,
     opts?: { spaceId?: string },
   ): Promise<SessionProjection[]> {
-    // project_id and space_id are generated columns backed by their own
-    // indexes, so scoped listing never json_extracts every row.
     const spaceId = opts?.spaceId;
-    const rows = spaceId === undefined
-      ? (projectId === undefined
-          ? (prep("SELECT data FROM projections").all() as { data: string }[])
-          : (prep("SELECT data FROM projections WHERE project_id = ?")
-              .all(projectId) as { data: string }[]))
-      : (projectId === undefined
-          ? (prep("SELECT data FROM projections WHERE space_id = ?")
-              .all(spaceId) as { data: string }[])
-          : (prep("SELECT data FROM projections WHERE space_id = ? AND project_id = ?")
-              .all(spaceId, projectId) as { data: string }[]));
-    const list = rows.map((r) => JSON.parse(r.data) as SessionProjection);
-    // Defence in depth: the SQL filter and the row contents must agree. A row
-    // whose stored spaceId disagrees with the index is dropped rather than
-    // returned to the wrong tenant.
-    return Promise.resolve(
-      spaceId === undefined ? list : list.filter((p) => p.spaceId === spaceId),
-    );
+    const found: SessionProjection[] = [];
+    // The row itself names its tenant, so no index can return it to another.
+    for (const row of projectionRows.all()) {
+      if (projectId !== undefined && row.projectId !== projectId) continue;
+      if (spaceId !== undefined && row.spaceId !== spaceId) continue;
+      found.push({ ...row });
+    }
+    return Promise.resolve(found);
   }
 
   /** Ids-only scope of a stored workspace snapshot; its paths, branches and
@@ -4238,6 +4261,21 @@ export function createStore(dbPath: string): Store {
   };
 
   const assertObservationFence = (input: ObservationIngestionInput): void => {
+    const tombstone = prep(
+      `SELECT 1 AS one FROM deletion_tombstones
+       WHERE authority_id = ? AND directory = ? AND workspace = ?
+         AND backend_session_id = ? AND retired_at IS NULL`,
+    ).get(
+      input.identity.authorityId,
+      input.identity.location.directory,
+      input.identity.location.workspace ?? "",
+      input.identity.backendSessionId,
+    );
+    if (tombstone) {
+      throw Object.assign(new Error("backend binding is deletion-tombstoned"), {
+        code: "tombstoned",
+      });
+    }
     const projectionRow = prep("SELECT data FROM projections WHERE session_id = ?")
       .get(input.sessionId) as { data: string } | undefined;
     const projection = projectionRow
@@ -4267,8 +4305,26 @@ export function createStore(dbPath: string): Store {
     }
   };
 
+  /** Checks each binding a snapshot names once. The fence reads only the chat
+   *  row, its open reconciliation request and deletion marks; ingesting writes
+   *  none of them, so the answer holds until the transaction ends. */
+  const snapshotFence = () => {
+    const passed = new Set<string>();
+    return (input: ObservationIngestionInput): void => {
+      const { authorityId, generation, location, backendSessionId } = input.identity;
+      const fence = JSON.stringify([
+        input.sessionId, input.reconciliationOrdinal, authorityId, generation,
+        location.directory, location.workspace ?? "", backendSessionId,
+      ]);
+      if (passed.has(fence)) return;
+      assertObservationFence(input);
+      passed.add(fence);
+    };
+  };
+
   const ingestObservationInTransaction = (
     input: ObservationIngestionInput,
+    snapshot?: { assertFence: (input: ObservationIngestionInput) => void },
   ): ObservationIngestionResult => {
     const key: ObservationEntityKey = {
       authorityId: input.identity.authorityId,
@@ -4277,22 +4333,7 @@ export function createStore(dbPath: string): Store {
       artifactKind: input.identity.artifactKind,
       entityId: input.identity.entityId,
     };
-      const tombstone = prep(
-        `SELECT 1 AS one FROM deletion_tombstones
-         WHERE authority_id = ? AND directory = ? AND workspace = ?
-           AND backend_session_id = ? AND retired_at IS NULL`,
-      ).get(
-        input.identity.authorityId,
-        input.identity.location.directory,
-        input.identity.location.workspace ?? "",
-        input.identity.backendSessionId,
-      );
-      if (tombstone) {
-        throw Object.assign(new Error("backend binding is deletion-tombstoned"), {
-          code: "tombstoned",
-        });
-      }
-      assertObservationFence(input);
+      (snapshot?.assertFence ?? assertObservationFence)(input);
 
       const identityArgs = [
         ...entityKeyArgs(key),
@@ -4306,6 +4347,7 @@ export function createStore(dbPath: string): Store {
       ).get(...identityArgs) as { session_id: string; canonical_seqs: string } | undefined;
       if (existing) {
         if (input.cursor) upsertObservationCursor(input.cursor.key, input.cursor.after);
+        if (snapshot) return { kind: "duplicate", events: [] };
         const seqs = JSON.parse(existing.canonical_seqs) as number[];
         const checkpoint = checkpointRow(key);
         return {
@@ -4347,6 +4389,7 @@ export function createStore(dbPath: string): Store {
             Date.now(),
           );
           if (input.cursor) upsertObservationCursor(input.cursor.key, input.cursor.after);
+          if (snapshot) return { kind: "duplicate", events: [] };
           return {
             kind: "duplicate",
             events: latest ? eventsAtSeqs(latest.session_id, seqs) : [],
@@ -4439,9 +4482,10 @@ export function createStore(dbPath: string): Store {
       });
     }
     for (const observation of input.observations) validateObservationInput(observation);
-    return transaction(() => ({
-      observations: input.observations.map(ingestObservationInTransaction),
-    }));
+    return transaction(() => {
+      const snapshot = { assertFence: snapshotFence() };
+      return { observations: input.observations.map((observation) => ingestObservationInTransaction(observation, snapshot)) };
+    });
   }
 
   // ------------------------------------------------------------- reconciliation barrier
@@ -5043,12 +5087,12 @@ export function createStore(dbPath: string): Store {
     for (const id of sessionIds) out[id] = { questions: 0, permissions: 0, unread: 0 };
     // Counters come from the append-maintained attention_open table — a
     // primary-key range count per session instead of replaying event logs.
-    const placeholders = sessionIds.map(() => "?").join(",");
-    const rows = prepShaped(
+    const ids = JSON.stringify(sessionIds);
+    const rows = prep(
         `SELECT session_id, kind, COUNT(*) AS n FROM attention_open
-         WHERE session_id IN (${placeholders}) GROUP BY session_id, kind`,
+         WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id, kind`,
       )
-      .all(...sessionIds) as Array<{ session_id: string; kind: string; n: number }>;
+      .all(ids) as Array<{ session_id: string; kind: string; n: number }>;
     for (const r of rows) {
       const slot = out[r.session_id];
       if (!slot) continue;
@@ -5062,17 +5106,17 @@ export function createStore(dbPath: string): Store {
       }
       return out;
     }
-    // Unread assistant messages past the read cursor (session_read). The
-    // (session_id, seq) primary key keeps this a per-session range scan.
-    const unreadRows = prepShaped(
-        `SELECT e.session_id, COUNT(*) AS n FROM events e
-         JOIN session_read r ON r.session_id = e.session_id
-         WHERE e.session_id IN (${placeholders})
-           AND e.type = 'assistant/message'
-           AND e.seq > r.seq
-         GROUP BY e.session_id`,
+    // Unread assistant messages past the read cursor (session_read), one
+    // index range per session; see `unreadFor` for the fixed join order.
+    const unreadRows = prep(
+        `SELECT r.session_id, COUNT(*) AS n
+         FROM (SELECT DISTINCT value AS id FROM json_each(?)) s
+         CROSS JOIN session_read r ON r.session_id = s.id
+         CROSS JOIN events e INDEXED BY idx_events_unread
+           ON e.session_id = r.session_id AND e.type = 'assistant/message' AND e.seq > r.seq
+         GROUP BY r.session_id`,
       )
-      .all(...sessionIds) as Array<{ session_id: string; n: number }>;
+      .all(ids) as Array<{ session_id: string; n: number }>;
     for (const r of unreadRows) {
       const slot = out[r.session_id];
       if (slot) slot.unread = Number(r.n);
@@ -5089,35 +5133,45 @@ export function createStore(dbPath: string): Store {
   function unreadFor(sessionIds: readonly string[], personId: string): Record<string, number> {
     const out: Record<string, number> = {};
     if (sessionIds.length === 0 || !personId) return out;
-    // Two branches so the ordinary one keeps using the partial
-    // `idx_events_unread` index; only conversations pay for the projection
-    // purpose check and the `person/message` range (`idx_events_session_type`).
-    const rows = prep(
-      `WITH c AS (
-         SELECT s.value AS session_id, COALESCE(
-           (SELECT p.read_seq FROM session_person_state p
-             WHERE p.session_id = s.value AND p.user_id = ? AND p.read_seq IS NOT NULL),
-           (SELECT r.seq FROM session_read r WHERE r.session_id = s.value)
-         ) AS seq
-         FROM json_each(?) s
-       )
-       SELECT sessionId, SUM(n) AS n FROM (
-         SELECT e.session_id AS sessionId, COUNT(*) AS n FROM events e
-         JOIN c ON c.session_id = e.session_id
-         WHERE c.seq IS NOT NULL AND e.type = 'assistant/message' AND e.seq > c.seq
-         GROUP BY e.session_id
-         UNION ALL
-         SELECT e.session_id AS sessionId, COUNT(*) AS n FROM c
-         JOIN projections pr ON pr.session_id = c.session_id
-           AND json_extract(pr.data, '$.purpose') = 'conversation'
-         JOIN events e ON e.session_id = c.session_id AND e.type = 'person/message'
-           AND e.seq > COALESCE(c.seq, 0)
-         WHERE COALESCE(json_extract(e.data, '$.author.userId'), '') <> ?
-         GROUP BY e.session_id
-       ) GROUP BY sessionId`,
-    ).all(personId, JSON.stringify(sessionIds), personId) as Array<{ sessionId: string; n: number }>;
-    for (const row of rows) out[row.sessionId] = Number(row.n);
+    const add = (rows: unknown): void => {
+      for (const { sessionId, n } of rows as Array<{ sessionId: string; n: number }>) out[sessionId] = (out[sessionId] ?? 0) + Number(n);
+    };
+    // CROSS JOIN fixes the order: chats first, then each chat's own range.
+    // Left to itself, the planner of SQLite 3.54 (Node 24, Desktop) walked
+    // every assistant message of the database for each chat, which took
+    // minutes. MATERIALIZED looks each cursor up once, not at every use.
+    const cursors = `WITH c AS MATERIALIZED (
+      SELECT s.value AS session_id, COALESCE(
+        (SELECT p.read_seq FROM session_person_state p
+          WHERE p.session_id = s.value AND p.user_id = ? AND p.read_seq IS NOT NULL),
+        (SELECT r.seq FROM session_read r WHERE r.session_id = s.value)
+      ) AS seq
+      FROM json_each(?) s
+    )`;
+    add(prep(`${cursors}
+      SELECT e.session_id AS sessionId, COUNT(*) AS n FROM c
+      CROSS JOIN events e INDEXED BY idx_events_unread ON e.session_id = c.session_id
+      WHERE c.seq IS NOT NULL AND e.type = 'assistant/message' AND e.seq > c.seq
+      GROUP BY e.session_id`).all(personId, JSON.stringify(sessionIds)));
+    const conversations = possibleConversations(sessionIds);
+    if (conversations.length > 0) add(prep(`${cursors}
+      SELECT e.session_id AS sessionId, COUNT(*) AS n FROM c
+      CROSS JOIN projections pr ON pr.session_id = c.session_id
+        AND json_extract(pr.data, '$.purpose') = '${SESSION_PURPOSE_CONVERSATION}'
+      CROSS JOIN events e ON e.session_id = c.session_id AND e.type = 'person/message'
+        AND e.seq > COALESCE(c.seq, 0)
+      WHERE COALESCE(json_extract(e.data, '$.author.userId'), '') <> ?
+      GROUP BY e.session_id`).all(personId, JSON.stringify(conversations), personId));
     return out;
+  }
+
+  /** The conversations among these chats when the parsed rows can tell, else
+   *  all of them. Asking the database parses every row for its purpose. */
+  function possibleConversations(sessionIds: readonly string[]): readonly string[] {
+    const rows = projectionRows.current();
+    if (!rows) return sessionIds;
+    const found = new Set(rows.filter((row) => row.purpose === SESSION_PURPOSE_CONVERSATION).map((row) => row.id));
+    return found.size > 0 ? sessionIds.filter((id) => found.has(id)) : [];
   }
 
   /** One person's own view of sessions (v21). Sessions the person never
@@ -5286,7 +5340,7 @@ export function createStore(dbPath: string): Store {
   function personMessageByOperation(sessionId: string, clientOperationId: string): Promise<SessionEvent | undefined> {
     if (!clientOperationId) return Promise.resolve(undefined);
     const row = sqlitePrepare(
-      `SELECT * FROM events WHERE session_id = ? AND type = 'person/message'
+      `SELECT * FROM events INDEXED BY idx_events_session_type WHERE session_id = ? AND type = 'person/message'
         AND json_extract(data, '$.clientOperationId') = ? ORDER BY seq DESC LIMIT 1`,
     ).get(sessionId, clientOperationId) as unknown as Row | undefined;
     return Promise.resolve(row ? rowToEvent(row) : undefined);
@@ -5720,7 +5774,7 @@ export function createStore(dbPath: string): Store {
     beforeSeq?: number;
   }): Promise<SessionPromptPageDto> {
     const limit = clampPromptHistoryLimit(opts.limit);
-    const markers = prep(`SELECT e.seq, e.type, e.data FROM events e
+    const markers = prep(`SELECT e.seq, e.type, e.data FROM events e INDEXED BY idx_events_session_type
       INNER JOIN projections p ON p.session_id = e.session_id
       WHERE p.space_id = ? AND e.session_id = ?
         AND e.type IN ('session/rewound', 'session/rewind-cleared') ORDER BY e.seq`)
@@ -5728,8 +5782,9 @@ export function createStore(dbPath: string): Store {
     const hidden = rewindVisibility(markers);
     const prompts: SessionPromptPageDto["prompts"] = [];
     let before = opts.beforeSeq ?? Number.MAX_SAFE_INTEGER;
-    // The existing session/type index skips assistant and tool payloads. Only
-    // one bounded candidate page is materialized at a time, plus a lookahead.
+    // The session/type index skips assistant and tool payloads; it is named
+    // because SQLite otherwise walks the whole log in order. Only one bounded
+    // candidate page is materialized at a time, plus a lookahead.
     const select = prep(`SELECT e.id, e.seq,
       CASE WHEN json_valid(e.data) THEN json_object(
         'text', e.data -> '$.text',
@@ -5737,7 +5792,7 @@ export function createStore(dbPath: string): Store {
         'hiddenUserMessage', e.data -> '$.hiddenUserMessage',
         'autoResume', e.data -> '$.autoResume',
         'sentBySessionId', e.data -> '$.sentBySessionId'
-      ) ELSE 'null' END AS data FROM events e
+      ) ELSE 'null' END AS data FROM events e INDEXED BY idx_events_session_type
       INNER JOIN projections p ON p.session_id = e.session_id
       WHERE p.space_id = ? AND e.session_id = ? AND e.type = 'user/message' AND e.seq < ?
         AND (? = 0 OR (json_valid(e.data) AND e.data -> '$.sentBySessionId' IS NULL))
@@ -5812,8 +5867,8 @@ export function createStore(dbPath: string): Store {
       const placeholders = missing.map(() => "?").join(",");
       const rows = prep(
         `SELECT e.session_id AS sessionId, e.seq, e.type, e.data
-         FROM events e
-         INNER JOIN projections p ON p.session_id = e.session_id
+         FROM events e INDEXED BY idx_events_session_type
+         CROSS JOIN projections p ON p.session_id = e.session_id
          WHERE p.space_id = ?
            AND e.session_id IN (${placeholders})
            AND e.type IN ('session/rewound', 'session/rewind-cleared')
@@ -5827,13 +5882,12 @@ export function createStore(dbPath: string): Store {
     if (sessionId) ensureRewindHiders([sessionId]);
     // Do not json_extract() candidate payloads: SQLite JSON functions abort
     // the statement on malformed JSON, which would 500 the whole endpoint.
-    const candidateSql = `
-      e.type = 'user/message'
-      OR (e.type = 'tool/call' AND e.producer = 'composer-shell')`;
+    const candidateSql = `e.type IN ('user/message', 'tool/call')
+      AND (e.type = 'user/message' OR e.producer = 'composer-shell')`;
     const selectSql = `SELECT e.session_id AS sessionId, e.seq, e.id, e.time, e.type, e.data,
               e.rowid AS rowid, p.project_id AS projectId,
               json_extract(p.data, '$.worktreePath') AS worktreePath
-       FROM events e
+       FROM events e INDEXED BY idx_events_session_type
        INNER JOIN projections p ON p.session_id = e.session_id`;
     const chunk = Math.min(200, Math.max(PROMPT_HISTORY_CHUNK, limit));
     const newestFirst: PromptHistoryEntryDto[] = [];
@@ -6048,6 +6102,10 @@ export function createStore(dbPath: string): Store {
 
 /** Rows per slice of an unbounded event read: ~10 ms of scan + parse. */
 const FULL_READ_CHUNK = 1000;
+
+/** The most events of the asked types a chat may hold to be read by type: one page.
+ *  Beyond it, reading them one by one from disk costs more than walking the log. */
+const TYPED_READ_ROWS = 500;
 
 interface Row {
   session_id: string;

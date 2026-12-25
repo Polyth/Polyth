@@ -132,7 +132,9 @@ test("an access pass decides every resource exactly as access does, with constan
   assert.equal((outcome(() => access.access({ ...broken, resourceId: "prj_broken" })) as { error?: unknown }).error, "recovery-required");
 
   // Reads per pass do not grow with the number of resources.
-  const reads = (count: number): number => {
+  const reads = (count: number, remembered = false): number => {
+    // Any change makes the registry forget its rows, so passes start alike.
+    if (!remembered) control.transaction(() => { control.audit("system:test", "test.unrelated"); });
     const original = { get: control.get, all: control.all };
     let n = 0;
     control.get = ((...args: Parameters<typeof control.get>) => { n += 1; return original.get.apply(control, args); }) as typeof control.get;
@@ -145,6 +147,8 @@ test("an access pass decides every resource exactly as access does, with constan
   };
   assert.equal(reads(20), reads(70));
   assert.ok(reads(70) <= 8, `reads: ${reads(70)}`);
+  // With nothing committed since, only the reader's own facts are read again.
+  assert.ok(reads(70, true) < reads(70), `reads: ${reads(70, true)}`);
 });
 
 test("batched resource and grant reads return exactly the per-id reads", t => {

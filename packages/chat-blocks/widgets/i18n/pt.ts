@@ -73,4 +73,9 @@ export const pt: ChatBlockStrings = {
   pageReset: "A página tentou aceder a outro endereço e foi recarregada.",
   pageRun: "Executar página",
   pageExternal: "Esta página não foi criada pelo agente nesta conversa. É executada em sandbox, sem acesso à rede, assim que for iniciada.",
+  pageLightTitle: "Versão leve",
+  pageLight: "Sem animações nem efeitos, porque a aplicação fechou com a versão completa.",
+  pageFull: "Abrir versão completa",
+  pageEndedAppTitle: "Esta página está em pausa",
+  pageEndedApp: "A aplicação fechou mesmo com a versão leve. A página pode ser demasiado pesada para este dispositivo.",
 };

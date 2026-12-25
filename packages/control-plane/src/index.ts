@@ -62,6 +62,10 @@ export interface ControlPlane {
   all<T>(sql: string, ...params: SQLInputValue[]): T[];
   run(sql: string, ...params: SQLInputValue[]): { changes: number | bigint; lastInsertRowid: number | bigint };
   transaction<T>(work: () => T): T;
+  /** Names the committed contents: any change, here or by another process,
+   *  gives another name. Undefined inside a transaction, whose reads may show
+   *  rows that are rolled back, so nothing read there may be kept. */
+  version(): string | undefined;
   installation(): Installation;
   audit(actor: string, action: string, resource?: string): number;
   bumpEpoch(): void;
@@ -185,6 +189,15 @@ export function openControlPlane(opts: { directory: string }): ControlPlane {
         db.exec(nested ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK');
         throw e;
       } finally { depth--; }
+    },
+    version() {
+      assertOpen();
+      if (depth) return undefined;
+      // SQLite counts this connection's own changes, those of triggers and
+      // cascades too; `data_version` moves only with another connection's commit.
+      const { own } = statement('SELECT total_changes() AS own').get() as { own: number };
+      const { data_version: elsewhere } = statement('PRAGMA data_version').get() as { data_version: number };
+      return `${own}:${elsewhere}`;
     },
     installation() {
       const row = control.get<Installation>('SELECT id,state,authority_epoch,revision FROM installation WHERE singleton=1');

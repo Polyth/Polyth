@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StatementSync } from "node:sqlite";
 
 import type {
   JsonObject,
@@ -469,6 +470,77 @@ test("whole snapshot transaction replays every artifact after an injected rollba
   }
 });
 
+test("a repeated snapshot reads its chat once and still checks every binding it names", async () => {
+  const { dir, path } = fresh("polyth-snapshot-repeat-");
+  const store = createStore(path);
+  const sessionId = "session-repeat";
+  const location = { directory: "/workspace/project" };
+  const cursorKey: ObservationCursorKey = {
+    authorityId: "authority-repeat", location, backendSessionId: "backend-repeat", channel: "runtime",
+  };
+  const snapshot = (ordinal: number, parts: number, generation = 3): SnapshotIngestionInput["observations"] =>
+    Array.from({ length: parts }, (_, index) => ({
+      sessionId,
+      identity: {
+        authorityId: "authority-repeat", generation, location, backendSessionId: "backend-repeat",
+        artifactKind: "part", entityId: `part-${index}`, revision: "1",
+      },
+      reconciliationOrdinal: ordinal,
+      events: [{ type: "assistant/message", data: { partId: `part-${index}`, text: `${index}` } }],
+      // Half of them carry a ranked state, which is recognised by its checkpoint.
+      checkpoint: { ...(index % 2 ? { stateRank: 1 } : {}), value: { text: `${index}` } },
+      ...(index === parts - 1 ? { cursor: { key: cursorKey, after: `after-${parts}` } } : {}),
+    }));
+  const messages = async () => (await store.events(sessionId)).filter((event) => event.type === "assistant/message")
+    .map((event) => (event.data as { text?: string }).text);
+  const { get } = StatementSync.prototype;
+  let chatReads = 0;
+  try {
+    await store.upsertProjection({
+      id: sessionId, projectId: "project-a", title: "Repeat", status: "reconciling", createdAt: 1, updatedAt: 1,
+      backendSessionId: "backend-repeat",
+      runtimeBinding: {
+        backendSessionId: "backend-repeat", authorityId: "authority-repeat", generation: 3,
+        continuity: "verified", protocol: "legacy", location,
+      },
+    });
+    const first = await store.startReconciliation(sessionId);
+    await store.ingestSnapshot({ sessionId, observations: snapshot(first.ordinal, 40) });
+
+    const second = await store.startReconciliation(sessionId);
+    const repeated = snapshot(second.ordinal, 41);
+    // The same state seen under a new revision is a duplicate as well.
+    repeated[1]!.identity.revision = "2";
+    StatementSync.prototype.get = function (this: StatementSync, ...args: Parameters<typeof get>) {
+      if (/FROM projections\b/.test(this.sourceSQL)) chatReads += 1;
+      return get.apply(this, args);
+    } as typeof get;
+    const { observations } = await store.ingestSnapshot({ sessionId, observations: repeated });
+    StatementSync.prototype.get = get;
+    assert.equal(chatReads, 1);
+    assert.deepEqual(observations.slice(0, 40), Array(40).fill({ kind: "duplicate", events: [] }));
+    assert.equal(observations[40]!.kind, "applied");
+    const texts = Array.from({ length: 41 }, (_, index) => `${index}`);
+    assert.deepEqual(await messages(), texts);
+    assert.equal(await store.observationCursor(cursorKey), "after-41");
+
+    // One observation of a replaced runtime, or of an older request, refuses all.
+    const third = await store.startReconciliation(sessionId);
+    const added = { ...snapshot(third.ordinal, 42)[41]! };
+    for (const foreign of [snapshot(third.ordinal, 43, 2)[42]!, snapshot(second.ordinal, 43)[42]!]) {
+      await assert.rejects(
+        store.ingestSnapshot({ sessionId, observations: [added, foreign] }),
+        (error: Error & { code?: string }) => error.code === "stale-evidence",
+      );
+    }
+    assert.deepEqual(await messages(), texts);
+  } finally {
+    StatementSync.prototype.get = get;
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("response intent compare-and-set records one winner and reopens only after proven absence", async () => {
   const { dir, path } = fresh("polyth-response-");
   let store = createStore(path);
@@ -749,6 +821,62 @@ test("owned epoch fences executing operations so a late confirm cannot land", as
       (await store.replayUnknownOperation(turn.operation.operationId, "never")).kind,
       "not-claimed",
     );
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an epoch replacement expires what is still open and carries over the newest snapshots", async () => {
+  const { dir, path } = fresh("polyth-epoch-open-requests-");
+  const store = createStore(path);
+  try {
+    const sessionId = "session-a";
+    const oldBinding = epochBinding("backend-old", "owned:destroyed");
+    await store.upsertProjection(epochProjection(sessionId, oldBinding));
+    const log: Array<[string, JsonObject]> = [
+      ["task/snapshot", { listId: "todo", revision: 7, items: [{ title: "older" }] }],
+      ["subagent/snapshot", { revision: 4, agents: [] }],
+    ];
+    for (const [kind, asked, answered] of [
+      ["permission", "requested", "resolved"], ["question", "asked", "answered"], ["secret", "requested", "resolved"],
+    ] as const) {
+      for (const state of ["answered", "expired", "open"]) log.push([`${kind}/${asked}`, { requestId: `${kind}-${state}` }]);
+      log.push([`${kind}/${answered}`, { requestId: `${kind}-answered` }], [`${kind}/expired`, { requestId: `${kind}-expired` }]);
+    }
+    log.push(
+      ["task/snapshot", { listId: "todo", revision: 2, items: [{ title: "newest" }] }],
+      ["subagent/snapshot", { revision: 3, agents: [{ sessionId: "child", label: "Child", status: "running" }] }],
+    );
+    for (const [type, data] of log) {
+      await store.append(sessionId, type, data);
+      await store.append(sessionId, "assistant/chunk", { text: "between", requestId: "not-a-request" });
+    }
+    const reset = await store.prepareOperation({
+      sessionId,
+      mutationKind: "session-reset",
+      intentEvent: { type: "session/reset-intended", data: { reason: "runtime-epoch" }, ignorable: true },
+    });
+    await store.claimOperation(reset.operation.operationId);
+    await store.settleOperation(reset.operation.operationId, { kind: "confirmed", receipt: "backend-new" });
+    const before = await store.latestSeq(sessionId);
+    await store.transitionRuntimeEpoch({
+      sessionId,
+      expectedBinding: oldBinding,
+      replacementBinding: { ...oldBinding, backendSessionId: "backend-new", authorityId: "owned:new", generation: 1, epoch: 1, historyBaseline: "empty" },
+      resetOperationId: reset.operation.operationId,
+      reason: "owned runtime authority changed",
+      fence: { mode: "destroyed", authorityId: oldBinding.authorityId, generation: oldBinding.generation },
+    });
+    const added = (await store.events(sessionId, before)).filter((event) => /\/(expired|snapshot)$/.test(event.type));
+    const closed = (requestId: string) => ({ requestId, epoch: 0, reason: "runtime-epoch-replaced" });
+    assert.deepEqual(added.map((event) => [event.type, event.data]), [
+      ["permission/expired", closed("permission-open")],
+      ["question/expired", closed("question-open")],
+      ["secret/expired", closed("secret-open")],
+      ["task/snapshot", { listId: "todo", revision: 8, items: [{ title: "newest" }] }],
+      ["subagent/snapshot", { revision: 5, agents: [{ sessionId: "child", label: "Child", status: "unknown" }] }],
+    ]);
   } finally {
     await store.close();
     rmSync(dir, { recursive: true, force: true });

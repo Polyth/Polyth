@@ -259,6 +259,18 @@ API path as data files (same path rules, 512 KB cap); inline pages are capped at
   project Markdown file, an issue or pull request body, a user prompt — is
   someone else's code: the block shows Run page and mounts nothing until the
   click (View source and Download work before it).
+- On a touch device (`(pointer: coarse)`) a page is kept from taking the app
+  down with it. The document ignores `will-change`
+  (`PageBridgeOptions.saveMemory`): WebKit gives every box above such a layer a
+  full-size bitmap, so a large scaled-down stage can need more memory than the
+  system allows a web page. And `widgets/pageGuard.ts` notes in `localStorage`
+  (a content hash only) which page runs on screen during its first minute; if
+  the web process ends without `pagehide` meanwhile, the next document starts
+  that page as its light version (`PageBridgeOptions.light`: no transitions,
+  animations, backdrop filters or blending), under a note with Open full
+  version. The full version is the default again once it has run for a minute.
+  If the light version ends the app too, the page shows Run page and waits. An
+  edited page is a new page and gets its own try.
 - Frame tools: Full screen, Download .html, View source. Full screen uses the
   Fullscreen API on the block's own `<section>` when it is available
   (`document.fullscreenEnabled`), so the **same iframe keeps running** and the

@@ -4553,8 +4553,9 @@ export interface SessionPersistence {
    *  opposed to a row that is only missing. */
   sessionDeleted?(sessionId: string): Promise<boolean>;
   /** `opts.spaceId` restricts the listing to one tenant. Callers that hold a
-   *  SpaceContext must always pass it — it is the indexed, authoritative
-   *  filter, not a convenience. */
+   *  SpaceContext must always pass it — it is the authoritative filter, not a
+   *  convenience. The rows are the caller's own copies, but their nested values
+   *  are shared and frozen: copy one before changing it. */
   projections(projectId?: string, opts?: { spaceId?: string }): Promise<SessionProjection[]>;
   /** All-or-nothing child snapshot (per-message fork publication). Optional so
    *  existing fakes remain valid; callers must treat absence as unsupported. */
@@ -5506,6 +5507,9 @@ export interface SnapshotIngestionInput {
 }
 
 export interface SnapshotIngestionResult {
+  /** One result per observation, in order. A snapshot repeats the whole native
+   *  history of a chat, so a duplicate does not read back the events and the
+   *  checkpoint it first produced: `events` is empty. */
   observations: ObservationIngestionResult[];
 }
 

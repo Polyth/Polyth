@@ -76,9 +76,12 @@ function referenceRowsForReader(
       named = security.sharing.grants(root.id).some((grant) => grant.principalId !== readerId && members.has(grant.principalId));
     }
     if (!shared && visibility === "restricted") shared = named;
+    // Only someone added by name, to a chat that only named people open, can leave it.
+    const canLeave = !inherited && visibility === "restricted" && root.ownerPrincipalId !== readerId
+      && security.sharing.grants(root.id).some((grant) => grant.principalId === readerId);
     out.push({
       ...row,
-      sharing: { visibility, ...(inherited ? { inherited: true } : {}), access: access.level, ...(owner ? { owner } : {}), shared, ...(named ? { named: true } : {}), ...(others ? { multiPerson: true } : {}) },
+      sharing: { visibility, ...(canLeave ? { canLeave } : {}), ...(inherited ? { inherited: true } : {}), access: access.level, ...(owner ? { owner } : {}), shared, ...(named ? { named: true } : {}), ...(others ? { multiPerson: true } : {}) },
     } as SessionProjection);
   }
   return out;

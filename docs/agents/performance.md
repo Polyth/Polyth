@@ -542,7 +542,20 @@ or trace before the frame probe; its startup stalls a frame by ~350 ms.
 
 ## Live server profile
 
-The live server can be sampled without a restart: `kill -USR1 <server pid>`
+`[polyth] event loop blocked for N s` says how long, not why. To name the
+cause, create an empty file `<data>/diagnostics/record-stalls`. Within 30 s the
+server starts sampling its own main thread every 20 ms
+(`packages/server/src/stallRecorder.ts`), and every stall of 0.4 s or more and
+every stretch of 3 s or more without idle time gets a `held by <call path>`
+line. Delete the file to stop. No port is opened, and the lines hold only
+function names and source positions.
+
+Switching it on walks the heap once: 23 ms at 5 MB, 940 ms at 850 MB. After
+that a CPU-bound benchmark did the same work with and without it (100.8%), and
+reading a stall back took 0.2 ms, because the next recording window opens
+before the previous one closes.
+
+For a full profile the live server can also be sampled from outside: `kill -USR1 <server pid>`
 opens the inspector on 127.0.0.1:9229, and a CDP client records windowed
 `Profiler` samples. Pair each window with the main thread's own CPU ticks
 (`/proc/<pid>/task/<pid>/stat`, fields 14+15), since whole-process CPU also
@@ -646,6 +659,68 @@ seen in production (the store `list` in `sessions.ts`, people state, JSON and
 compression) was not measured here; production timing after the change is
 not yet measured.
 
+## Full chat list, snapshot replay and lookups by type (2026-12-25)
+
+On a server with 5,066 chats the stall recorder (see "Live server profile")
+named three causes. Each was one synchronous pass with no return to the event
+loop.
+
+**A full `sessions.list()`** held the server for 0.44–0.48 s. Usage reports,
+`agent.models`, checkout statuses, the expired-session cleanup and agent tools
+all ask for one, often several in a row, and awaiting settled promises does not
+return to the event loop, so a row of lists was one stall of seconds.
+
+- `packages/session/src/projectionRows.ts` keeps every chat row parsed for one
+  `session_catalog_revision`, which triggers move with each write to
+  `projections`, whichever connection writes. A changed revision parses only
+  the rows that differ. Rows are shared and frozen; `projections()` returns
+  shallow copies, so copy a nested value before changing it.
+- The resource registry keeps canonical rows for one `ControlPlane.version()`:
+  `total_changes()` for this connection, `data_version` for all others. Access
+  decisions rest on these rows, so never keep them by a weaker sign such as a
+  timer. Neither memory is read or filled inside a transaction.
+- `unreadFor` and `attentionFor` fix their join order (`CROSS JOIN`,
+  `INDEXED BY`). SQLite 3.54 (Node 24, Desktop) planned the old text as a walk
+  over every assistant message for each chat: minutes instead of 28 ms.
+  `personState.test.ts` holds the plan.
+- `sessions.list()` waits for an event-loop turn of its own before it reads
+  (`packages/server/src/eventLoopQueue.ts`), so lists asked for together leave
+  gaps in which others are served.
+
+Isolated server, 5,001 synthetic chats, Node 22: one list over HTTP 479 → 226 ms
+median, its synchronous part before JSON about 370 → 105 ms.
+
+**`ingestSnapshot`** takes in a chat's whole native history again after every
+reconnect, one observation per message part, nearly all of them known. For each
+it parsed the same chat row again and read back events nobody used. A snapshot
+now checks each binding it names once per transaction, and duplicates come back
+without events. 5,000 known observations, about the longest chat there: 235 →
+36 ms.
+
+**Lookups by event type** walked the chat's whole log. SQLite plans
+`session_id = ? AND type IN (…) ORDER BY seq` over the primary key, so for types
+a chat hardly holds it reads every event, mostly from disk: a third of that
+12.8 GB file is in memory. `eventsOfTypes`, the composer's prompt history (asked
+at each chat switch), prompt navigation, epoch replacement and two retry lookups
+did this.
+
+- Name the index, `INDEXED BY idx_events_session_type`, or use `eventsByType`,
+  which takes any list of types. `typedReads.test.ts` holds the plans.
+- `eventsOfTypes` first asks how many events of the types the chat holds. Up to
+  a page of them (500) are read by type. More are walked in order, where a page
+  is soon full: 1,200 of 9,000 events took 81 ms by type and 48 ms in order. A
+  range no longer than a page is walked at once.
+
+First read of real chats nobody had opened lately, Node 22, median and longest:
+
+| Read | In log order | By type |
+| --- | --- | --- |
+| 14 turn boundaries among 16,000 events | 144, 844 ms | 1, 5 ms |
+| Prompt history of a chat with 1,000–2,500 events | 35, 139 ms | 4, 85 ms |
+| Prompt navigation in a chat with 3,700 events | 72, 349 ms | 2, 7 ms |
+| Rewind markers of twelve chats (a Space's history) | 363, 471 ms | 9, 95 ms |
+| Epoch replacement in a chat with 6,500 events | 99, 1,508 ms | 25, 304 ms |
+
 ## Streaming Markdown: finished blocks are not rendered again (2026-11-17)
 
 `MarkdownDoc` re-parses the whole answer on each streamed flush, and used to
@@ -664,10 +739,12 @@ fresh render. Not timed in a browser.
 `packages/session/src/index.ts` compiles SQL once per connection on the hot
 paths: transaction control (`BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK`, a cache
 built before migrations) and the queries whose text varies with a list length
-or filter set (`eventsOfTypes`, `attentionFor`, `eventsAtSeqs`, the session
-summary query) through `prepShaped`, a 64-entry LRU. Only `.get()`/`.all()`/
-`.run()` callers use it, never an open iterator; `close()` clears every cache
-before `raw.close()`. `statementReuse.test.ts` counts `prepare` calls.
+or filter set (`eventsOfTypes`, `eventsAtSeqs`, the session summary query)
+through `prepShaped`, a 64-entry LRU. Only `.get()`/`.all()`/`.run()` callers
+use it, never an open iterator; `close()` clears every cache before
+`raw.close()`. `statementReuse.test.ts` counts `prepare` calls. A list that can
+name every chat is passed as one JSON parameter (`json_each(?)`) instead, so
+its text and its plan stay the same.
 
 Synthetic store (300k events, 200 sessions, one 30k-event session; median of
 3 runs in one process, interleaved before/after copies of the same DB):

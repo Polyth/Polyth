@@ -73,4 +73,9 @@ export const zhCN: ChatBlockStrings = {
   pageReset: "页面尝试跳转至其他地址，已重新加载。",
   pageRun: "运行页面",
   pageExternal: "此页面非当前聊天中的代理编写。启动后将在沙箱中运行且无法访问网络。",
+  pageLightTitle: "轻量版",
+  pageLight: "不含动画和特效，因为打开完整版时应用意外关闭。",
+  pageFull: "打开完整版",
+  pageEndedAppTitle: "此页面已暂停",
+  pageEndedApp: "即使使用轻量版，应用仍意外关闭。此页面可能超出了此设备的承受能力。",
 };
