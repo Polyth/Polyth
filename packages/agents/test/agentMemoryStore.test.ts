@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createMemoryStore } from "../../memory/src/store.ts";
-import { createAgentMemory, eraseAgents, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
+import { createLibrarian } from "../src/agentLibrarian.ts";
+import { CellStore } from "../src/cellStore.ts";
+import { createAgentMemory, eraseAgents, eraseForAccount, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
 import type { ScheduleTask } from "../src/index.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
@@ -215,4 +217,182 @@ test("nothing is written, folded or marked for an erased agent, one erased meanw
   release();
   await Promise.all(writes);
   assert.deepEqual(store.list(scope, {}).items.map((item) => [item.id, item.revision, item.lifecycle]), before);
+});
+
+// ── what forgetting and account removal leave behind ──
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 5, 1);
+const ran = (sessionId: string, input: string, startedAt: number) =>
+  ({ runId: `r-${sessionId}-${startedAt}`, sessionId, startedAt, finishedAt: startedAt + 1000, status: "ok", trigger: "manual", input, headline: input }) as any;
+
+/** The librarian and adapter over the real stores; `restart` gives both anew. */
+function lived(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "agent-memory-lived-"));
+  const file = join(dir, "runs.sqlite");
+  const db = new DatabaseSync(":memory:");
+  const cells = new CellStore(file);
+  t.after(() => { cells.release(); db.close(); rmSync(dir, { recursive: true, force: true }); });
+  let clock = 1_000;
+  const store = createMemoryStore(db, "s", () => clock++);
+  const scope = { spaceId: "s", projectId: "p", principalId: "agent:a1", layers: [{ layer: "agent" as const, agentId: "a1" }] };
+  const state = { failForget: false, failAfter: Infinity, now: NOW };
+  const wrapped = new Proxy(store, { get: (s, k) => (k !== "forget" ? (s as any)[k]
+    : (...args: [any, any]) => (state.failForget || state.failAfter-- <= 0 ? { status: "conflict" } : s.forget(...args))) });
+  const service = {
+    agentAccess: async () => ({ store: wrapped, scope }),
+    eraseAgent: async () => store.purgeAgent({ ...scope, principalId: "system" }, "a1"),
+  } as unknown as AgentMemoryService;
+  const runs = [ran("s1", "my salary is 5000 zorblat", NOW - 3 * DAY)];
+  const agent = (over: Partial<ScheduleTask> = {}) =>
+    ({ id: "a1", spaceId: "s", projectId: "p", ownerUserId: "u", target: { mode: "new-session-per-run" }, history: runs, ...over }) as unknown as ScheduleTask;
+  const restart = () => {
+    const memory = createAgentMemory({ service: () => service, spaceOf: () => ({}), erasures: () => join(dir, "erase.json"), now: () => state.now });
+    const librarian = createLibrarian({
+      cells, memory,
+      runsOf: (task, sessionId) => ({ runs: (task.history ?? []).filter((run) => run.sessionId === sessionId), whole: true }),
+      archived: () => [], complete: async () => undefined, now: () => state.now,
+    });
+    return { memory, librarian };
+  };
+  const bodies = () => store.list(scope, { limit: 100 }).items.filter((item) => item.lifecycle === "active")
+    .map((item) => store.get(scope, item.id)!.body);
+  return { store, scope, cells, state, runs, agent, restart, bodies };
+}
+
+test("memory erased with its owner's account stays erased after a restart, until the agent has another owner", async (t) => {
+  const { store, scope, cells, state, runs, agent, restart, bodies } = lived(t);
+  const first = restart();
+  await first.librarian.tick([agent()]);
+  assert.ok(bodies().length > 0);
+  await eraseForAccount([agent()], first.memory, (task) => first.librarian.agentRemoved(task.id));
+  assert.equal(store.list(scope, {}).total, 0);
+
+  const { memory, librarian } = restart();
+  await librarian.tick([agent()]);
+  librarian.runStarted(agent(), "s2", NOW);
+  assert.equal(memory.serves(agent()), false);
+  assert.equal(librarian.eligible(agent()), true, "still an agent that would keep cells");
+  assert.equal(await memory.save(agent(), [record("new words")]), undefined);
+  assert.equal(await memory.recall(agent(), "zorblat", { records: 6, bytes: 2400 }), undefined);
+  assert.equal(await librarian.handover(agent(), "s9"), undefined);
+  assert.equal(cells.sessionIds("a1")!.size, 0);
+  assert.equal(store.list(scope, {}).total, 0);
+
+  // Another owner: memory works anew, with nothing from before the removal.
+  state.now = NOW + 2 * DAY;
+  runs.push(ran("s3", "water the plants quokka", NOW + DAY));
+  const next = agent({ ownerUserId: "u2" });
+  const after = restart();
+  await after.librarian.tick([next]);
+  assert.equal(after.memory.serves(next), true);
+  assert.deepEqual([...cells.sessionIds("a1")!], ["s3"]);
+  assert.ok(bodies().some((body) => body.includes("quokka")));
+  assert.ok(!bodies().some((body) => body.includes("zorblat")));
+
+  after.memory.dropMark(agent());
+  assert.equal(restart().memory.serves(agent()), true);
+});
+
+test("another owner gets memory in the same process too", async (t) => {
+  const { runs, agent, restart, bodies, state } = lived(t);
+  const { memory, librarian } = restart();
+  await librarian.tick([agent()]);
+  await eraseForAccount([agent()], memory, (task) => librarian.agentRemoved(task.id, task.ownerUserId));
+  state.now = NOW + 2 * DAY;
+  runs.push(ran("s3", "water the plants quokka", NOW + DAY));
+  await librarian.tick([agent({ ownerUserId: "u2" })]);
+  assert.ok(bodies().some((body) => body.includes("quokka")));
+  assert.ok(!bodies().some((body) => body.includes("zorblat")));
+});
+
+test("a forget that did not finish is left out of recall and finished by a later tick, restart included", async (t) => {
+  const { cells, state, agent, restart, bodies } = lived(t);
+  const first = restart();
+  await first.librarian.tick([agent()]);
+  state.failForget = true;
+  assert.equal(await first.librarian.forget(agent(), "s1"), "failed");
+  assert.ok(bodies().length > 0);
+  assert.deepEqual(await first.memory.recall(agent(), "zorblat", { records: 6, bytes: 2400, forgotten: cells.forgottenIds("a1") }), []);
+  assert.deepEqual(await first.memory.recall(agent(), "zorblat", { records: 6, bytes: 2400, factChars: 6000, forgotten: cells.forgottenIds("a1") }), []);
+
+  const { librarian } = restart();
+  await librarian.tick([agent()]);
+  assert.ok(bodies().length > 0, "still cannot be forgotten");
+  state.failForget = false;
+  await librarian.tick([agent()]);
+  assert.deepEqual(bodies(), []);
+  assert.deepEqual(cells.unfinished("a1"), []);
+});
+
+/** Two summaries of January, folded into its month. */
+async function folded(t: TestContext) {
+  const rig = lived(t);
+  const { memory, librarian } = rig.restart();
+  const task = rig.agent({ history: [] });
+  for (const id of ["s1", "s2"]) {
+    rig.cells.open("a1", id, NOW - 90 * DAY);
+    await memory.upsert(task, `episode:${id}`, { title: `about ${id}`, body: `about ${id} wombat`, tags: ["kind:episode"], lifecycle: "active", sessionId: id });
+  }
+  assert.ok(await memory.writeMonth(task, "month:2026-01", { month: "2026-01", body: "Month with wombat", aliases: [], sessionIds: ["s1", "s2"] }));
+  for (const item of (await memory.episodes(task))!) await memory.retire(task, item.id, item.revision);
+  const month = () => rig.store.list(rig.scope, { q: "kind:summary" }).items.find((item) => item.lifecycle === "active");
+  return { ...rig, memory, librarian, task, month };
+}
+
+test("forgetting a conversation does not bring back a month the person had forgotten", async (t) => {
+  const { store, scope, memory, librarian, task, month, bodies } = await folded(t);
+  store.forget(scope, { id: month()!.id, projectId: "p", expectedRevision: month()!.revision });
+  assert.deepEqual((await memory.forgetCell(task, "s1"))!.rebuild, []);
+  assert.deepEqual(await librarian.forget(task, "s1"), { records: 0 });
+  assert.deepEqual(bodies(), []);
+});
+
+test("a retry of an unfinished forget still brings back the other summaries of its month", async (t) => {
+  const { state, cells, librarian, task, restart, bodies } = await folded(t);
+  // The month goes, then the conversation's own record cannot.
+  state.failAfter = 1;
+  assert.equal(await librarian.forget(task, "s1"), "failed");
+  state.failAfter = Infinity;
+  await restart().librarian.tick([task]);
+  assert.deepEqual(bodies(), ["about s2 wombat"]);
+  assert.deepEqual(cells.unfinished("a1"), []);
+});
+
+test("a folded conversation that goes on keeps its new words, once, and they can be folded later", async (t) => {
+  const { memory, task, bodies, month } = await folded(t);
+  const more = (body: string) => ({ title: body, body, tags: ["kind:episode"], lifecycle: "active" as const, sessionId: "s1" });
+  assert.equal(await memory.upsert(task, "episode:s1", more("about s1 wombat")), true);
+  assert.deepEqual(bodies(), ["Month with wombat"], "the same words make nothing new");
+  assert.equal(await memory.upsert(task, "episode:s1", more("Restored chat: decided quokka")), true);
+  assert.equal(await memory.upsert(task, "episode:s1", more("Restored chat: decided quokka twice")), true);
+  assert.deepEqual(bodies().sort(), ["Month with wombat", "Restored chat: decided quokka twice"]);
+  const [episode] = (await memory.episodes(task))!;
+  assert.equal(episode!.after, 1, "the month written before it does not stand for it");
+  assert.ok(month());
+  assert.ok(await memory.writeMonth(task, "month:2026-01:2", { month: "2026-01", body: "Later month", aliases: [], sessionIds: ["s1"] }));
+  await memory.retire(task, episode!.id, episode!.revision);
+  assert.deepEqual(bodies().sort(), ["Later month", "Month with wombat"]);
+});
+
+test("the librarian does not retire the new summary of a folded conversation", async (t) => {
+  const { memory, librarian, task, bodies } = await folded(t);
+  await memory.upsert(task, "episode:s1", { title: "n", body: "decided quokka", tags: ["kind:episode"], lifecycle: "active", sessionId: "s1" });
+  await librarian.tick([task]);
+  assert.ok(bodies().includes("decided quokka"));
+});
+
+test("a summary the person edited does not keep its deleted conversation from being archived", async (t) => {
+  const { store, scope, restart, agent } = lived(t);
+  const { memory } = restart();
+  for (const key of ["episode:s1", "episode:s1:again"]) {
+    await memory.upsert(agent(), key, { title: key, body: key, tags: ["kind:episode"], lifecycle: "active", sessionId: "s1" });
+  }
+  const items = () => store.list(scope, {}).items;
+  const [first] = items();
+  store.update(scope, { id: first!.id, projectId: "p", expectedRevision: first!.revision, patch: { body: "edited by me" } }, "user");
+  assert.equal(await memory.sourceDeleted(agent(), "s1"), true);
+  assert.equal(store.get(scope, first!.id)!.body, "edited by me");
+  assert.ok(!items().find((item) => item.id === first!.id)!.tags.includes("source-deleted"));
+  assert.ok(items().find((item) => item.id !== first!.id)!.tags.includes("source-deleted"));
 });

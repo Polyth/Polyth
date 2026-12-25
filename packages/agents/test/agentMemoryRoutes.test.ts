@@ -11,7 +11,7 @@ import { planUpkeep } from "../../memory/src/upkeep.ts";
 import { MEMORY_UPKEEP_DEFAULTS } from "../../memory/src/contracts.ts";
 import { createScheduleService, type ScheduleTask } from "../src/index.ts";
 import { scheduleRoutes } from "../src/serverEntry.ts";
-import { createAgentMemory, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
+import { createAgentMemory, eraseForAccount, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
 import { CellStore } from "../src/cellStore.ts";
 
 const project: Project = { id: "prj_a", path: "/a", name: "A", createdAt: 1, spaceId: "spc_a" };
@@ -31,8 +31,11 @@ function setup(t: TestContext) {
   const store = createMemoryStore(db, "spc_a", () => clock++);
   const project_ = { spaceId: "spc_a", projectId: project.id, principalId: "usr_ada" };
   const scopeOf = (agentId: string) => ({ ...project_, principalId: `agent:${agentId}`, layers: [{ layer: "agent" as const, agentId }] });
-  const service = { agentAccess: async (_s: unknown, _p: string, agentId: string) => ({ store, scope: scopeOf(agentId) }) } as unknown as AgentMemoryService;
-  const memory = createAgentMemory({ service: () => service, spaceOf: () => ({}) });
+  const service = {
+    agentAccess: async (_s: unknown, _p: string, agentId: string) => ({ store, scope: scopeOf(agentId) }),
+    eraseAgent: async (_s: unknown, _p: string, agentId: string) => store.purgeAgent({ ...scopeOf(agentId), principalId: "system" }, agentId),
+  } as unknown as AgentMemoryService;
+  const memory = createAgentMemory({ service: () => service, spaceOf: () => ({}), erasures: () => join(root, "erase.json") });
   const schedule = createScheduleService({ file: join(root, "schedule.json"), runner: { async run() {} }, now: () => 1_000 });
   const agent = (ownerUserId: string | undefined, title: string) => schedule.create({
     projectId: project.id, spaceId: "spc_a", ...(ownerUserId ? { ownerUserId } : {}), prompt: title, kind: "every", everyMinutes: 60, title,
@@ -404,4 +407,56 @@ test("the store refuses a forgotten fact's words from the person too, and says s
   const reply = await call(`${base}/items`, { body: "Salary talk with Bob" });
   assert.deepEqual([reply.status, reply.data.error], [409, "forgotten"]);
   assert.deepEqual(await items(), []);
+});
+
+test("an agent erased with its owner's account shows nothing and takes no write", async (t) => {
+  const { memory, mine, base, call, save, find, store, scopeOf } = setup(t);
+  await save("A fact from before");
+  const { id, revision } = await find("A fact from before");
+  // Marked, its purge not done yet: the mark alone must shut every route.
+  memory.markOwnerRemoved(mine);
+  const overview = (await call(base)).data;
+  assert.deepEqual([overview.available, overview.reason, overview.counts], [false, "memory-off", { facts: 0, review: 0, threads: 0, segments: 0 }]);
+  for (const part of ["items", "segments"]) {
+    const { data } = await call(`${base}/${part}`);
+    assert.deepEqual([data.available, data.items], [false, []]);
+  }
+  for (const action of ["pin", "unpin", "edit", "forget", "accept", "reject", "close-thread"]) {
+    const reply = await call(`${base}/items/${id}`, { action, expectedRevision: revision, body: "new words" });
+    assert.deepEqual([action, reply.status, reply.data.error], [action, 409, "memory-off"]);
+  }
+  assert.equal((await call(`${base}/items`, { body: "Told anew" })).status, 409);
+  assert.deepEqual(store.list(scopeOf(mine.id), {}).items.map((item) => [item.id, item.revision]), [[id, revision]]);
+});
+
+test("an agent erased for one owner is written by the next one's routes", async (t) => {
+  const { memory, mine } = setup(t);
+  await eraseForAccount([mine], memory, () => {});
+  assert.equal(await memory.add(mine, { body: "Told anew" }, "usr_ada"), "memory-off");
+  const next = await memory.add({ ...mine, ownerUserId: "usr_bob" }, { body: "Told anew" }, "usr_bob");
+  assert.equal(typeof next, "object", JSON.stringify(next));
+});
+
+test("while a forget is unfinished the owner is not shown its records, nor can act on them", async (t) => {
+  const { memory, mine, base, call, save, items, find, cells, store, scopeOf } = setup(t);
+  await save("Secret from s1");
+  await save("Waiting guess from s1", { lifecycle: "candidate" });
+  await save("Thread of s1", { tags: ["kind:thread", "open"] });
+  await save("Kept from s2", { sessionId: "s2" });
+  assert.ok(await memory.writeMonth(mine, "month:2026-01", { month: "2026-01", body: "Month holding s1", aliases: [], sessionIds: ["s1", "s2"] }));
+  const hidden = [await find("Secret from s1"), await find("Waiting guess from s1"), (await items("?kind=summary"))[0]];
+  // The person forgot s1; its records could not be taken out yet.
+  cells.open(mine.id, "s1", 1);
+  assert.equal(cells.forget(mine.id, "s1"), true);
+  assert.deepEqual((await items("?limit=50")).map((item) => item.title), ["Kept from s2"]);
+  assert.equal((await call(`${base}/items`)).data.total, 1);
+  assert.deepEqual((await items("?review=true")), []);
+  assert.deepEqual((await call(base)).data.counts, { facts: 1, review: 0, threads: 0, segments: 0 });
+  for (const { id, revision } of hidden) {
+    for (const action of ["pin", "edit", "forget", "accept"]) {
+      const reply = await call(`${base}/items/${id}`, { action, expectedRevision: revision, body: "x" });
+      assert.deepEqual([action, reply.status], [action, 404]);
+    }
+    assert.equal(store.get(scopeOf(mine.id), id)!.revision, revision);
+  }
 });

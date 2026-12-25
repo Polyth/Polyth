@@ -489,8 +489,34 @@ test("a version 3 file gets the column for shown records, with its rows", (t) =>
   assert.deepEqual(storeAt(t, file).shown("a1", "s1"), { keys: ["m1@1"], at: 5 }, "opening it again keeps them");
   const db = new DatabaseSync(file);
   t.after(() => db.close());
-  assert.equal(RUNS_SCHEMA_VERSION, 4);
-  assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 4);
+  assert.equal(RUNS_SCHEMA_VERSION, 5);
+  assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 5);
+});
+
+test("a version 4 file gets the column for unfinished forgets, with its rows", (t) => {
+  const file = runsFile(t);
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE cells (
+      agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
+      opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
+      capsule TEXT, capsule_source TEXT, digest TEXT,
+      digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, base_tokens INTEGER, shown TEXT,
+      PRIMARY KEY (agent_id, session_id)
+    );
+    INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at) VALUES ('a1', 's1', 'forgotten', 3, 4);
+    PRAGMA user_version = 4;
+  `);
+  old.close();
+  const store = storeAt(t, file);
+  assert.equal(store.get("a1", "s1")!.state, "forgotten");
+  assert.deepEqual(store.unfinished("a1"), [], "one forgotten before is taken as done");
+  assert.equal(store.forget("a1", "s1"), true);
+  store.planForget("a1", "s1", ["m1"]);
+  assert.deepEqual(storeAt(t, file).unfinished("a1"), ["s1"]);
+  assert.deepEqual(store.forgetPlan("a1", "s1"), ["m1"]);
+  store.forgetDone("a1", "s1");
+  assert.deepEqual(store.unfinished("a1"), []);
 });
 
 test("a session's shown records add up to the newest two hundred, or start over", (t) => {

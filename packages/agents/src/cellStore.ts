@@ -289,7 +289,8 @@ export class CellStore {
    *  change or summary reaches it again. False when that was not written. */
   forget(agentId: string, sessionId: string): boolean {
     return this.file.use(false, false, () => this.file.sql(
-      `UPDATE cells SET state = 'forgotten', capsule = NULL, capsule_source = NULL, digest = NULL, digest_next_at = NULL
+      `UPDATE cells SET state = 'forgotten', capsule = NULL, capsule_source = NULL, digest = NULL, digest_next_at = NULL,
+         forgetting = COALESCE(forgetting, '[]')
        WHERE agent_id = ? AND session_id = ?`,
     ).run(agentId, sessionId).changes === 1);
   }
@@ -299,6 +300,39 @@ export class CellStore {
     return this.file.use(false, new Set<string>(), () => new Set(
       this.file.sql("SELECT session_id FROM cells WHERE agent_id = ? AND state = 'forgotten'").all(agentId).map((row) => String(row.session_id)),
     ));
+  }
+
+  /** The forgotten conversations whose records may not all be gone yet. */
+  unfinished(agentId: string): string[] {
+    return this.file.use(false, [], () => this.file.sql(
+      "SELECT session_id FROM cells WHERE agent_id = ? AND state = 'forgotten' AND forgetting IS NOT NULL ORDER BY session_id",
+    ).all(agentId).map((row) => String(row.session_id)));
+  }
+
+  /** The monthly records an unfinished forget set out to make again. */
+  forgetPlan(agentId: string, sessionId: string): string[] {
+    return this.file.use(false, [], () => {
+      const value = this.file.sql("SELECT forgetting FROM cells WHERE agent_id = ? AND session_id = ?").get(agentId, sessionId)?.forgetting;
+      try {
+        const ids = JSON.parse(String(value ?? "[]")) as unknown;
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  /** Keep them until the forget is done. False when that was not written. */
+  planForget(agentId: string, sessionId: string, monthIds: readonly string[]): boolean {
+    return this.file.use(false, false, () => this.file.sql(
+      "UPDATE cells SET forgetting = ? WHERE agent_id = ? AND session_id = ? AND state = 'forgotten'",
+    ).run(JSON.stringify(monthIds), agentId, sessionId).changes === 1);
+  }
+
+  forgetDone(agentId: string, sessionId: string): void {
+    this.file.use(false, undefined, () => {
+      this.file.sql("UPDATE cells SET forgetting = NULL WHERE agent_id = ? AND session_id = ?").run(agentId, sessionId);
+    });
   }
 
   /** Take one of the day's model calls (`day` is YYYY-MM-DD); false when they are used up. */

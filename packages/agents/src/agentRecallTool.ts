@@ -5,8 +5,7 @@
 // does, so the tool does not tell which chats exist.
 import type { AgentCapabilityContribution, HarnessContext, JsonObject, SessionEvent, ToolExecutionContext } from "@polyth/contracts";
 import { redactContinuity, type Store } from "@polyth/session";
-import { sourceName } from "./agentConsolidate.ts";
-import { recallKey, type AgentMemory, type AgentRecalled } from "./agentMemory.ts";
+import { ofForgotten, recallKey, type AgentMemory, type AgentRecalled } from "./agentMemory.ts";
 import { clip } from "./agentPrompt.ts";
 import { AGENTS_PACKAGE_ID } from "./agentTool.ts";
 import type { CellStore } from "./cellStore.ts";
@@ -69,10 +68,8 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
     if (!found) return UNAVAILABLE;
     const cells = deps.cells(task);
     // A record of one may still be there when forgetting it did not finish.
-    const forgotten = cells.forgottenIds(task.id);
-    const names = new Set([...forgotten].map(sourceName));
-    const records = found.filter((record) =>
-      !(record.sessionId && forgotten.has(record.sessionId)) && !record.sources?.some((name) => names.has(name)))
+    const forgot = ofForgotten(cells.forgottenIds(task.id));
+    const records = found.filter((record) => !forgot(record))
       .slice(0, RECALL_RESULTS);
     if (!records.length) return NOTHING;
     // What it has now seen whole is not put into its next run again. The time
@@ -88,8 +85,7 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
     if (!record) return (await deps.memory.find(task, "", 1)) ? NOT_YOURS : UNAVAILABLE;
     const cells = deps.cells(task);
     if (record.month) {
-      const names = new Set([...cells.forgottenIds(task.id)].map(sourceName));
-      return record.sources?.some((name) => names.has(name)) ? NOT_YOURS : WHOLE_MONTH;
+      return ofForgotten(cells.forgottenIds(task.id))(record) ? NOT_YOURS : WHOLE_MONTH;
     }
     const { sessionId } = record;
     if (!sessionId || !record.tags.includes("kind:episode")) return NOT_YOURS;

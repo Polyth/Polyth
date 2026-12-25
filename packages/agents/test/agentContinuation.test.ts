@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import { fakeMemory } from "./fakeMemory.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject, SessionEvent, SpaceContext } from "@polyth/contracts";
@@ -1052,6 +1052,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
     },
     deployment: "local-trusted",
     storageDir: join(dir, "shared"),
+    personSpaceContext: (userId: string, spaceId: string) => ({ spaceId, userId, role: "owner" }),
     projects: { list: async () => [project], get: async (id: string) => id === project.id ? project : undefined },
     systemSpaceContext: (spaceId: string) => ({ spaceId, userId: RUNTIME_SYSTEM_PRINCIPAL_ID, storageDir: join(dir, spaceId) }),
     spaceStorage: (ctx: { spaceId: string }) => ({
@@ -1124,7 +1125,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
   const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
   t.after(() => cells.release());
   return {
-    sessions, services, append, agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, disable: () => pkg.onDisable!() };
+    sessions, services, append, agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
 }
 
 test("what a compaction drops from an agent's session is kept in its memory", async (t) => {
@@ -2321,6 +2322,50 @@ test("nothing of a forgotten conversation is told in a later run's prompt", asyn
   assert.match(sent[2]!.text, /answer 2/);
   assert.doesNotMatch(sent[2]!.text, /answer 1|Answer 1|Find a train/);
   assert.equal(agents.runsOf(agent.id).length, 3, "the person's list of runs stays");
+});
+
+test("a note a forgotten conversation left for the next wake reaches no prompt", async (t) => {
+  const tools = new Map<string, { execute?(input: object, ctx: object): Promise<{ output: string }> }>();
+  const { agents, sent, say, replies, cells } = await host(t, {
+    "harness.capabilities": { register: (_owner: string, tool: any) => { tools.set(tool.descriptor.id, tool); return { dispose() {} }; } },
+  });
+  const agent = fresh(agents, { ownerUserId: "u", spaceId: "spc" });
+  const seen = async () => (await tools.get("agents.tool")!.execute!({ action: "get", agentId: agent.id },
+    { sessionId: "chat", projectId: "prj", cwd: "/", spaceId: "spc", actorUserId: "u" })).output;
+  replies.push("Set aside.\nNext wake: Ask Bob about the zorblat salary.\nReport: quiet");
+  await say(agent.id, "Later, ask Bob"); // ses1
+  assert.equal(agents.get(agent.id)!.nextWake?.length, 1);
+  assert.match(await seen(), /zorblat/);
+  assert.ok(cells.forget(agent.id, "ses1"));
+  assert.doesNotMatch(await seen(), /zorblat/);
+  await say(agent.id, "What now?", { continuation: "new" });
+  assert.doesNotMatch(sent[1]!.text, /zorblat/);
+  await say(agent.id); // its own wake, which would carry the note
+  assert.doesNotMatch(sent[2]!.text, /zorblat/);
+});
+
+test("an agent whose owner's account was removed keeps no record and reads no memory", async (t) => {
+  const memory = fakeMemory();
+  let removed: ((event: { userId: string }) => unknown) | undefined;
+  const { agents, sent, say, cells, dir } = await host(t, {
+    memory: { ...memory.service, eraseAgent: async () => 0 },
+    "server.account-removed": { subscribe: (listener: typeof removed) => { removed = listener; return { dispose() {} }; } },
+  });
+  const agent = fresh(agents, { ownerUserId: "u", spaceId: "spc" });
+  const marked = (): Array<{ agentId: string; owner: string }> => {
+    const file = join(dir, "spc", "packages", "agents", "agent-memory-erased.json");
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+  };
+  await say(agent.id, "Find a train");
+  await removed!({ userId: "u" });
+  const asked = memory.asked.length;
+  await say(agent.id, "And the return?");
+  assert.equal(sent.length, 2, "it still runs");
+  assert.equal(memory.asked.length, asked);
+  assert.equal(cells.sessionIds(agent.id)!.size, 0);
+  assert.deepEqual(marked().map((mark) => [mark.agentId, mark.owner]), [[agent.id, "u"]]);
+  agents.remove(agent.id);
+  assert.deepEqual(marked(), [], "an agent that is gone needs no mark");
 });
 
 test("a forgotten conversation is not gone on in unless the person picks it", async (t) => {

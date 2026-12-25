@@ -737,6 +737,9 @@ function remembering() {
     get: async () => undefined,
     erase: async () => {},
     retryErases: async () => {},
+    mark: () => undefined,
+    markOwnerRemoved: () => {},
+    dropMark: () => {},
   };
   const of = (key: string) => upserts.filter((item) => item.key === key);
   return { memory, upserts, saved, state, of };
@@ -1030,6 +1033,24 @@ test("one session a tick, a day's cap for each agent, none for an ineligible one
   assert.equal(sessions.archived.length, 1);
   for (let index = 0; index < ARCHIVE_DAILY_CAP + 4; index += 1) await kit.librarian.tick([agentOf()]);
   assert.equal(sessions.archived.length, ARCHIVE_DAILY_CAP);
+});
+
+test("conversations that can never be archived do not starve the later ones", async (t) => {
+  const held: string[] = [];
+  const sessions = sessionsFake();
+  const service = { ...sessions.service, state: async (task: ScheduleTask, id: string): Promise<SessionState | undefined> =>
+    (id.startsWith("pinned") ? (held.push(id), { state: "busy" }) : sessions.service.state(task, id)) };
+  const kit = library(t, "runs.sqlite", undefined, service);
+  kit.cells.backfill("a1", [
+    ...Array.from({ length: 210 }, (_, index) => ({ sessionId: `pinned${index}`, openedAt: START, movedAt: START })),
+    { sessionId: "later", openedAt: START, movedAt: START + MINUTE },
+  ]);
+  kit.clock.now = START + 25 * HOUR;
+  for (let index = 0; index < 215; index += 1) {
+    kit.clock.now += MINUTE;
+    await kit.librarian.tick([agentOf()]);
+  }
+  assert.deepEqual(sessions.archived, ["later"]);
 });
 
 test("only this agent's own agent session is told of", async () => {

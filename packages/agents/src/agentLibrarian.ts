@@ -59,7 +59,9 @@ export const ARCHIVE_DAILY_CAP = 30;
 /** A session that was busy, or refused, is left alone this long. */
 const ARCHIVE_RETRY_MS = 60 * 60_000;
 /** Cells looked through for one that can be archived. */
-const ARCHIVE_LOOK = 200;
+const ARCHIVE_LOOK = 5000;
+/** Unfinished forgets of one agent tried again in one tick. */
+const FORGET_RETRIES = 3;
 /** How often an agent's memory is looked through for a month to fold. */
 const CONSOLIDATE_LOOK_MS = 60 * 60_000;
 
@@ -139,7 +141,9 @@ export interface Librarian {
    *  "not-found": no such conversation of this agent. "failed": to be asked
    *  again; the conversation is already kept from being written anew. */
   forget(task: ScheduleTask, sessionId: string, options?: { deleteConversation?: boolean }): Promise<{ records: number; running?: true } | "not-found" | "failed">;
-  agentRemoved(agentId: string): void;
+  /** `owner`: only its account was removed, so the agent is served again if
+   *  it ever acts for another person. */
+  agentRemoved(agentId: string, owner?: string): void;
   /** The package stops: an answer still on its way is dropped, so it does not open the file again. */
   stop(): void;
 }
@@ -168,15 +172,18 @@ const cleanRun = (run: ScheduleRunRecord): ScheduleRunRecord => ({
 
 export function createLibrarian(deps: LibrarianDeps): Librarian {
   const { cells } = deps;
+  /** Runs from before this were erased with their owner's account. */
+  const since = (task: ScheduleTask): number => deps.memory?.mark(task)?.at ?? 0;
   /** The session's runs, fit to be told of. */
   const runsOf = (task: ScheduleTask, sessionId: string): KnownRuns => {
     const { runs, whole } = deps.runsOf(task, sessionId);
-    return { runs: runs.map(cleanRun), whole };
+    const from = since(task);
+    return { runs: runs.filter((run) => run.startedAt >= from).map(cleanRun), whole };
   };
   const backfilled = new Set<string>();
   /** Ticks still to pass over an agent whose archive could not be read. */
   const backfillWait = new Map<string, number>();
-  const removed = new Set<string>();
+  const removed = new Map<string, string | undefined>();
   /** Model calls under way, by cell: a second caller waits for the same answer. */
   const asking = new Map<string, Promise<void>>();
   let stopped = false;
@@ -185,7 +192,10 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
 
   const monthLookedAt = new Map<string, number>();
 
-  const serves = (task: ScheduleTask): boolean => !stopped && !removed.has(task.id) && keepsCells(task);
+  const isRemoved = (task: ScheduleTask): boolean =>
+    removed.has(task.id) && (removed.get(task.id) === undefined || removed.get(task.id) === task.ownerUserId);
+  const serves = (task: ScheduleTask): boolean =>
+    !stopped && !isRemoved(task) && keepsCells(task) && !deps.memory?.mark(task)?.erased;
   const askingKey = (cell: Pick<AgentCell, "agentId" | "sessionId">): string => JSON.stringify([cell.agentId, cell.sessionId]);
 
   /** Sessions, by agent, whose memory could not be written. */
@@ -241,7 +251,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     if (kept && digest && former.get(key) === replaced) former.delete(key);
     const facts = factsOf(digest);
     if (!facts.length) return kept;
-    const { runs, whole } = deps.runsOf(task, sessionId);
+    const { runs, whole } = runsOf(task, sessionId);
     // `input` is only ever the person's own words.
     const spoken = runs.some((run) => !!run.input?.trim());
     // Not known without the archive, and a fact must not wait for them by mistake.
@@ -257,9 +267,16 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return kept && !saved?.failed.length;
   };
 
+  /** Take a forgotten conversation out of the memory, keeping what is needed
+   *  to finish that another time. */
+  const purge = (task: ScheduleTask, sessionId: string) => deps.memory!.forgetCell(task, sessionId, {
+    began: cells.forgetPlan(task.id, sessionId),
+    note: (ids) => cells.planForget(task.id, sessionId, ids),
+  });
+
   /** A write that was under way while the person forgot the conversation is taken back. */
   const sweep = async (task: ScheduleTask, sessionId: string): Promise<void> => {
-    if (!stopped && cells.get(task.id, sessionId)?.state === "forgotten") await deps.memory?.forgetCell(task, sessionId);
+    if (!stopped && deps.memory && cells.get(task.id, sessionId)?.state === "forgotten") await purge(task, sessionId);
   };
 
   /** Mirror the cell after those already on their way. Nothing waits for it but a tick. */
@@ -275,7 +292,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         warn("could not keep a conversation in memory", error);
       }
       const waiting = unmirrored.get(task.id) ?? new Set<string>();
-      if (done || removed.has(task.id)) waiting.delete(sessionId);
+      if (done || isRemoved(task)) waiting.delete(sessionId);
       else waiting.add(sessionId);
       unmirrored.set(task.id, waiting);
     }).finally(() => { if (mirroring.get(key) === next) mirroring.delete(key); });
@@ -311,7 +328,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     if (!known || !again) return;
     share.backfill = false;
     const wanted = (run: ScheduleRunRecord): boolean =>
-      run.sessionId !== undefined && (!known.has(run.sessionId) || again.has(run.sessionId));
+      run.sessionId !== undefined && run.startedAt >= since(task) && (!known.has(run.sessionId) || again.has(run.sessionId));
     // The document first: a run archived meanwhile is in one or the other.
     const history = [...task.history ?? []];
     const here = new Set(history.map((run) => run.runId));
@@ -382,7 +399,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
 
   /** A run left this session: close its cell, unless another run still works there. */
   const leave = (task: ScheduleTask, sessionId: string, at: number, reason: string): void => {
-    const { runs } = deps.runsOf(task, sessionId);
+    const { runs } = runsOf(task, sessionId);
     if (runs.some(isRunning)) return;
     // It may be from before there were cells. Not `touch`: that would open a
     // cell closed and digested already, and lose its digest.
@@ -510,7 +527,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     for (const cell of cells.recent(task.id, HANDOVER_LOOK, exceptSessionId)) {
       if (found.length === HANDOVER_CELLS) break;
       if (!cell.capsule && !here.has(cell.sessionId)) {
-        const { runs, whole } = deps.runsOf(task, cell.sessionId);
+        const { runs, whole } = runsOf(task, cell.sessionId);
         if (whole && !runs.length) continue;
       }
       found.push(cell);
@@ -540,7 +557,10 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     if (!sessions) return false;
     const now = deps.now();
     const day = new Date(now).toISOString().slice(0, 10);
-    for (const cell of cells.dueForArchive(task.id, now, now - ARCHIVE_AFTER_MS, ARCHIVE_LOOK)) {
+    // The longest untried first, so those that are always held do not starve the rest.
+    const due = cells.dueForArchive(task.id, now, now - ARCHIVE_AFTER_MS, ARCHIVE_LOOK)
+      .sort((a, b) => (archiveLater.get(askingKey(a)) ?? 0) - (archiveLater.get(askingKey(b)) ?? 0));
+    for (const cell of due) {
       const key = askingKey(cell);
       if ((archiveLater.get(key) ?? 0) > now || asking.has(key) || !restful(task, cell)) continue;
       if (now < cell.movedAt + OPEN_QUESTION_WAIT_MS && unanswered(task, cell.sessionId)) continue;
@@ -577,10 +597,11 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const months = await memory.months(task);
     const episodes = await memory.episodes(task);
     if (!months || !episodes) return false;
-    const folded = new Set(months.flatMap((month) => (month.active ? month.sources : [])));
     let all = true;
     for (const episode of episodes) {
-      if (folded.has(sourceName(episode.sessionId))) all = await memory.retire(task, episode.id, episode.revision) && all;
+      const name = sourceName(episode.sessionId);
+      const holding = months.filter((month) => month.sources.includes(name));
+      if (holding.length > (episode.after ?? 0) && holding.some((month) => month.active)) all = await memory.retire(task, episode.id, episode.revision) && all;
     }
     return all;
   };
@@ -657,6 +678,55 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     });
     if (asked) share.ask = false;
     await retireFolded(task, memory);
+  };
+
+  /** Forgets under way, by cell: one after another. */
+  const forgetting = new Map<string, Promise<number | undefined>>();
+
+  /** Take out what is left of a forgotten conversation and make its months
+   *  again. The records that went, or undefined when it is to be tried again. */
+  const finishForget = (task: ScheduleTask, sessionId: string): Promise<number | undefined> => {
+    const key = askingKey({ agentId: task.id, sessionId });
+    const run = async (): Promise<number | undefined> => {
+      await mirroring.get(key);
+      const memory = deps.memory;
+      let records = 0;
+      if (memory) {
+        const gone = await purge(task, sessionId);
+        if (!gone) return undefined;
+        records = gone.records;
+        // Without a model the summaries brought back stand on their own.
+        for (const { month, items } of gone.rebuild) {
+          const months = await memory.months(task);
+          const dated = items.flatMap((item) => {
+            const source = cells.get(task.id, item.sessionId);
+            return source && source.state !== "forgotten" ? [{ ...item, at: source.movedAt }] : [];
+          }).sort((a, b) => a.at - b.at);
+          if (!months || !dated.length) continue;
+          await fold(task, memory, month, dated, months, async () =>
+            dated.every((item) => cells.get(task.id, item.sessionId)?.state !== "forgotten"));
+        }
+      }
+      cells.forgetDone(task.id, sessionId);
+      return records;
+    };
+    const next: Promise<number | undefined> = (forgetting.get(key) ?? Promise.resolve(undefined))
+      .then(run, run).finally(() => { if (forgetting.get(key) === next) forgetting.delete(key); });
+    forgetting.set(key, next);
+    return next;
+  };
+
+  /** The conversation each agent's last try ended with. */
+  const forgetTried = new Map<string, string>();
+  /** Finish forgets that did not, a few at a time and each in its turn. */
+  const forgetAgain = async (task: ScheduleTask, waiting: readonly string[]): Promise<void> => {
+    const last = forgetTried.get(task.id) ?? "";
+    const turn = [...waiting.filter((id) => id > last), ...waiting.filter((id) => id <= last)];
+    for (const sessionId of turn.slice(0, FORGET_RETRIES)) {
+      if (stopped || isRemoved(task)) return;
+      forgetTried.set(task.id, sessionId);
+      await finishForget(task, sessionId);
+    }
   };
 
   /** One agent's part of a tick. */
@@ -756,8 +826,12 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
 
     async tick(tasks, share = { ask: true, backfill: true, archive: true }) {
       for (const task of tasks) {
-        if (!serves(task)) continue;
         try {
+          // Also for an agent that keeps no cells now: the person asked.
+          // Not waited for with nothing to do, as in `tend`.
+          const unfinished = stopped || isRemoved(task) ? [] : cells.unfinished(task.id);
+          if (unfinished.length) await forgetAgain(task, unfinished);
+          if (!serves(task)) continue;
           await tend(task, share);
         } catch (error) {
           warn("could not tend an agent's sessions", error);
@@ -772,24 +846,8 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         if (!cell) return "not-found";
         // First, so that nothing under way writes it again.
         if (!cells.forget(task.id, sessionId)) return "failed";
-        await mirroring.get(askingKey(cell));
-        let records = 0;
-        if (deps.memory) {
-          const gone = await deps.memory.forgetCell(task, sessionId);
-          if (!gone) return "failed";
-          records = gone.records;
-          // Without a model the summaries brought back stand on their own.
-          for (const { month, items } of gone.rebuild) {
-            const months = await deps.memory.months(task);
-            const dated = items.flatMap((item) => {
-              const source = cells.get(task.id, item.sessionId);
-              return source && source.state !== "forgotten" ? [{ ...item, at: source.movedAt }] : [];
-            }).sort((a, b) => a.at - b.at);
-            if (!months || !dated.length) continue;
-            await fold(task, deps.memory, month, dated, months, async () =>
-              dated.every((item) => cells.get(task.id, item.sessionId)?.state !== "forgotten"));
-          }
-        }
+        const records = await finishForget(task, sessionId);
+        if (records === undefined) return "failed";
         if (options.deleteConversation) {
           if (!deps.sessions?.delete) return "failed";
           const session = await deps.sessions.state(task, sessionId);
@@ -807,9 +865,10 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       }
     },
 
-    agentRemoved(agentId) {
+    agentRemoved(agentId, owner) {
       // A backfill under way must not bring its cells back.
-      removed.add(agentId);
+      removed.set(agentId, owner);
+      backfilled.delete(agentId);
       unmirrored.delete(agentId);
       cells.removeAgent(agentId);
     },

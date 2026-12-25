@@ -9,7 +9,8 @@
 //
 // Secrets are taken out here, so no caller can forget to.
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { atomicWriteSync } from "@polyth/plugins";
 import { redactContinuity } from "@polyth/session";
 import type { AgentMemoryItemDto, AgentMemoryUnavailableDto } from "@polyth/session/web-api";
@@ -108,6 +109,24 @@ export interface RecallLimits {
    *  prices to watch), and one that wakes on a schedule has no words to
    *  search by. */
   factChars?: number;
+  /** Conversations the person forgot: nothing of them is given, also when
+   *  forgetting them did not finish. */
+  forgotten?: ReadonlySet<string>;
+}
+
+/** Whether a record is of a forgotten conversation, or a month that holds one. */
+export function ofForgotten(forgotten: ReadonlySet<string>): (record: Pick<AgentRecalled, "sessionId" | "sources">) => boolean {
+  const names = new Set([...forgotten].map(sourceName));
+  return ({ sessionId, sources }) =>
+    (sessionId !== undefined && forgotten.has(sessionId)) || !!sources?.some((name) => names.has(name));
+}
+
+/** What an unfinished forget keeps of itself: the monthly records that were
+ *  active when it began, which it makes again. */
+export interface ForgetPlan {
+  began: readonly string[];
+  /** False when it could not be kept; the forget then stops. */
+  note(monthIds: string[]): boolean;
 }
 
 export interface AgentMemory {
@@ -133,7 +152,7 @@ export interface AgentMemory {
   /** For the person: forget every record kept from a conversation and every
    *  monthly record that holds it, and bring back the other summaries those
    *  stood for. Also with memory turned off. Undefined when it failed. */
-  forgetCell(task: ScheduleTask, sessionId: string): Promise<{
+  forgetCell(task: ScheduleTask, sessionId: string, plan?: ForgetPlan): Promise<{
     records: number; rebuild: { month: string; items: AgentEpisode[] }[];
   } | undefined>;
   /** Mark the summary of a conversation whose text is deleted. False when
@@ -151,6 +170,13 @@ export interface AgentMemory {
    *  writes no more. Throws when that failed: it stays listed for
    *  `retryErases`. */
   erase(task: ScheduleTask): Promise<void>;
+  /** The mark left when this agent's memory was erased because its owner's
+   *  account was removed; `erased` while it still acts for that person. */
+  mark(task: ScheduleTask): { erased: boolean; at: number } | undefined;
+  /** Keep that mark over restarts. Throws when it was not written. */
+  markOwnerRemoved(task: ScheduleTask): void;
+  /** The agent is gone, and its id with it. */
+  dropMark(task: ScheduleTask): void;
   /** Do the erases that failed in these Spaces. Never throws. */
   retryErases(spaceIds: Iterable<string>): Promise<void>;
 }
@@ -168,7 +194,25 @@ export async function eraseAgents(
   if (failed) throw new Error(`${failed} agent(s) could not be erased yet`);
 }
 
-export interface AgentEpisode { id: string; revision: number; sessionId: string; body: string }
+/** As `eraseAgents`, for the agents of a removed account: they also stay
+ *  without memory after a restart, for as long as they act for that person. */
+export async function eraseForAccount(
+  tasks: readonly ScheduleTask[], memory: Pick<AgentMemory, "erase" | "markOwnerRemoved">, forgetCells: (task: ScheduleTask) => void,
+): Promise<void> {
+  let unmarked = 0;
+  // Marked first, so a stop in the middle leaves nothing to write them again.
+  for (const task of tasks) {
+    try { memory.markOwnerRemoved(task); } catch { unmarked += 1; }
+  }
+  await eraseAgents(tasks, memory, forgetCells);
+  if (unmarked) throw new Error(`${unmarked} agent(s) could not be marked as erased`);
+}
+
+export interface AgentEpisode {
+  id: string; revision: number; sessionId: string; body: string;
+  /** Monthly records of its conversation written before it: those do not stand for it. */
+  after?: number;
+}
 export interface AgentMonth {
   key: string;
   id: string;
@@ -186,6 +230,8 @@ export interface AgentItemQuery {
   q: string;
   offset: number;
   limit: number;
+  /** Conversations the person forgot: their records are not shown. */
+  forgotten?: ReadonlySet<string>;
 }
 
 export const AGENT_MEMORY_ACTIONS = ["pin", "unpin", "edit", "forget", "accept", "reject", "close-thread"] as const;
@@ -207,12 +253,12 @@ export type SegmentTexts = (cell: {
  *  means it failed or there is no memory to read now. */
 export interface AgentMemoryOwner {
   state(task: ScheduleTask): Promise<"ready" | AgentMemoryUnavailableDto | undefined>;
-  counts(task: ScheduleTask): Promise<{ facts: number; review: number; threads: number } | undefined>;
+  counts(task: ScheduleTask, forgotten?: ReadonlySet<string>): Promise<{ facts: number; review: number; threads: number } | undefined>;
   page(task: ScheduleTask, query: AgentItemQuery): Promise<{ items: AgentMemoryItemDto[]; total: number } | undefined>;
   segmentTexts(task: ScheduleTask): Promise<SegmentTexts | undefined>;
   /** `userId` is the person asking, as the gateway knows them. Only forget
    *  works with memory off. */
-  act(task: ScheduleTask, id: string, input: AgentItemAction, userId: string): Promise<{ item?: AgentMemoryItemDto } | AgentWriteRefusal>;
+  act(task: ScheduleTask, id: string, input: AgentItemAction, userId: string, forgotten?: ReadonlySet<string>): Promise<{ item?: AgentMemoryItemDto } | AgentWriteRefusal>;
   /** A fact the person states themselves. */
   add(task: ScheduleTask, input: { title?: string; body: string }, userId: string): Promise<{ item: AgentMemoryItemDto } | AgentWriteRefusal>;
 }
@@ -224,11 +270,13 @@ export interface AgentMemoryDeps {
   /** Where a Space's pending erases are kept: ids only, in its own storage.
    *  Absent: one that fails is not kept over a restart. */
   erasures?(spaceId: string): string;
+  now?(): number;
 }
 
 /** The tag of a summary that outlived its conversation. */
 export const SOURCE_DELETED = "source-deleted";
 interface Erasure { agentId: string; projectId: string }
+interface Mark { agentId: string; owner: string; at: number }
 
 const TITLE_LIMIT = 80;
 const ALIASES = 12;
@@ -286,11 +334,43 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
     console.warn("[schedule] agent memory is not available:", String(code ?? name ?? "unknown error"));
   };
 
-  const serves = (task: ScheduleTask): boolean =>
-    keepsCells(task) && Boolean(task.projectId) && deps.service() !== undefined;
+  /** Beside the list of pending erases, in the Space's own storage. */
+  const marksFile = (spaceId: string | undefined): string | undefined => {
+    const file = spaceId ? deps.erasures?.(spaceId) : undefined;
+    return file && join(dirname(file), "agent-memory-erased.json");
+  };
+  const marks = (file: string): Mark[] => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Mark[] : []);
+  const writeMark = (task: ScheduleTask, mark: Mark | undefined): void => {
+    const file = marksFile(task.spaceId);
+    if (!file) return;
+    const all = marks(file);
+    const next = all.filter((item) => item.agentId !== task.id);
+    if (mark) next.push(mark);
+    else if (next.length === all.length) return;
+    if (next.length) atomicWriteSync(file, JSON.stringify(next));
+    else rmSync(file, { force: true });
+  };
+  const markOf: AgentMemory["mark"] = (task) => {
+    const file = marksFile(task.spaceId);
+    if (!file) return undefined;
+    try {
+      const mark = marks(file).find((item) => item.agentId === task.id);
+      return mark && { erased: mark.owner === task.ownerUserId, at: mark.at };
+    } catch (error) {
+      // What was erased cannot be told, so nothing is kept or read.
+      warn(error);
+      return { erased: true, at: 0 };
+    }
+  };
 
-  /** Agents erased since the start: a late report must not bring them back. */
-  const gone = new Set<string>();
+  const serves = (task: ScheduleTask): boolean =>
+    keepsCells(task) && Boolean(task.projectId) && deps.service() !== undefined && !markOf(task)?.erased;
+
+  /** Agents erased since the start, with whom they acted for: a late report
+   *  must not bring them back. */
+  const gone = new Map<string, string | undefined>();
+  const erasedNow = (task: ScheduleTask): boolean =>
+    gone.has(task.id) && (gone.get(task.id) === undefined || gone.get(task.id) === task.ownerUserId);
   /** Those whose erase failed. */
   const unerased = new Set<string>();
 
@@ -318,7 +398,13 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
     }
   };
   const eraseNow = async (spaceId: string, item: Erasure): Promise<void> => {
-    gone.add(item.agentId);
+    if (!gone.has(item.agentId)) {
+      const file = marksFile(spaceId);
+      let owner: string | undefined;
+      try { owner = file ? marks(file).find((mark) => mark.agentId === item.agentId)?.owner : undefined; }
+      catch (error) { warn(error); }
+      gone.set(item.agentId, owner);
+    }
     try {
       const space = deps.spaceOf({ spaceId } as ScheduleTask);
       const service = deps.service();
@@ -337,13 +423,13 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
   /** The agent's own layer, looked up anew each time: never another agent's,
    *  and never one from before memory was turned off. */
   const open = async (task: ScheduleTask, writing: boolean) => {
-    if (!serves(task) || gone.has(task.id)) return undefined;
+    if (!serves(task) || erasedNow(task)) return undefined;
     const space = deps.spaceOf(task);
     if (!space) return undefined;
     const access = await deps.service()!.agentAccess(space, task.projectId, task.id);
     const { mode } = access.store.getPolicy(access.scope);
     // Erased while the layer was being opened.
-    if (gone.has(task.id)) return undefined;
+    if (erasedNow(task)) return undefined;
     return (writing ? mode === "auto" : mode !== "off") ? access : undefined;
   };
   type Access = NonNullable<Awaited<ReturnType<typeof open>>>;
@@ -351,7 +437,7 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
   const create = ({ store, scope }: Access, task: ScheduleTask, record: AgentRecordInput): "kept" | "refused" => {
     const body = cleaned(record.body);
     // Erased while this write was on its way.
-    if (!body || gone.has(task.id)) return "kept";
+    if (!body || erasedNow(task)) return "kept";
     const title = clip(cleaned(record.title).replace(/\s+/g, " ") || body.replace(/\s+/g, " "), TITLE_LIMIT);
     const words = hash(title, body, record.lifecycle);
     const receipt = store.create(scope, {
@@ -424,14 +510,25 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
         return true;
       }
       const current = known.find((item) => item.lifecycle === "active" || item.lifecycle === "candidate");
+      // Folded into a month, and the conversation went on: its new words are a
+      // record of their own, and the month goes on standing for the old ones.
+      if (!current && record.tags.includes("kind:episode") && record.sessionId && known.every((item) => item.lifecycle === "superseded")) {
+        const folded = known.map((item) => store.get(scope, item.id) as (StoredRecord & { userLocked?: boolean }) | undefined);
+        const body = cleaned(record.body);
+        if (folded.some((item) => !item || item.userLocked || item.body === body)) return true;
+        const name = sourceName(record.sessionId);
+        const after = monthsOf(access).filter((month) => month.sources.includes(name)).length;
+        create(access, task, { ...record, tags: [...record.tags, tag, `after:${after}`], key });
+        return true;
+      }
       const stored = current && store.get(scope, current.id) as (StoredRecord & { userLocked?: boolean }) | undefined;
       if (!stored || stored.userLocked) return true;
       const body = cleaned(record.body);
       const title = clip(cleaned(record.title).replace(/\s+/g, " ") || body.replace(/\s+/g, " "), TITLE_LIMIT);
-      const tags = tagsOf({ ...record, tags: [...record.tags, tag] });
+      const tags = tagsOf({ ...record, tags: [...record.tags, tag, ...stored.tags.filter((item) => item.startsWith("after:"))] });
       const aliases = aliasesOf(record);
       // A new revision is shown to the agent again, so the same words make none.
-      if (!body || gone.has(task.id) || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
+      if (!body || erasedNow(task) || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
       store.update(scope, { id: stored.id, projectId: scope.projectId, expectedRevision: stored.revision, patch: { title, body, tags, aliases } }, "agent");
       return true;
     } catch (error) {
@@ -458,10 +555,10 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
 
   /** The layer whatever the memory's mode, which forgetting does not ask. */
   const anyMode = async (task: ScheduleTask) => {
-    const space = serves(task) && !gone.has(task.id) ? deps.spaceOf(task) : undefined;
+    const space = serves(task) && !erasedNow(task) ? deps.spaceOf(task) : undefined;
     if (!space) return undefined;
     const access = await deps.service()!.agentAccess(space, task.projectId, task.id);
-    return gone.has(task.id) ? undefined : access;
+    return erasedNow(task) ? undefined : access;
   };
   const committed = (receipt: { status: string }): void => {
     if (receipt.status !== "committed") throw Object.assign(new Error("not written"), { code: receipt.status });
@@ -482,18 +579,25 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
     return { ...(title ? { title: clip(title, TITLE_LIMIT) } : {}), ...(body ? { body } : {}) };
   };
 
+  /** Whether a record is of none of these forgotten conversations. */
+  const keptOutside = (forgotten: ReadonlySet<string> = new Set()) => {
+    const forgot = ofForgotten(forgotten);
+    return ({ tags }: Pick<StoredListItem, "tags">): boolean => !forgot({ sessionId: valueOf(tags, "cell"), sources: sourcesOf(tags) });
+  };
+
   const ownerMemory: AgentMemoryOwner = {
-    async act(task, id, { action, expectedRevision, title, body }, userId) {
+    async act(task, id, { action, expectedRevision, title, body }, userId, forgotten) {
       try {
         const state = await ownerMemory.state(task);
         if (!state) return "failed";
-        if (state === "no-owner" || (state !== "ready" && action !== "forget")) return state;
+        // Forgetting needs no memory turned on, but an erased one takes nothing.
+        if (state === "no-owner" || (state !== "ready" && (action !== "forget" || markOf(task)?.erased))) return state;
         const access = await anyMode(task);
         if (!access) return "failed";
         const { store, scope } = access;
         // Only this agent's layer is in the scope, so any other id is unknown.
         const record = store.get(scope, id);
-        if (!record || (record.lifecycle !== "active" && record.lifecycle !== "candidate")) return "not-found";
+        if (!record || (record.lifecycle !== "active" && record.lifecycle !== "candidate") || !keptOutside(forgotten)(record)) return "not-found";
         if (record.revision !== expectedRevision) return "conflict";
         const kind = itemKind(record.tags);
         const target = { id: record.id, projectId: scope.projectId, expectedRevision };
@@ -565,11 +669,11 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
       }
     },
 
-    async counts(task) {
+    async counts(task, forgotten) {
       try {
         const access = await owned(task);
         if (!access) return undefined;
-        const all = tagged(access, "");
+        const all = tagged(access, "").filter(keptOutside(forgotten));
         const active = all.filter((item) => item.lifecycle === "active");
         return {
           facts: active.filter((item) => itemKind(item.tags) === "fact").length,
@@ -582,12 +686,12 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
       }
     },
 
-    async page(task, { kind, review, q, offset, limit }) {
+    async page(task, { kind, review, q, offset, limit, forgotten }) {
       try {
         const access = await owned(task);
         if (!access) return undefined;
         const lifecycle = review ? "candidate" : "active";
-        const found = tagged(access, q).filter((item) => item.lifecycle === lifecycle && (!kind || itemKind(item.tags) === kind));
+        const found = tagged(access, q).filter(keptOutside(forgotten)).filter((item) => item.lifecycle === lifecycle && (!kind || itemKind(item.tags) === kind));
         return { items: found.slice(offset, offset + limit).flatMap((item) => itemOf(access, item.id) ?? []), total: found.length };
       } catch (error) {
         warn(error);
@@ -640,8 +744,19 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
     ...ownerMemory,
     serves,
 
+    mark: markOf,
+
+    markOwnerRemoved(task) {
+      if (task.ownerUserId) writeMark(task, { agentId: task.id, owner: task.ownerUserId, at: deps.now?.() ?? Date.now() });
+    },
+
+    dropMark(task) {
+      try { writeMark(task, undefined); }
+      catch (error) { warn(error); }
+    },
+
     async erase(task) {
-      gone.add(task.id);
+      gone.set(task.id, task.ownerUserId);
       // Outside a Space, or with no project, nothing was ever kept.
       if (!task.spaceId || !task.projectId) return;
       const item = { agentId: task.id, projectId: task.projectId };
@@ -693,7 +808,8 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
           if (item.lifecycle !== "active" || !sessionId || item.tags.includes("part")) continue;
           const record = access.store.get(access.scope, item.id) as (StoredRecord & { userLocked?: boolean; pinned?: boolean }) | undefined;
           if (!record || record.userLocked || record.pinned) continue;
-          found.push({ id: record.id, revision: record.revision, sessionId, body: cleaned(record.body) });
+          const after = Number(valueOf(item.tags, "after"));
+          found.push({ id: record.id, revision: record.revision, sessionId, body: cleaned(record.body), ...(after ? { after } : {}) });
         }
         return found;
       } catch (error) {
@@ -728,14 +844,14 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
       }
     },
 
-    async forgetCell(task, sessionId) {
+    async forgetCell(task, sessionId, plan) {
       try {
         const space = task.projectId && deps.spaceOf(task);
         const service = deps.service();
         if (!space || !service) return undefined;
         const access = await service.agentAccess(space, task.projectId, task.id);
         // Erased meanwhile: there is nothing left to forget or bring back.
-        if (gone.has(task.id)) return { records: 0, rebuild: [] };
+        if (erasedNow(task)) return { records: 0, rebuild: [] };
         const { store, scope } = access;
         let records = 0;
         const forget = (item: { id: string; revision: number }): void => {
@@ -746,13 +862,18 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
         const name = sourceName(sessionId);
         // Forgotten ones too: an earlier try may have stopped before the others were back.
         const holding = monthsOf(access).filter((month) => month.sources.includes(name));
+        // Those the person forgot themselves are not made again.
+        const active = holding.filter((month) => month.active).map((month) => month.id);
+        const began = new Set([...plan?.began ?? [], ...active]);
+        if (plan && active.length && !plan.note([...began])) throw Object.assign(new Error("not kept"), { code: "unavailable" });
         for (const month of holding) if (month.active) forget(month);
         const tag = cellTag(sessionId);
         for (const item of tagged(access, tag)) if (item.lifecycle !== "forgotten" && item.tags.includes(tag)) forget(item);
 
         const held = new Set(monthsOf(access).flatMap((month) => (month.active ? month.sources : [])));
-        const episodes = holding.length ? tagged(access, "kind:episode") : [];
-        const rebuild = holding.map(({ month, sources }) => {
+        const again = holding.filter((month) => began.has(month.id));
+        const episodes = again.length ? tagged(access, "kind:episode") : [];
+        const rebuild = again.map(({ month, sources }) => {
           const wanted = new Set(sources.filter((source) => source !== name && !held.has(source)));
           const items: AgentEpisode[] = [];
           for (const item of episodes) {
@@ -785,9 +906,9 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
           if (item.lifecycle !== "active" || !item.tags.includes(tag) || !item.tags.includes("kind:episode")
             || item.tags.includes("part") || item.tags.includes(SOURCE_DELETED)) continue;
           const record = store.get(scope, item.id);
-          if (!record) continue;
+          // One that is the person's stays as it is.
+          if (!record || (record as { userLocked?: boolean }).userLocked) continue;
           const { title, body, aliases } = record;
-          // A refusal is a record that is the person's: theirs stays as it is.
           store.update(scope, { id: item.id, projectId: scope.projectId, expectedRevision: record.revision, patch: { title, body, aliases, tags: [...record.tags, SOURCE_DELETED] } }, "agent");
         }
         return true;
@@ -815,8 +936,9 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
         const { store, scope } = access;
         const own = limits.sessionId ? cellTag(limits.sessionId) : undefined;
         const told = new Set((limits.toldOf ?? []).map(cellTag));
+        const forgot = ofForgotten(limits.forgotten ?? new Set());
         const accept = (record: StoredListItem): boolean =>
-          !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
+          !forgot({ sessionId: valueOf(record.tags, "cell"), sources: sourcesOf(record.tags) }) && !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
           && !(kindOf(record.tags) !== "fact" && record.tags.some((tag) => told.has(tag)));
         const isFact = (record: StoredListItem): boolean => kindOf(record.tags) === "fact";
         // Apart, so a long list of facts leaves the summaries their places.

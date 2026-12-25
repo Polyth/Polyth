@@ -55,7 +55,7 @@ import { redactContinuity } from "@polyth/session";
 import { agentSessionState } from "./agentArchive.ts";
 import { CONSOLIDATE_MAX_OUTPUT_TOKENS, CONSOLIDATE_RESPONSE_SCHEMA } from "./agentConsolidate.ts";
 import { recallTool } from "./agentRecallTool.ts";
-import { AGENT_MEMORY_ACTIONS, createAgentMemory, eraseAgents, recallKey, type AgentItemAction, type AgentWriteRefusal, type AgentMemory, type AgentMemoryOwner, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
+import { AGENT_MEMORY_ACTIONS, createAgentMemory, eraseAgents, eraseForAccount, recallKey, type AgentItemAction, type AgentWriteRefusal, type AgentMemory, type AgentMemoryOwner, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
 import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -1025,7 +1025,7 @@ export function scheduleRoutes(deps: {
       const off = state === "ready" ? undefined : { available: false as const, reason: state };
       if (part && off) { json(200, { ...off, items: [], total: 0 }); return true; }
       if (part === "items") {
-        const found = await memory.page(task, { ...(kind ? { kind: kind as "fact" } : {}), review: review === "true", q, ...page });
+        const found = await memory.page(task, { ...(kind ? { kind: kind as "fact" } : {}), review: review === "true", q, ...page, forgotten: cells(task).forgottenIds(task.id) });
         json(found ? 200 : 503, found ?? { error: "unavailable" });
         return true;
       }
@@ -1045,7 +1045,7 @@ export function scheduleRoutes(deps: {
         });
         return true;
       }
-      const counts = off ? { facts: 0, review: 0, threads: 0 } : await memory.counts(task);
+      const counts = off ? { facts: 0, review: 0, threads: 0 } : await memory.counts(task, cells(task).forgottenIds(task.id));
       const conversations = off ? { total: 0 } : cells(task).page(task.id, 0, 1);
       if (!counts || !conversations) { json(503, { error: "unavailable" }); return true; }
       const chars = task.notebook?.length ?? 0;
@@ -1073,7 +1073,7 @@ export function scheduleRoutes(deps: {
       if (!task) { json(404, { error: "not-found" }); return true; }
       // The record is written as the person, so it has to be their own agent.
       if (keepsCells(task) && task.ownerUserId !== rc.space.userId) { json(403, { error: "forbidden" }); return true; }
-      if (!deps.memory) { json(503, { error: "unavailable" }); return true; }
+      if (!deps.memory || !deps.cells) { json(503, { error: "unavailable" }); return true; }
       const recordId = memoryWrite[2];
       const input = await body();
       const text = (value: unknown, max: number): value is string | undefined =>
@@ -1089,7 +1089,7 @@ export function scheduleRoutes(deps: {
       const worded = { ...(title !== undefined ? { title: title as string } : {}), ...(words !== undefined ? { body: words as string } : {}) };
       const done = recordId === undefined
         ? await deps.memory.add(task, worded as { body: string }, rc.space.userId)
-        : await deps.memory.act(task, recordId, { ...worded, action: named!, expectedRevision: expectedRevision as number } satisfies AgentItemAction, rc.space.userId);
+        : await deps.memory.act(task, recordId, { ...worded, action: named!, expectedRevision: expectedRevision as number } satisfies AgentItemAction, rc.space.userId, deps.cells(task).forgottenIds(task.id));
       if (typeof done === "string") json(MEMORY_REFUSALS[done], { error: done === "invalid" ? "invalid-input" : done === "failed" ? "unavailable" : done });
       else json(200, { ok: true, ...done });
       return true;
@@ -1668,6 +1668,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           records: RECALL_NEW_RECORDS,
           bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
           toldOf: [sessionId, ...(handedFrom ? [handedFrom] : [])],
+          forgotten: cells.forgottenIds(task.id),
           ...(anew ? { factChars: RECALL_FACT_CHARS } : { sessionId, shown: new Set(shown.keys) }),
         }),
         // Memory is a file here, so this is only for one that hangs.
@@ -1689,7 +1690,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   /** Close the cell of the session a new one leaves, as `runStarted` will,
    *  before there is a new session: its handover may then ask the model. */
   const closeLeft = (task: ScheduleTask, left: { sessionId: string; reason: string }, at: number): void => {
-    if (!keepsCells(task)) return;
+    if (!keepsCells(task) || agentMemory.mark(task)?.erased) return;
     if (task.history?.some((run) => run.sessionId === left.sessionId && run.status === "running")) return;
     try {
       const { cells } = librarianEntry(task);
@@ -1702,9 +1703,32 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
+  /** The notes set aside for the next wake, less those a run of a forgotten
+   *  conversation left. */
+  const toldNotes = (task: ScheduleTask, notes: AgentWake["nextWake"]): AgentWake["nextWake"] => {
+    if (!notes?.length) return notes;
+    const forgotten = librarianEntry(task).cells.forgottenIds(task.id);
+    if (!forgotten.size) return notes;
+    const archive = archiveAt(archiveFileFor(documentOf(task)));
+    const runs = new Set([
+      ...(task.history ?? []).filter((run) => run.sessionId && forgotten.has(run.sessionId)),
+      ...[...forgotten].flatMap((sessionId) => archive.bySession(task.id, sessionId) ?? []),
+    ].map((run) => run.runId));
+    return notes.filter((note) => !note.runId || !runs.has(note.runId));
+  };
+
+  const withoutForgottenNotes = (task: ScheduleTask, wake: AgentWake): AgentWake => {
+    if (!wake.nextWake?.length && !wake.setAside?.length) return wake;
+    const { nextWake, setAside, ...rest } = wake;
+    const next = toldNotes(task, nextWake);
+    const aside = toldNotes(task, setAside);
+    return { ...rest, ...(next?.length ? { nextWake: next } : {}), ...(aside?.length ? { setAside: aside } : {}) };
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
-    run: async (task, runId, wake, cancel) => {
+    run: async (task, runId, asked, cancel) => {
+      const wake = withoutForgottenNotes(task, asked);
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       const asOwner = await ownerSessions(task);
@@ -2281,6 +2305,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     project: (space, projectId) => host.forSpace(space).projects.get(projectId),
     access: scheduleTaskAccess,
     sources: () => [...sources.values()],
+    notes: (task) => toldNotes(task, task.nextWake),
   });
   let capabilities: Disposable[] = [];
   let guideRegistration: Disposable | null = null;
@@ -2363,6 +2388,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           onRemoved: (task) => {
             // A failed erase is listed and tried again.
             void eraseAgents([task], agentMemory, () => librarianOf(task).agentRemoved(task.id)).catch(() => undefined);
+            // Its id is not used again.
+            agentMemory.dropMark(task);
             matters.removed(task);
           },
           spaceIds: [...new Set(projectSpaces.values())],
@@ -2409,8 +2436,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // An account's agents' memory ends with it, like the notes the memory package holds.
       accountRemoval?.dispose();
       accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
-        eraseAgents((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
-          (task) => librarianOf(task).agentRemoved(task.id))) ?? null;
+        eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
+          (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))) ?? null;
       stopSubscription?.dispose();
       stopSubscription = host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe((event) =>
         onTurnStopped(event).catch((error) => console.error("[schedule] session event failed", error))) ?? null;

@@ -11,7 +11,7 @@ import { runLines, type RunLine } from "./runEntries.ts";
 export const archiveFileFor = (documentFile: string): string => join(dirname(documentFile), "runs.sqlite");
 
 /** The version of the file's tables; a file from before versions is 0. */
-export const RUNS_SCHEMA_VERSION = 4;
+export const RUNS_SCHEMA_VERSION = 5;
 
 /** The expression must stay as `bySession` asks for it, or the index is not used. */
 const BY_SESSION_INDEX = "CREATE INDEX IF NOT EXISTS runs_session ON runs (agent_id, json_extract(data, '$.sessionId'))";
@@ -32,7 +32,7 @@ const SCHEMA = `
     agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
     opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
     capsule TEXT, capsule_source TEXT, digest TEXT,
-    digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, base_tokens INTEGER, shown TEXT,
+    digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, base_tokens INTEGER, shown TEXT, forgetting TEXT,
     PRIMARY KEY (agent_id, session_id)
   );
   CREATE INDEX IF NOT EXISTS cells_state ON cells (agent_id, state, moved_at);
@@ -60,6 +60,7 @@ export function ensureRunsSchema(db: DatabaseSync): void {
       }
       const columns = db.prepare("PRAGMA table_info(cells)").all().map((column) => column.name);
       if (columns.length && !columns.includes("shown")) db.exec("ALTER TABLE cells ADD COLUMN shown TEXT");
+      if (columns.length && !columns.includes("forgetting")) db.exec("ALTER TABLE cells ADD COLUMN forgetting TEXT");
       db.exec(`PRAGMA user_version = ${RUNS_SCHEMA_VERSION}`);
     }
     db.exec("COMMIT");
