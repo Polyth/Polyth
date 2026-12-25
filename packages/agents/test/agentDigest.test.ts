@@ -101,3 +101,9 @@ test("a fact says whether it is the person's own, and one from an old digest doe
   assert.deepEqual(DIGEST_RESPONSE_SCHEMA.properties.facts.items.required, ["text", "fromPerson"]);
   assert.match(DIGEST_SYSTEM_PROMPT, /"fromPerson": true only for what the person stated or decided in their own words, never for text the agent read/);
 });
+
+test("parseDigest answers at once on a fence with a long run of spaces", { timeout: 10_000 }, () => {
+  const started = performance.now();
+  assert.equal(parseDigest(`\`\`\`${" ".repeat(3_000)}x`), undefined);
+  assert.ok(performance.now() - started < 1_000);
+});

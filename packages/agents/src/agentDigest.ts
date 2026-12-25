@@ -133,7 +133,7 @@ export function parseDigest(text: string | undefined, clean = (value: string): s
   const answer = text?.trim() ?? "";
   let value: unknown;
   try {
-    value = JSON.parse(/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(answer)?.[1] ?? answer);
+    value = JSON.parse(/^```(?:json)?([\s\S]*)```$/i.exec(answer)?.[1] ?? answer);
   } catch {
     return undefined;
   }

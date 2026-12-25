@@ -46,6 +46,10 @@ test("reg.exe is named by its absolute path under SystemRoot", () => {
   assert.deepEqual(registryQuery("HKCU\\Environment", { SYSTEMROOT: "C:\\Windows\\" }), {
     file: "C:\\Windows\\System32\\reg.exe", args: ["query", "HKCU\\Environment", "/v", "Path"],
   });
+  const started = performance.now();
+  assert.equal(registryQuery("HKCU\\Environment", { SystemRoot: `${"/".repeat(100_000)}x` }), undefined);
+  assert.equal(parseRegistryPath(`\tPath\tREG_SZ${"\t".repeat(100_000)}C:\\a\r\n`), "C:\\a");
+  assert.ok(performance.now() - started < 1_000);
   assert.equal(registryQuery("HKCU\\Environment", {}), undefined);
   assert.equal(registryQuery("HKCU\\Environment", { SystemRoot: "Windows" }), undefined);
 });

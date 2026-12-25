@@ -189,7 +189,7 @@ test("a mockup drawn in characters keeps its columns; Markdown stays Markdown", 
   assert.equal(previewMarkdown(drawn), `\`\`\`\n${drawn}\n\`\`\``);
   assert.equal(previewMarkdown("+----+\n| Hi |\n+----+"), "```\n+----+\n| Hi |\n+----+\n```");
   assert.equal(previewMarkdown("Name    Size\nlogo    12"), "```\nName    Size\nlogo    12\n```");
-  for (const markdown of ["**Bold** words", "- one\n- two", "| a | b |\n|---|---|\n| 1   | 2 |", `Before\n\n\`\`\`ts\nconst a  = 1;\n\`\`\``]) {
+  for (const markdown of ["**Bold** words", "- one\n- two", "| a | b |\n|---|---|\n| 1   | 2 |", "a   b | c\n --- | :-: ", `Before\n\n\`\`\`ts\nconst a  = 1;\n\`\`\``]) {
     assert.equal(previewMarkdown(markdown), markdown);
   }
 });

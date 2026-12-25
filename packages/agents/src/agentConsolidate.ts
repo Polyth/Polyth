@@ -70,7 +70,7 @@ export function parseConsolidation(
 ): { summary: string; keywords: string[] } | undefined {
   const answer = text?.trim() ?? "";
   try {
-    const { summary, keywords } = JSON.parse(/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(answer)?.[1] ?? answer) as
+    const { summary, keywords } = JSON.parse(/^```(?:json)?([\s\S]*)```$/i.exec(answer)?.[1] ?? answer) as
       { summary?: unknown; keywords?: unknown };
     if (typeof summary !== "string" || !summary.trim() || !Array.isArray(keywords)) return undefined;
     return {

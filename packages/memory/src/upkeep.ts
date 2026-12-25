@@ -229,7 +229,9 @@ const PATH = /(?<![\w/.:@~-])((?:[\w@-][\w@.-]*\/)+[\w@-][\w@.-]*\.[A-Za-z0-9]{1
 export function fileReferences(record: Pick<MemoryRecordDto, "title" | "body" | "applicability">): string[] {
   const found = new Set<string>();
   const add = (path: string) => {
-    const clean = path.replace(/^\.\//, "").replace(/[.,;:]+$/, "");
+    let end = path.length;
+    while (end > 0 && ".,;:".includes(path[end - 1]!)) end--;
+    const clean = path.slice(0, end).replace(/^\.\//, "");
     if (!clean || clean.includes("..") || clean.startsWith("/") || /[*?[\]{}]/.test(clean) || clean.length > 300) return;
     found.add(clean);
   };
