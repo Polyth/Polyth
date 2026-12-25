@@ -10,7 +10,7 @@ import { mayOpenWebSocket, refreshWebSocketPrincipal } from "./wsAccess.ts";
 import { createHash } from "node:crypto";
 import { createConnection, createServer as createNetServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, packageCapabilityContributions, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
@@ -4247,9 +4247,11 @@ export async function boot(opts: BootOptions = {}) {
   if (process.platform !== "win32") chmodSync(controlSocketPath, 0o600);
   console.log(`[polyth] server on http://${opts.hostname ?? "127.0.0.1"}:${publicListeningPort}  data=${dataDir}`);
   console.log(`[polyth] agent control on ${controlSocketPath}`);
-  const stopStallWatch = watchEventLoopStalls(opts.onEventLoopStall
-    ? { report: (stall) => { defaultStallReport(stall); opts.onEventLoopStall?.(stall); } }
-    : {});
+  const stopStallWatch = watchEventLoopStalls({
+    report: (stall) => { defaultStallReport(stall); opts.onEventLoopStall?.(stall); },
+    // An operator's switch: create the file and the next stall names its cause.
+    record: () => existsSync(join(dataDir, "diagnostics", "record-stalls")),
+  });
   void sessionWatches.recover().catch((error) => {
     console.error("[polyth] session watch recovery failed", error);
   });

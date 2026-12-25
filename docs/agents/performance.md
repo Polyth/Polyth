@@ -542,7 +542,20 @@ or trace before the frame probe; its startup stalls a frame by ~350 ms.
 
 ## Live server profile
 
-The live server can be sampled without a restart: `kill -USR1 <server pid>`
+`[polyth] event loop blocked for N s` says how long, not why. To name the
+cause, create an empty file `<data>/diagnostics/record-stalls`. Within 30 s the
+server starts sampling its own main thread every 20 ms
+(`packages/server/src/stallRecorder.ts`), and every stall of 0.4 s or more and
+every stretch of 3 s or more without idle time gets a `held by <call path>`
+line. Delete the file to stop. No port is opened, and the lines hold only
+function names and source positions.
+
+Switching it on walks the heap once: 23 ms at 5 MB, 940 ms at 850 MB. After
+that a CPU-bound benchmark did the same work with and without it (100.8%), and
+reading a stall back took 0.2 ms, because the next recording window opens
+before the previous one closes.
+
+For a full profile the live server can also be sampled from outside: `kill -USR1 <server pid>`
 opens the inspector on 127.0.0.1:9229, and a CDP client records windowed
 `Profiler` samples. Pair each window with the main thread's own CPU ticks
 (`/proc/<pid>/task/<pid>/stat`, fields 14+15), since whole-process CPU also

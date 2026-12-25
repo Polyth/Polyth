@@ -6,18 +6,32 @@
  * loop is blocked, but a timer that wakes up late knows how long it was held:
  * this records the stall once the loop runs again, so a stall that recovers on
  * its own (or one the supervisor's liveness watchdog kills) leaves evidence.
+ *
+ * With `record` on, the report also names the code that held the loop
+ * (stallRecorder.ts), and shorter stalls and long busy stretches count too.
  */
+import { performance } from "node:perf_hooks";
+import { startStallRecorder, type StallRecorder } from "./stallRecorder.ts";
 
 /** Timer cadence; the expected wake-up time is measured against it. */
 const STALL_SAMPLE_MS = 500;
 /** Lateness worth a warning. Below this, ordinary bursts and GC stay quiet. */
 const STALL_WARN_MS = 1_000;
+/** The same while recording, when a report can say what held the loop. */
+const RECORDED_WARN_MS = 400;
+/** The loop kept turning for this long, but never had a moment to spare. */
+const BUSY_WARN_MS = 3_000;
+const BUSY_SHARE = 0.9;
+/** How often `record` is asked, and how much a quiet server keeps recorded. */
+const RECORD_POLL_MS = 30_000;
 
 export interface EventLoopStall {
   /** How long the loop was held beyond the scheduled wake-up. */
   blockedMs: number;
   /** When the loop ran again. */
   endedAt: number;
+  /** The call path that held it, while recording. */
+  where?: string;
 }
 
 interface EventLoopStallWatchOptions {
@@ -25,6 +39,9 @@ interface EventLoopStallWatchOptions {
   now?: () => number;
   sampleMs?: number;
   warnMs?: number;
+  /** Whether to record what the loop runs. Asked now and then while the watch
+   *  runs, so an operator can switch it without a restart. */
+  record?: () => boolean;
 }
 
 export function defaultStallReport(stall: EventLoopStall): void {
@@ -32,7 +49,8 @@ export function defaultStallReport(stall: EventLoopStall): void {
   const mb = (bytes: number): number => Math.round(bytes / 1_048_576);
   console.warn(
     `[polyth] event loop blocked for ${(stall.blockedMs / 1000).toFixed(1)}s`
-      + ` (resumed ${new Date(stall.endedAt).toISOString()}, rss=${mb(memory.rss)}MB heapUsed=${mb(memory.heapUsed)}MB)`,
+      + ` (resumed ${new Date(stall.endedAt).toISOString()}, rss=${mb(memory.rss)}MB heapUsed=${mb(memory.heapUsed)}MB)`
+      + (stall.where ? `\n[polyth] held by ${stall.where}` : ""),
   );
 }
 
@@ -40,15 +58,56 @@ export function defaultStallReport(stall: EventLoopStall): void {
 export function watchEventLoopStalls(options: EventLoopStallWatchOptions = {}): () => void {
   const now = options.now ?? Date.now;
   const sampleMs = options.sampleMs ?? STALL_SAMPLE_MS;
-  const warnMs = options.warnMs ?? STALL_WARN_MS;
   const report = options.report ?? defaultStallReport;
+  let recorder: StallRecorder | undefined;
+  let askedAt = now();
+  const followRecordSwitch = (): void => {
+    const wanted = options.record?.() ?? false;
+    if (wanted && recorder) recorder.renew();
+    else if (wanted) recorder = startStallRecorder();
+    else {
+      recorder?.stop();
+      recorder = undefined;
+    }
+    askedAt = now();
+  };
+  followRecordSwitch();
+
+  let load = performance.eventLoopUtilization();
+  let busySince: number | undefined;
+  /** Many short pieces in a row delay every request like one long stall does. */
+  const reportBusyStretch = (current: number, blockedMs: number): void => {
+    const latest = performance.eventLoopUtilization();
+    const busy = performance.eventLoopUtilization(latest, load).utilization >= BUSY_SHARE;
+    load = latest;
+    if (busy) {
+      busySince ??= current - sampleMs - Math.max(0, blockedMs);
+      return;
+    }
+    const lastedMs = busySince === undefined ? 0 : current - sampleMs - busySince;
+    busySince = undefined;
+    if (lastedMs < BUSY_WARN_MS) return;
+    const where = recorder?.read(lastedMs + sampleMs);
+    if (where) console.warn(`[polyth] event loop busy for ${(lastedMs / 1000).toFixed(1)}s, held by ${where}`);
+  };
+
   let expected = now() + sampleMs;
   const timer = setInterval(() => {
     const current = now();
     const blockedMs = current - expected;
-    expected = current + sampleMs;
-    if (blockedMs >= warnMs) report({ blockedMs, endedAt: current });
+    if (blockedMs >= (options.warnMs ?? (recorder ? RECORDED_WARN_MS : STALL_WARN_MS))) {
+      const where = recorder?.read(blockedMs);
+      report({ blockedMs, endedAt: current, ...(where ? { where } : {}) });
+    }
+    if (recorder) reportBusyStretch(current, blockedMs);
+    if (current - askedAt >= RECORD_POLL_MS) followRecordSwitch();
+    // Taken last: reading a recording must not count as the next stall.
+    expected = now() + sampleMs;
   }, sampleMs);
   timer.unref?.();
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    recorder?.stop();
+    recorder = undefined;
+  };
 }
