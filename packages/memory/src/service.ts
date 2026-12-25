@@ -72,6 +72,9 @@ export interface MemoryService {
   /** The layers a chat may reach: its project's, plus its owner's when it is
    * private to them. A private room shares its project's memory. */
   chatAccess(space: SpaceContext, projectId: string, sessionId: string | undefined): Promise<ChatMemoryAccess>;
+  /** One agent's own layer and nothing else. For server code that loaded the
+   * agent from this Space's own document; never pass an id from a request. */
+  agentAccess(space: SpaceContext, projectId: string, agentId: string): Promise<{ store: MemoryStore; scope: ChatMemoryScope }>;
   recall(space: SpaceContext, input: MemoryRecallInput): Promise<MemoryContribution>;
   /** Saves an agent memory; `supersedes` retires outdated agent/system
    * records of the same project (never a person's) in favour of it. */
@@ -515,6 +518,11 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
         sharedProject,
         ...(privacy?.othersHere === true ? { othersHere: true } : {}),
       };
+    },
+    async agentAccess(space, projectId, agentId) {
+      if (!agentId.trim() || agentId.length > 128) throw error("invalid-input", "agent id is invalid");
+      const { store, scope } = await service.scope(space, projectId);
+      return { store, scope: { ...scope, principalId: `agent:${agentId}`, layers: [{ layer: "agent", agentId }] } };
     },
     async recall(space, input) {
       const { store, scope } = await service.scope(space, input.projectId);

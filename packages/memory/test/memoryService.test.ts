@@ -502,3 +502,26 @@ test("the memory package projects a long-term memory instruction to every harnes
   assert.match((instruction.descriptor as { text: string }).text, /memory_search_projects/);
   knowledge.close();
 });
+
+test("agentAccess reaches one agent's layer of one Space and nothing else", async () => {
+  const stores = new Map(["space-a", "space-b"].map((id) => [id, createMemoryStore(new DatabaseSync(":memory:"), id)]));
+  const host = { forSpace: () => ({ projects: { get: async (id: string) => ({ id }) }, sessions: {} }) } as never;
+  const service = createMemoryService(host, { prepareProject: async (ctx) => ({ memory: stores.get(ctx.spaceId)! }) });
+  const [a, b] = [space("space-a"), space("space-b")];
+
+  const { store, scope } = await service.agentAccess(a, "project-a", "a1");
+  assert.deepEqual(scope, { spaceId: "space-a", projectId: "project-a", principalId: "agent:a1", layers: [{ layer: "agent", agentId: "a1" }] });
+  store.create(scope, { projectId: "project-a", title: "Fact", body: "Billing closes on Tuesday.", lifecycle: "active" }, { placement: { layer: "agent", agentId: "a1" } });
+  assert.throws(() => store.create(scope, { projectId: "project-a", title: "Fact", body: "Shared." }), /not granted/);
+  assert.throws(() => store.create(scope, { projectId: "project-a", title: "Fact", body: "Theirs." }, { placement: { layer: "agent", agentId: "a2" } }), /not granted/);
+
+  const found = async (access: Promise<{ store: MemoryStore; scope: Parameters<MemoryStore["search"]>[0] }>) => {
+    const reached = await access;
+    return reached.store.search(reached.scope, { q: "billing" }).items.length;
+  };
+  assert.equal(await found(service.agentAccess(a, "project-a", "a1")), 1);
+  assert.equal(await found(service.agentAccess(a, "project-a", "a2")), 0);
+  assert.equal(await found(service.scope(a, "project-a")), 0);
+  assert.equal(await found(service.agentAccess(b, "project-a", "a1")), 0);
+  for (const agentId of ["", "  ", "x".repeat(129)]) await assert.rejects(service.agentAccess(a, "project-a", agentId), /agent/i);
+});
