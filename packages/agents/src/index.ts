@@ -3022,7 +3022,6 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       // A run that closes a conversation writes down what the next one needs: it is let finish.
       const live = (t.history ?? []).filter((run) => run.status === "running" && run.sessionId && !run.closing);
       for (const run of live) run.stopped = true;
-      cancelAdmissions(t);
       save();
       if (!queuedNext.has(t.id) && phase === "running") resumeWaiting(t);
       return live.map((run) => run.sessionId!);
