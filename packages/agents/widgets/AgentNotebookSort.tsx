@@ -58,7 +58,8 @@ export default function AgentNotebookSort({ task, close, moved }: { task: Schedu
       }
     }
     if (!alive.current) return;
-    if (done.length) moved();
+    // However it ended, the lists and counts are read again.
+    moved();
     if (saved && !refused.size) { close(); return; }
     const gone = new Set(saved ? done.map(({ key }) => key) : []);
     setLines((now) => now.filter(({ key }) => !gone.has(key)).map((entry) => ({ ...entry, problem: refused.get(entry.key) ?? "" })));
@@ -69,9 +70,9 @@ export default function AgentNotebookSort({ task, close, moved }: { task: Schedu
   };
   return (
     <Dialog
-      title={tr("agents.mem.sort")} onClose={close}
+      title={tr("agents.mem.sort")} onClose={() => { if (!sending.current) close(); }}
       footer={<>
-        <Button size="sm" onClick={close}>{tr("common.cancel")}</Button>
+        <Button size="sm" disabled={busy} onClick={close}>{tr("common.cancel")}</Button>
         <Button size="sm" variant="primary" busy={busy} disabled={busy || chosen.size === 0} onClick={() => void move()}>{tr("agents.mem.move")}</Button>
       </>}
     >

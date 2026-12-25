@@ -317,12 +317,12 @@ const kinds = {
   you: { view: divided(YouView) },
   report: { view: Report, name: tr("agents.reportLabel"), stands: "turn" as const, ownTime: true },
   failed: { view: Report, name: tr("agents.failedLabel"), stands: "turn" as const, ownTime: true },
-  request: { view: RequestView, stands: "turn" as const, ownTime: true },
-  letter: { view: LetterView, name: tr("agents.letter.name"), stands: "turn" as const, ownTime: true },
-  review: { view: ReviewView, stands: "turn" as const, ownTime: true },
+  request: { view: divided(RequestView), stands: "turn" as const, ownTime: true },
+  letter: { view: divided(LetterView), name: tr("agents.letter.name"), stands: "turn" as const, ownTime: true },
+  review: { view: divided(ReviewView), stands: "turn" as const, ownTime: true },
   notice: { view: divided(NoticeView), stands: "turn" as const, ownTime: true },
-  note: { view: NoteView, name: tr("agents.noteName"), stands: "part" as const },
-  paused: { view: PausedView, stands: "turn" as const, ownTime: true },
+  note: { view: divided(NoteView), name: tr("agents.noteName"), stands: "part" as const },
+  paused: { view: divided(PausedView), stands: "turn" as const, ownTime: true },
 };
 
 /** Checks without news stand in the talk only for whoever asked to see them. */

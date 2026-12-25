@@ -65,15 +65,6 @@ function Known({ agent, host, overview, version, reload, changed, children }: {
   version: number; reload: () => Promise<void>; changed: () => void; children: React.ReactNode;
 }) {
   const segments = usePaged<AgentSegmentDto>((offset, limit) => api.agentMemorySegments(agent.id, offset, limit), PAGE_MAX, String(version));
-  const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
-  const note = useCallback((items: readonly AgentMemoryItemDto[]) => {
-    const gone = items.flatMap((item) => item.sourceDeleted && item.sessionId ? [item.sessionId] : []);
-    if (gone.length) setDeleted((now) => gone.every((id) => now.has(id)) ? now : new Set([...now, ...gone]));
-  }, []);
-  // A conversation's summary record says whether its own text is still there.
-  useEffect(() => {
-    void api.agentMemoryItems(agent.id, { kind: "summary", limit: PAGE_MAX }).then(({ items }) => note(items), () => undefined);
-  }, [agent.id, note, version]);
   const starts = useMemo(() => {
     const found = new Map<string, number>();
     for (const run of agent.history ?? []) {
@@ -82,6 +73,8 @@ function Known({ agent, host, overview, version, reload, changed, children }: {
     for (const item of segments.items ?? []) found.set(item.sessionId, item.openedAt);
     return found;
   }, [agent.history, segments.items]);
+  /** Conversations whose own text is gone, as their summary records say. */
+  const deleted = useMemo(() => new Set((segments.items ?? []).flatMap((item) => item.sourceDeleted ? [item.sessionId] : [])), [segments.items]);
   const sourceOf = useCallback((item: AgentMemoryItemDto): MemorySource => {
     const at = starts.get(item.sessionId!);
     return { ...(at !== undefined ? { at } : {}), deleted: item.sourceDeleted === true || deleted.has(item.sessionId!) };
@@ -94,12 +87,12 @@ function Known({ agent, host, overview, version, reload, changed, children }: {
   return (
     <>
       <AgentMemoryFacts
-        {...lists} reviewCount={overview.counts.review} sourceOf={sourceOf} onItems={note}
+        {...lists} reviewCount={overview.counts.review} sourceOf={sourceOf}
         {...(openSession ? { openSession } : {})}
       />
       <AgentMemoryThreads {...lists} openCount={overview.counts.threads} />
       <AgentMemoryArchive
-        agentId={agent.id} list={segments} deleted={deleted} onForgotten={changed}
+        agentId={agent.id} list={segments} onForgotten={changed}
         {...(openSession ? { openSession } : {})}
       />
       <AgentMemoryCosts costs={overview.costs}>{children}</AgentMemoryCosts>

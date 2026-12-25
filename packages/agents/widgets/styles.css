@@ -1470,3 +1470,6 @@
 @container agent-screen (max-width: 560px) {
   .agents-page .agent-mem-conversation .agent-mem-main { flex-basis: 100%; }
 }
+
+/* Still the answer to the previous question. */
+.agents-page .agent-mem-list[aria-busy="true"] { opacity: 0.6; }

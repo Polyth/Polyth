@@ -9,16 +9,21 @@ export const FACT_LIMIT = 300;
 
 export const day = (at: number): string => formatDate(at, { dateStyle: "medium" });
 
-/** A server list read from its start as far as asked. */
-export function usePaged<T>(read: (offset: number, limit: number) => Promise<{ items: T[]; total: number }>, first: number, key: string) {
-  const [state, setState] = useState<{ items: T[]; total: number } | null>(null);
-  const [failed, setFailed] = useState(false);
+/** A server list read from its start as far as asked. `key` reads it again;
+ *  `question` (search, filter) says what it is an answer to. */
+export function usePaged<T>(read: (offset: number, limit: number) => Promise<{ items: T[]; total: number }>, first: number, key: string, question = "") {
+  const [state, setState] = useState<{ items: T[]; total: number; question: string } | null>(null);
+  /** The question whose last read failed. */
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const asked = useRef(question);
+  asked.current = question;
   const wanted = useRef(first);
   const seq = useRef(0);
   const reader = useRef(read);
   reader.current = read;
   const load = useCallback(async () => {
     const mine = ++seq.current;
+    const about = asked.current;
     try {
       const items: T[] = [];
       let total = 0;
@@ -29,10 +34,10 @@ export function usePaged<T>(read: (offset: number, limit: number) => Promise<{ i
         total = page.total;
         if (!page.items.length) break;
       } while (items.length < Math.min(total, wanted.current));
-      setState({ items, total });
-      setFailed(false);
+      setState({ items, total, question: about });
+      setFailedFor(null);
     } catch {
-      if (mine === seq.current) setFailed(true);
+      if (mine === seq.current) setFailedFor(about);
     }
   }, []);
   useEffect(() => {
@@ -43,7 +48,12 @@ export function usePaged<T>(read: (offset: number, limit: number) => Promise<{ i
     wanted.current += first;
     void load();
   }, [first, load]);
-  return { items: state?.items ?? null, total: state?.total ?? 0, failed, reload: load, more };
+  // A failed read is never answered with what was there before.
+  const failed = failedFor === question;
+  return {
+    items: failed ? null : state?.items ?? null, total: failed ? 0 : state?.total ?? 0,
+    failed, pending: !failed && !!state && state.question !== question, reload: load, more,
+  };
 }
 
 /** True until the tab of this agent is gone, so nothing answered late is shown. */

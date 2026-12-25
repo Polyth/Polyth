@@ -248,7 +248,7 @@ export type AgentWriteRefusal = AgentMemoryUnavailableDto | "not-found" | "confl
 /** What a conversation left, as its owner may still be shown it. */
 export type SegmentTexts = (cell: {
   sessionId: string; capsule?: string; digest?: { threads: readonly { text: string }[] };
-}) => { summary?: string; threads: string[] };
+}) => { summary?: string; threads: string[]; sourceDeleted?: true };
 
 /** What the owner's routes use. The caller has checked who asks; `undefined`
  *  means it failed or there is no memory to read now. */
@@ -692,7 +692,16 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
         const access = await owned(task);
         if (!access) return undefined;
         const lifecycle = review ? "candidate" : "active";
-        const found = tagged(access, q).filter(keptOutside(forgotten)).filter((item) => item.lifecycle === lifecycle && (!kind || itemKind(item.tags) === kind));
+        // The store's search also reads tags; the person searches what they see.
+        const sought = q.toLowerCase().split(/\s+/).filter(Boolean);
+        const says = (id: string): boolean => {
+          if (!sought.length) return true;
+          const record = access.store.get(access.scope, id);
+          const words = record ? `${cleaned(record.title)}\n${cleaned(record.body)}`.toLowerCase() : "";
+          return sought.every((word) => words.includes(word));
+        };
+        const found = tagged(access, q).filter(keptOutside(forgotten))
+          .filter((item) => item.lifecycle === lifecycle && (!kind || itemKind(item.tags) === kind) && says(item.id));
         return { items: found.slice(offset, offset + limit).flatMap((item) => itemOf(access, item.id) ?? []), total: found.length };
       } catch (error) {
         warn(error);
@@ -728,6 +737,7 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
           const threads = records.filter((item) => item.tags.includes("kind:thread"));
           const summary = episodes.length ? bodies(episodes)[0] : capsule && told(capsule) ? cleaned(capsule) : undefined;
           return {
+            ...(episodes.some((item) => item.lifecycle !== "forgotten" && item.tags.includes(SOURCE_DELETED)) ? { sourceDeleted: true as const } : {}),
             ...(summary ? { summary } : {}),
             threads: threads.length
               ? bodies(threads).reverse()

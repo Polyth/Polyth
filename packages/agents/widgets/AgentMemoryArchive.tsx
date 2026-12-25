@@ -16,8 +16,10 @@ const dates = (item: AgentSegmentDto): string => {
 const firstLine = (item: AgentSegmentDto): string =>
   item.threads[0] ?? item.summary?.split("\n").find((line) => line.trim()) ?? tr("agents.mem.noSummary");
 
-function ForgetConversation({ agentId, item, deleted, close, forgotten }: {
+function ForgetConversation({ agentId, item, deleted, close, forgotten, failed }: {
   agentId: string; item: AgentSegmentDto; deleted: boolean; close: () => void;
+  /** It did not all happen: some of it may have. */
+  failed: () => void;
   /** It is forgotten; `note` says what was left undone. */
   forgotten: (note: string) => void;
 }) {
@@ -43,14 +45,15 @@ function ForgetConversation({ agentId, item, deleted, close, forgotten }: {
         setProblem(tr(status === 503 ? "agents.mem.notAll" : "agents.mem.failed"));
         sending.current = false;
         setBusy(false);
+        failed();
       }
     }
   };
   return (
     <Dialog
-      title={tr("agents.mem.forgetConversationTitle")} size="sm" onClose={close}
+      title={tr("agents.mem.forgetConversationTitle")} size="sm" onClose={() => { if (!sending.current) close(); }}
       footer={<>
-        <Button size="sm" onClick={close}>{tr("common.cancel")}</Button>
+        <Button size="sm" disabled={busy} onClick={close}>{tr("common.cancel")}</Button>
         <Button size="sm" variant="danger" busy={busy} disabled={busy} onClick={() => void forget()}>{tr("agents.mem.forget")}</Button>
       </>}
     >
@@ -64,11 +67,9 @@ function ForgetConversation({ agentId, item, deleted, close, forgotten }: {
   );
 }
 
-export function AgentMemoryArchive({ agentId, list, deleted, openSession, onForgotten }: {
+export function AgentMemoryArchive({ agentId, list, openSession, onForgotten }: {
   agentId: string;
   list: { items: AgentSegmentDto[] | null; total: number; failed: boolean; reload: () => unknown; more: () => void };
-  /** Conversations whose own text is gone. */
-  deleted: ReadonlySet<string>;
   openSession?: (sessionId: string) => void;
   onForgotten: () => void;
 }) {
@@ -92,13 +93,14 @@ export function AgentMemoryArchive({ agentId, list, deleted, openSession, onForg
               {list.items.slice(0, shown).map((item) => {
                 const open = expanded.has(item.sessionId);
                 const panel = `${id}-${item.sessionId}`;
+                const when = `${panel}-when`;
                 return (
-                  <li key={item.sessionId} className="agent-mem-row agent-mem-conversation">
+                  <li key={item.sessionId} data-row={item.sessionId} className="agent-mem-row agent-mem-conversation">
                     <div className="agent-mem-main">
-                      <p className="agent-mem-meta">
+                      <p className="agent-mem-meta" id={when}>
                         {item.state === "open" && <span className="agent-mem-flag">{tr("agents.mem.current")}</span>}
                         <span>{dates(item)}</span>
-                        {deleted.has(item.sessionId) && <span>{tr("agents.mem.textWasDeleted")}</span>}
+                        {item.sourceDeleted && <span>{tr("agents.mem.textWasDeleted")}</span>}
                       </p>
                       <Button
                         variant="ghost" size="sm" className="agent-mem-expand" aria-expanded={open} {...(open ? { "aria-controls": panel } : {})}
@@ -114,10 +116,10 @@ export function AgentMemoryArchive({ agentId, list, deleted, openSession, onForg
                       )}
                     </div>
                     <div className="agent-mem-actions">
-                      {openSession && !deleted.has(item.sessionId) && (
-                        <Button size="sm" variant="ghost" onClick={() => openSession(item.sessionId)}>{tr("agents.mem.openConversation")}</Button>
+                      {openSession && !item.sourceDeleted && (
+                        <Button size="sm" variant="ghost" aria-describedby={when} onClick={() => openSession(item.sessionId)}>{tr("agents.mem.openConversation")}</Button>
                       )}
-                      <Button size="sm" variant="ghost" onClick={() => { setNote(""); setAsking(item); }}>{tr("agents.mem.forget")}</Button>
+                      <Button size="sm" variant="ghost" aria-describedby={when} onClick={() => { setNote(""); setAsking(item); }}>{tr("agents.mem.forget")}</Button>
                     </div>
                   </li>
                 );
@@ -132,7 +134,7 @@ export function AgentMemoryArchive({ agentId, list, deleted, openSession, onForg
       )}
       {asking && (
         <ForgetConversation
-          agentId={agentId} item={asking} deleted={deleted.has(asking.sessionId)} close={() => setAsking(null)}
+          agentId={agentId} item={asking} deleted={asking.sourceDeleted === true} close={() => setAsking(null)} failed={onForgotten}
           forgotten={(said) => { setAsking(null); setNote(said); onForgotten(); }}
         />
       )}

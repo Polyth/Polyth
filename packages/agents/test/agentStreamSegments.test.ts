@@ -304,3 +304,19 @@ test("a new draft shows the automatic mode it will be saved with, and a stored o
   assert.equal(stored.conversations, "manual");
   assert.equal(draftToInput(stored, false).conversations, "manual");
 });
+
+test("the divider stands before the first entry of the run, and asks for its one conversation", async () => {
+  const history = talk();
+  history[1] = run({ runId: "b", ago: 2 * HOUR, sessionId: "s2", fresh: "idle", headline: "Still on it.", letters: [
+    { id: "l1", at: now - 2 * HOUR, subject: "Order ten bags", to: ["supplier@example.com"], body: "Please send ten.", status: "sent" },
+  ] as never });
+  const view = await page(agent({ history }), () => response({ total: 0, items: [] }));
+  const words = view.container.textContent!;
+  const first = dividers(view.container)[0]!;
+  assert.ok(words.indexOf("Order ten bags") > -1);
+  const letter = [...view.container.querySelectorAll("*")].find((element) => element.childElementCount === 0 && element.textContent!.includes("Order ten bags"))!;
+  assert.ok(first.compareDocumentPosition(letter) & 4, "the divider comes before the letter");
+  await press(first);
+  assert.match(view.asked[0]!, /memory\/segments\?sessionId=s1$/);
+  await view.unmount();
+});

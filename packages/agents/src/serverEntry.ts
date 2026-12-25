@@ -1030,8 +1030,16 @@ export function scheduleRoutes(deps: {
         return true;
       }
       if (part === "segments") {
+        const only = rc.url.searchParams.get("sessionId");
+        if (only !== null && (!only || only.length > MEMORY_QUERY_MAX)) {
+          json(400, { error: "invalid-input", message: "sessionId is not valid" });
+          return true;
+        }
         const texts = await memory.segmentTexts(task);
-        const found = cells(task).page(task.id, page.offset, page.limit);
+        // Looked up under this agent alone, so another's session id finds nothing.
+        const one = only === null ? undefined : cells(task).get(task.id, only);
+        const found = only === null ? cells(task).page(task.id, page.offset, page.limit)
+          : one && one.state !== "forgotten" ? { cells: [one], total: 1 } : { cells: [], total: 0 };
         if (!texts || !found) { json(503, { error: "unavailable" }); return true; }
         json(200, {
           total: found.total,
@@ -1049,14 +1057,19 @@ export function scheduleRoutes(deps: {
       const conversations = off ? { total: 0 } : cells(task).page(task.id, 0, 1);
       if (!counts || !conversations) { json(503, { error: "unavailable" }); return true; }
       const chars = task.notebook?.length ?? 0;
-      const runs = [...task.history ?? []].sort((a, b) => a.startedAt - b.startedAt).slice(-MEMORY_COST_RUNS);
+      const history = [...task.history ?? []].sort((a, b) => a.startedAt - b.startedAt);
+      const runs = history.slice(-MEMORY_COST_RUNS);
+      const firstOf = new Map<string, (typeof history)[number]>();
+      for (const run of history) if (run.sessionId && !firstOf.has(run.sessionId)) firstOf.set(run.sessionId, run);
+      // Only a run that began its session sent what a new conversation starts with.
+      const began = runs.filter((run) => !run.continued && (!run.sessionId || firstOf.get(run.sessionId) === run));
       const overview: AgentMemoryOverviewDto = {
         available: !off,
         ...(off ? { reason: off.reason } : {}),
         core: { chars, tokens: Math.ceil(chars / 4) },
         counts: { ...counts, segments: conversations.total },
         costs: {
-          promptBytes: runs.flatMap((run) => run.promptBytes ?? []),
+          promptBytes: began.flatMap((run) => run.promptBytes ?? []),
           recallBytes: runs.flatMap((run) => run.recallBytes ?? []),
           summaryCallsToday: cells(task).spent(task.id, new Date().toISOString().slice(0, 10)),
           summaryCallsLimit: LIBRARIAN_DAILY_CALLS,

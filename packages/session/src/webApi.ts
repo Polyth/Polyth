@@ -811,6 +811,8 @@ export interface AgentSegmentDto {
   summary?: string;
   threads: string[];
   runs: number;
+  /** The conversation's own text was deleted. */
+  sourceDeleted?: true;
 }
 export interface AgentDutyDto {
   id: string;

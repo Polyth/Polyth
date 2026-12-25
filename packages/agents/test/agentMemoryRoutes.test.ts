@@ -460,3 +460,45 @@ test("while a forget is unfinished the owner is not shown its records, nor can a
     assert.equal(store.get(scopeOf(mine.id), id)!.revision, revision);
   }
 });
+
+test("a conversation start is costed only from runs that began their session", async (t) => {
+  const { call, base, schedule, mine } = setup(t);
+  schedule.get(mine.id)!.history = [
+    { runId: "a", startedAt: 1, status: "ok", sessionId: "s1", promptBytes: 4000, recallBytes: 40 },
+    { runId: "b", startedAt: 2, status: "ok", sessionId: "s1", promptBytes: 10, continued: true },
+    { runId: "c", startedAt: 3, status: "ok", sessionId: "s1", promptBytes: 20 },
+    { runId: "d", startedAt: 4, status: "ok", sessionId: "s2", promptBytes: 30, continued: true },
+    { runId: "e", startedAt: 5, status: "ok", sessionId: "s3", promptBytes: 8000, fresh: "idle", recallBytes: 80 },
+  ] as never;
+  const { data } = await call(base);
+  assert.deepEqual(data.costs.promptBytes, [4000, 8000]);
+  assert.deepEqual(data.costs.recallBytes, [40, 80]);
+});
+
+test("the person's search looks at title and body only", async (t) => {
+  const { call, base, save } = setup(t);
+  await save("Ships on Fridays", { sessionId: "cafe" });
+  await save("The kind of tea");
+  for (const [q, found] of [["cell", []], ["cafe", []], ["kind", ["The kind of tea"]], ["fridays ships", ["Ships on Fridays"]]] as const) {
+    const { data } = await call(`${base}/items?q=${encodeURIComponent(q)}`);
+    assert.deepEqual(data.items.map((item: { title: string }) => item.title), found, q);
+    assert.equal(data.total, found.length, q);
+  }
+});
+
+test("one conversation can be asked for by its session, and says when its text is gone", async (t) => {
+  const { call, base, cells, mine, memory, save } = setup(t);
+  cells.open(mine.id, "s1", 10);
+  cells.open(mine.id, "s2", 20);
+  await save("What s1 came to", { key: "episode:s1", tags: ["kind:episode"] });
+  const one = async (query: string) => (await call(`${base}/segments?${query}`)).data;
+  assert.deepEqual((await one("sessionId=s1")).items.map((item: { sessionId: string }) => item.sessionId), ["s1"]);
+  assert.equal((await one("sessionId=s1")).total, 1);
+  assert.deepEqual((await one("sessionId=nobody")).items, []);
+  assert.equal((await call(`${base}/segments?sessionId=${"x".repeat(201)}`)).status, 400);
+  assert.equal((await one("sessionId=s1")).items[0].sourceDeleted, undefined);
+  await memory.sourceDeleted(mine, "s1");
+  assert.equal((await one("sessionId=s1")).items[0].sourceDeleted, true);
+  cells.forget(mine.id, "s2");
+  assert.deepEqual((await one("sessionId=s2")).items, []);
+});

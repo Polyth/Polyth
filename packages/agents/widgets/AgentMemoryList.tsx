@@ -24,12 +24,12 @@ interface ListProps {
 
 const quoted = (text: string): string => text.length > 120 ? `${text.slice(0, 120)}…` : text;
 
-function Source({ item, source, open }: { item: AgentMemoryItemDto; source: MemorySource; open?: (sessionId: string) => void }) {
+function Source({ item, source, open, describedBy }: { item: AgentMemoryItemDto; source: MemorySource; describedBy: string; open?: (sessionId: string) => void }) {
   const text = source.at === undefined ? tr("agents.mem.sourceUndated") : tr("agents.mem.source", { date: day(source.at) });
   if (source.deleted) return <span>{text} · {tr("agents.mem.textDeleted")}</span>;
   if (!open) return <span>{text}</span>;
   return (
-    <Button size="sm" variant="ghost" className="agent-mem-source" onClick={() => open(item.sessionId!)}>{text}</Button>
+    <Button size="sm" variant="ghost" className="agent-mem-source" aria-describedby={describedBy} onClick={() => open(item.sessionId!)}>{text}</Button>
   );
 }
 
@@ -55,11 +55,10 @@ function EditFact({ item, text, setText, stale, busy, save, cancel }: {
   );
 }
 
-export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sourceOf, openSession, onItems }: ListProps & {
+export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sourceOf, openSession }: ListProps & {
   reviewCount: number;
   sourceOf: (item: AgentMemoryItemDto) => MemorySource | undefined;
   openSession?: (sessionId: string) => void;
-  onItems: (items: readonly AgentMemoryItemDto[]) => void;
 }) {
   const [review, setReview] = useState(false);
   const [typed, setTyped] = useState("");
@@ -71,9 +70,8 @@ export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sou
   // Needs review holds every kind of thing waiting, so its count is its list.
   const list = usePaged<AgentMemoryItemDto>(
     (offset, limit) => api.agentMemoryItems(agentId, { ...(review ? { review: true } : { kind: "fact" }), ...(q ? { q } : {}), offset, limit }),
-    20, `${review}:${q}:${version}`,
+    20, `${review}:${q}:${version}`, `${review}:${q}`,
   );
-  useEffect(() => { if (list.items) onItems(list.items); }, [list.items, onItems]);
   const alive = useAlive();
   const { act, working, notice } = useActions(agentId, async () => { await Promise.all([list.reload(), onChanged()]); });
   const [edit, setEdit] = useState<{ id: string; text: string; stale: boolean } | null>(null);
@@ -113,15 +111,15 @@ export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sou
       {notice && <Notice tone="warning" role="alert">{notice}</Notice>}
       {!list.items ? <MemoryPending failed={list.failed} retry={() => void list.reload()} />
         : list.items.length === 0 ? (
-          <p className="agent-memory-hint">{tr(q ? "agents.mem.noMatch" : review ? "agents.mem.reviewEmpty" : "agents.mem.factsEmpty")}</p>
+          <p className="agent-memory-hint">{tr(list.pending ? "common.loading" : q ? "agents.mem.noMatch" : review ? "agents.mem.reviewEmpty" : "agents.mem.factsEmpty")}</p>
         ) : (
-          <ul className="agent-mem-list">
+          <ul className="agent-mem-list" {...(list.pending ? { "aria-busy": true } : {})}>
             {list.items.map((item) => {
               const source = item.sessionId ? sourceOf(item) : undefined;
               const id = `${textId}-${item.id}`;
               const busy = working.has(item.id);
               return (
-                <li key={item.id} className="agent-mem-row">
+                <li key={item.id} data-row={item.id} className="agent-mem-row">
                   <div className="agent-mem-main">
                     {edit?.id === item.id ? (
                       <EditFact
@@ -133,7 +131,7 @@ export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sou
                     <p className="agent-mem-meta">
                       {item.pinned && <span className="agent-mem-flag">{tr("agents.mem.pinned")}</span>}
                       <span>{day(item.at)}</span>
-                      {source && <Source item={item} source={source} {...(openSession ? { open: openSession } : {})} />}
+                      {source && <Source item={item} source={source} describedBy={id} {...(openSession ? { open: openSession } : {})} />}
                     </p>
                   </div>
                   {item.lifecycle === "candidate" ? (
@@ -163,6 +161,7 @@ export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sou
             })}
           </ul>
         )}
+      {list.pending && !!list.items?.length && <span className="sr-only" role="status">{tr("common.loading")}</span>}
       {list.items && <MemoryMore shown={list.items.length} total={list.total} more={list.more} />}
     </MemorySection>
   );
@@ -189,7 +188,7 @@ export function AgentMemoryThreads({ agentId, version, onChanged, openCount }: L
           : (
             <ul className="agent-mem-list">
               {open.map((item) => (
-                <li key={item.id} className="agent-mem-row">
+                <li key={item.id} data-row={item.id} className="agent-mem-row">
                   <div className="agent-mem-main">
                     <p className="agent-mem-text" id={`${textId}-${item.id}`} dir="auto">{item.body}</p>
                     <p className="agent-mem-meta"><span>{tr("agents.mem.since", { date: day(item.at) })}</span></p>

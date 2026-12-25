@@ -26,11 +26,14 @@ export function AgentMemoryCosts({ costs, children }: { costs: AgentMemoryOvervi
   const { promptBytes, recallBytes } = costs;
   return (
     <MemorySection title={tr("agents.mem.costs")}>
-      {promptBytes.length === 0 ? <p className="agent-memory-hint">{tr("agents.mem.noCosts")}</p> : (
+      {promptBytes.length === 0 && <p className="agent-memory-hint">{tr("agents.mem.noCosts")}</p>}
+      {(promptBytes.length > 0 || recallBytes.length > 0) && (
         <>
           <p className="agent-mem-text">
-            {tr("agents.mem.promptMedian", { count: formatNumber(median(promptBytes.map(tokens))) })}
-            {recallBytes.length > 0 && ` ${tr("agents.mem.recallMedian", { count: formatNumber(median(recallBytes.map(tokens))) })}`}
+            {[
+              promptBytes.length > 0 && tr("agents.mem.promptMedian", { count: formatNumber(median(promptBytes.map(tokens))) }),
+              recallBytes.length > 0 && tr("agents.mem.recallMedian", { count: formatNumber(median(recallBytes.map(tokens))) }),
+            ].filter(Boolean).join(" ")}
           </p>
           <details className="agent-mem-runs">
             <summary>{tr("agents.mem.lastRuns")}</summary>

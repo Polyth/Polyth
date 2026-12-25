@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ScheduleTaskDto } from "@polyth/session/web-api";
 import { formatNumber, getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button, Icon, Notice, Textarea, ThumbsDownIcon, ThumbsUpIcon } from "../../../apps/web/src/components/ui/index.ts";
@@ -18,15 +18,19 @@ export default function AgentNotebook({ task, onSave, onSort }: {
 }) {
   const saved = task.notebook ?? "";
   const [text, setText] = useState(saved);
+  /** The stored text the editor's text began from. */
+  const [base, setBase] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const dirty = text !== saved;
-  // A note the agent adds while the person is not editing shows at once.
-  useEffect(() => {
-    if (!dirty) setText(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved]);
+  // An untouched editor follows the stored text; a changed one is never written over.
+  if (saved !== base && (text === base || text === saved)) {
+    setText(saved);
+    setBase(saved);
+  }
+  const moved = saved !== base && dirty && text !== base;
+  const load = () => { setText(saved); setBase(saved); };
   const name = task.title?.trim() || tr("agents.untitled");
   const updated = task.notebookUpdatedAt
     ? task.notebookEditedBy === "user"
@@ -39,6 +43,8 @@ export default function AgentNotebook({ task, onSave, onSort }: {
     setNote("");
     try {
       await onSave(text);
+      // What was sent is stored now, however the server trimmed it.
+      setBase(text);
       setNote(tr("agents.notebookSaved"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -53,6 +59,11 @@ export default function AgentNotebook({ task, onSave, onSort }: {
         {updated && <span className="agent-memory-updated">{updated}</span>}
       </p>
       {error && <Notice tone="error">{error}</Notice>}
+      {moved && !busy && (
+        <Notice tone="warning" role="alert" actions={<Button size="sm" onClick={load}>{tr("agents.mem.loadCurrent")}</Button>}>
+          {tr("agents.mem.notebookMoved")}
+        </Notice>
+      )}
       <Textarea
         className="agent-memory-text"
         dir="auto"
@@ -77,7 +88,7 @@ export default function AgentNotebook({ task, onSave, onSort }: {
         )}
         {dirty && (
           <>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setText(saved)}>{tr("agents.discardChanges")}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={load}>{tr("agents.discardChanges")}</Button>
             <Button size="sm" variant="primary" busy={busy} disabled={busy} onClick={() => void save()}>{tr("common.save")}</Button>
           </>
         )}

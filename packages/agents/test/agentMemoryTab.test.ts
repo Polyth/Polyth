@@ -349,7 +349,8 @@ test("a fact's source opens that conversation, an archived one too, and a delete
 
 test("conversations come newest first, page, open their summary and offer Open unless deleted", async () => {
   const segments = Array.from({ length: 13 }, (_, index) => segment(`s${index}`, index + 1));
-  server({ segments, items: [item("e", { kind: "summary", sessionId: "s1", sourceDeleted: true })] });
+  segments[1]!.sourceDeleted = true;
+  server({ segments });
   const view = await mount(agent());
   const list = () => [...section(view.container, "Conversations").querySelectorAll<HTMLElement>("li.agent-mem-row")];
   assert.equal(list().length, 10);
@@ -421,7 +422,7 @@ test("costs say both medians and the summaries of today, or that there is nothin
   await view.unmount();
   server({});
   const empty = await mount(agent());
-  assert.match(section(empty.container, "Costs").textContent!, /after the agent’s next runs/);
+  assert.match(section(empty.container, "Costs").textContent!, /No recent run started a new conversation/);
   assert.match(section(empty.container, "What it knows").textContent!, /will appear here/);
   assert.match(section(empty.container, "Conversations").textContent!, /will appear here/);
   await empty.unmount();
@@ -514,5 +515,160 @@ test("a line too long for a fact cannot be chosen, and a refused one stays in th
   await press(button(dialog(), "Move selected"));
   assert.equal(fake.calls.filter((call) => call.method === "PATCH").length, 0);
   assert.match(dialog().textContent!, /made the agent forget/);
+  await view.unmount();
+});
+
+// ---- the final review's findings -------------------------------------------
+
+const NOTE = Array.from({ length: 12 }, (_, index) => `- note ${index}`).join("\n");
+const area = (root: ParentNode) => root.querySelector<HTMLTextAreaElement>("textarea.agent-memory-text")!;
+const esc = async () => {
+  await act(async () => {
+    dialog().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
+    await delay(20);
+  });
+};
+
+test("an untouched notebook editor follows what moved out of it, so Save cannot put it back", async () => {
+  const fake = server({ notebook: NOTE });
+  const view = await mount(agent({ notebook: NOTE }));
+  await press(button(view.container, "Sort the notebook"));
+  await press(dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  await press(button(dialog(), "Move selected"));
+  await view.show(agent({ notebook: fake.world.notebook }));
+  assert.equal(area(view.container).value, fake.world.notebook);
+  assert.ok(!area(view.container).value.includes("- note 0\n"));
+  assert.equal(button(view.container, "Save"), undefined);
+  await view.unmount();
+});
+
+test("a changed text is kept when the stored one moves on, and the editor says so before Save", async () => {
+  server({ notebook: "one" });
+  const view = await mount(agent({ notebook: "one" }));
+  await type(area(view.container), "mine");
+  assert.ok(!/changed while you were editing/.test(notice(view.container)));
+  await view.show(agent({ notebook: "one\nRemember: two" }));
+  assert.equal(area(view.container).value, "mine");
+  assert.match(notice(view.container), /changed while you were editing/);
+  assert.equal(button(view.container, "Sort the notebook"), undefined);
+  await press(button(view.container, "Load the current text"));
+  assert.equal(area(view.container).value, "one\nRemember: two");
+  assert.equal(button(view.container, "Save"), undefined);
+  assert.ok(!/changed while you were editing/.test(notice(view.container)));
+  await view.unmount();
+});
+
+test("while lines are moving the dialog cannot be closed, and the lists are read again however it ends", async () => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  const fake = server({ notebook: NOTE }, async (call) => {
+    if (call.method !== "POST" || !call.body.body) return undefined;
+    await held;
+    return new Response("{}", { status: 503 });
+  });
+  const view = await mount(agent({ notebook: NOTE }));
+  const reads = () => fake.calls.filter((call) => call.method === "GET" && call.path.endsWith("/memory")).length;
+  await press(button(view.container, "Sort the notebook"));
+  await press(dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  const before = reads();
+  await press(button(dialog(), "Move selected"));
+  assert.equal(button(dialog(), "Cancel")!.disabled, true);
+  await esc();
+  await act(async () => { document.querySelector<HTMLElement>(".overlay, .dialog-overlay, [data-overlay]")?.click(); });
+  assert.ok(document.querySelector('[role="dialog"]'), "still open");
+  release(); await settle(100);
+  assert.equal(button(dialog(), "Cancel")!.disabled, false);
+  assert.ok(reads() > before, "read again though nothing moved");
+  await view.unmount();
+});
+
+test("while a conversation is being forgotten its dialog cannot be closed, and a failure reads again", async () => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  const fake = server(FULL(), async (call) => {
+    if (!call.path.endsWith("/forget")) return undefined;
+    await held;
+    return new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+  });
+  const view = await mount(agent());
+  const reads = () => fake.calls.filter((call) => call.method === "GET" && call.path.endsWith("/memory")).length;
+  await press(button(section(view.container, "Conversations"), "Forget"));
+  const before = reads();
+  await press(button(dialog(), "Forget"));
+  assert.equal(button(dialog(), "Cancel")!.disabled, true);
+  await esc();
+  assert.ok(document.querySelector('[role="dialog"]'), "still open");
+  release(); await settle(100);
+  assert.ok(reads() > before, "read again after the failure");
+  assert.equal(button(dialog(), "Cancel")!.disabled, false);
+  await view.unmount();
+});
+
+test("a failed search is an error with retry, not the old list, and a slow one says it is loading", async () => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  server({ items: [item("f1", { body: "Ships on Fridays" })] }, async (call) => {
+    if (call.query.get("q") === "zzz") return new Response("{}", { status: 503 });
+    if (call.query.get("q") === "slow") await held;
+    return undefined;
+  });
+  const view = await mount(agent());
+  const facts = () => section(view.container, "What it knows");
+  const search = view.container.querySelector('input[type="search"]')!;
+  await type(search, "slow");
+  await settle(400);
+  assert.equal(facts().querySelector("ul")!.getAttribute("aria-busy"), "true");
+  assert.match(notice(facts()), /Loading/);
+  release(); await settle(100);
+  assert.equal(facts().querySelector("[aria-busy]"), null);
+  await type(search, "zzz");
+  await settle(400);
+  assert.equal(rows(view.container, "What it knows").length, 0);
+  assert.match(notice(facts()), /couldn’t be loaded/);
+  assert.ok(button(facts(), /retry|again/i));
+  await view.unmount();
+});
+
+test("focus moves to the next row, else the previous one, else the heading", async () => {
+  server({ items: [item("f1"), item("f2"), item("f3")] });
+  const view = await mount(agent());
+  const facts = () => section(view.container, "What it knows");
+  const rowOf = (text: string) => [...facts().querySelectorAll<HTMLElement>("li.agent-mem-row")].find((row) => row.textContent!.includes(text))!;
+  const forget = async (text: string) => {
+    const control = button(rowOf(text), "Forget")!;
+    await act(async () => { control.focus(); });
+    await press(control);
+    await press(button(dialog(), "Forget"));
+    await settle(100);
+  };
+  await forget("Fact f2");
+  assert.ok(document.activeElement === rowOf("Fact f3").querySelector("button"), "focus");
+  await forget("Fact f3");
+  assert.ok(document.activeElement === rowOf("Fact f1").querySelector("button"), "focus");
+  await forget("Fact f1");
+  assert.ok(document.activeElement === facts().querySelector("h2"), "focus");
+  await view.unmount();
+});
+
+test("each conversation's buttons say which row they belong to", async () => {
+  server(FULL());
+  const view = await mount(agent());
+  const list = [...section(view.container, "Conversations").querySelectorAll<HTMLElement>("li.agent-mem-row")];
+  for (const row of list) {
+    for (const name of ["Open conversation", "Forget"]) {
+      const id = button(row, name)!.getAttribute("aria-describedby");
+      assert.ok(id, name);
+      assert.ok(row.contains(document.getElementById(id!)), "its own row");
+    }
+  }
+  await view.unmount();
+});
+
+test("costs without a new conversation in the recent runs say so and still tell what memory adds", async () => {
+  server({ recall: [400] });
+  const view = await mount(agent());
+  const costs = section(view.container, "Costs").textContent!;
+  assert.match(costs, /No recent run started a new conversation/);
+  assert.match(costs, /adds ≈100\./);
   await view.unmount();
 });

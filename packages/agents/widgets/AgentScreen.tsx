@@ -95,9 +95,16 @@ function breakEntries(agent: ScheduleTaskDto, read: ReadonlyMap<string, readonly
   });
   // A new session for every run is how some agents work: only a told reason is news there.
   const perRun = agent.target?.mode === "new-session-per-run";
+  // The divider stands before whatever the run shows first, in the order the entries are read.
+  const first = new Map<string, StandingEntryDto>();
+  for (const entry of [...read.values()].flat().sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))) {
+    const runId = entry.id.slice(0, entry.id.indexOf(":"));
+    if (!first.has(runId)) first.set(runId, entry);
+  }
   return new Map(breaks.filter((item) => !perRun || item.reason).map((item) => {
     const run = runs.get(item.beforeRunId)!;
-    return [`${run.runId}:${spoke(run) ? "you" : outcome.get(run.runId)}`, item] as const;
+    // A run not read yet is shown from itself, so its first entry is named here.
+    return [first.get(run.runId)?.id ?? `${run.runId}:${spoke(run) ? "you" : outcome.get(run.runId)}`, item] as const;
   }));
 }
 
