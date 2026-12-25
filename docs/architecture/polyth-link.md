@@ -196,7 +196,7 @@ or unauthenticated share link.
   `status` read, so a return the shell did not announce is covered too. A `Pong`
   keeps the link in its place and drops the spare, as above. Data does not:
   what the host sent before it dropped the link was held up on the way and
-  arrives with the return. Taken for an answer, it held two of twelve returns
+  arrives with the return. Taken for an answer, it held two of 13 returns
   of one phone for 10.1 s, twice the 5 s.
   `status` and `connect` first prove the origin is served: a loopback probe
   must be *accepted by this proxy's accept loop* (a reclaimed iOS listener

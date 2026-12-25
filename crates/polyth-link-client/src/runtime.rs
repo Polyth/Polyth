@@ -2270,7 +2270,7 @@ const DIAL_STARTS: [Duration; 4] = [
     Duration::from_secs(6),
 ];
 /// The same for the endpoint a lost link ran on, which has often lost its way to
-/// the relay too. Of twelve returns on a phone, the six where it still had one
+/// the relay too. Of thirteen returns on a phone, six where it still had one
 /// were through in 0.1-0.2 s and four waited for the fresh dial a second later.
 /// So that one starts as soon as the first can be told to be stuck, and not
 /// before: it takes the relay's answers away from the first when it gets there.
