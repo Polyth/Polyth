@@ -211,6 +211,9 @@ export interface ThreadInput {
    *  too, unless the person asked to continue it, and a quiet one is left in
    *  either mode (see `idleLimit`). Absent: neither rule. */
   cellBudgetTokens?: number;
+  /** The run only closes the candidate: neither the budget nor the idle
+   *  rules send it elsewhere, where there would be nothing to close. */
+  closing?: boolean;
 }
 
 /** Tokens the session gained since it was first measured; 0 while that is not known. */
@@ -271,9 +274,9 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   const fraction = window?.fraction;
   const rotateAt = rolling ? input.rotateAt ?? DEFAULT_ROTATE_AT : DEFAULT_ROTATE_AT;
   const full = (typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt)
-    || (input.cellBudgetTokens !== undefined && input.continuation !== "continue" && growthOf(session) >= input.cellBudgetTokens);
+    || (input.cellBudgetTokens !== undefined && input.continuation !== "continue" && !input.closing && growthOf(session) >= input.cellBudgetTokens);
   if (full && !compacting) return { continue: false, reason: "context-full" };
-  const limit = input.continuation === "auto" && !input.resume && !input.waited ? idleLimit(input) : undefined;
+  const limit = input.continuation === "auto" && !input.resume && !input.waited && !input.closing ? idleLimit(input) : undefined;
   if (limit !== undefined && input.now - candidate.at > limit) {
     return { continue: false, reason: "idle" };
   }

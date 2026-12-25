@@ -970,7 +970,9 @@ export interface ScheduleRunSettlement {
 export interface ScheduleRunner {
   /** Admit the run (create/choose the session and submit the prompt).
    *  Resolves once the prompt is accepted, not when the agent finishes. */
-  run(task: ScheduleTask, runId: string, wake: AgentWake): Promise<ScheduleRunOutcome | void>;
+  /** `cancel` aborts when the person stops the run before it has a session
+   *  on record: nothing more of it may be created or sent. */
+  run(task: ScheduleTask, runId: string, wake: AgentWake, cancel?: AbortSignal): Promise<ScheduleRunOutcome | void>;
   /** Resolve when the admitted turn has actually stopped. Rejecting after
    *  `signal` aborts leaves the run `running` for the next start() to resume.
    *  Without `settle`, admission is the outcome. */
@@ -1730,6 +1732,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   // messages are saved to wait. `idle`: never started (tests drive tick()).
   let phase: "idle" | "starting" | "running" | "stopped" = "idle";
   const paused = (): boolean => phase === "stopped" || phase === "starting";
+  // run id -> cancels its admission
+  const admitting = new Map<string, AbortController>();
   // run id -> the observe() in progress for it, with the signal it follows
   // (aborted: a stop released it and it is letting go of the run).
   const watching = new Map<string, { signal: AbortSignal; watched: Promise<void> }>();
@@ -2157,10 +2161,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   /** Hands the run to its session. A session whose runtime is still being
    *  replaced refuses for a moment and nothing ran, so the same start is
    *  tried again shortly instead of losing the wake until the next one. */
-  const admit = async (task: ScheduleTask, runId: string, wake: AgentWake): Promise<ScheduleRunOutcome | void> => {
+  const admit = async (task: ScheduleTask, runId: string, wake: AgentWake, cancel: AbortSignal): Promise<ScheduleRunOutcome | void> => {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await opts.runner.run(task, runId, wake);
+        return await opts.runner.run(task, runId, wake, cancel);
       } catch (error) {
         const delay = startRetryDelays[attempt];
         if (delay === undefined || !startRetryable(error) || paused()) throw error;
@@ -2241,10 +2245,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     }
     pushHistory(task, rec);
     inFlight.add(runId);
+    const cancel = new AbortController();
+    admitting.set(runId, cancel);
     save();
     const admission = (async (): Promise<boolean> => {
       try {
-        const outcome = await admit(executableTask, runId, wake);
+        const outcome = await admit(executableTask, runId, wake, cancel.signal);
         for (const run of task.history ?? []) {
           if (run.feedback && feedbackRuns.includes(run.runId)) run.feedback.delivered = true;
         }
@@ -2284,18 +2290,34 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         save();
         return true;
       } catch (e) {
-        finish(task, rec, {
+        finish(task, rec, rec.stopped ? { status: "failed", stopped: true } : {
           status: "failed",
           cause: isRouteFailure(e) ? "route" : "start",
           error: e instanceof Error ? e.message : String(e),
         });
         return false;
+      } finally {
+        admitting.delete(runId);
       }
     })();
     return {
       admitted: admission.then(() => {}),
       settled: admission.then((pending) => pending ? observe(task, rec) : undefined),
     };
+  };
+
+  /** Runs still being admitted have no session to abort: their start is
+   *  cancelled instead. A closing run is let finish. True when one was. */
+  const cancelAdmissions = (task: ScheduleTask): boolean => {
+    let any = false;
+    for (const run of task.history ?? []) {
+      const cancel = run.status === "running" && !run.closing ? admitting.get(run.runId) : undefined;
+      if (!cancel || run.sessionId) continue;
+      run.stopped = true;
+      cancel.abort();
+      any = true;
+    }
+    return any;
   };
 
   const track = (taskId: string, run: Promise<void>): void => {
@@ -2978,8 +3000,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       const t = mustGet(id);
       const live = (t.history ?? []).filter((run) => run.status === "running" && run.sessionId);
       for (const run of live) run.stopped = true;
+      const unsent = cancelAdmissions(t);
       if (t.queuedStart) t.queuedHeld = true;
-      if (live.length || t.queuedStart) save();
+      if (live.length || unsent || t.queuedStart) save();
       return live.map((run) => run.sessionId!);
     },
     async changeQueued(id, messageId, text) {
@@ -2999,6 +3022,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       // A run that closes a conversation writes down what the next one needs: it is let finish.
       const live = (t.history ?? []).filter((run) => run.status === "running" && run.sessionId && !run.closing);
       for (const run of live) run.stopped = true;
+      cancelAdmissions(t);
       save();
       if (!queuedNext.has(t.id) && phase === "running") resumeWaiting(t);
       return live.map((run) => run.sessionId!);
