@@ -827,6 +827,62 @@ test("owned epoch fences executing operations so a late confirm cannot land", as
   }
 });
 
+test("an epoch replacement expires what is still open and carries over the newest snapshots", async () => {
+  const { dir, path } = fresh("polyth-epoch-open-requests-");
+  const store = createStore(path);
+  try {
+    const sessionId = "session-a";
+    const oldBinding = epochBinding("backend-old", "owned:destroyed");
+    await store.upsertProjection(epochProjection(sessionId, oldBinding));
+    const log: Array<[string, JsonObject]> = [
+      ["task/snapshot", { listId: "todo", revision: 7, items: [{ title: "older" }] }],
+      ["subagent/snapshot", { revision: 4, agents: [] }],
+    ];
+    for (const [kind, asked, answered] of [
+      ["permission", "requested", "resolved"], ["question", "asked", "answered"], ["secret", "requested", "resolved"],
+    ] as const) {
+      for (const state of ["answered", "expired", "open"]) log.push([`${kind}/${asked}`, { requestId: `${kind}-${state}` }]);
+      log.push([`${kind}/${answered}`, { requestId: `${kind}-answered` }], [`${kind}/expired`, { requestId: `${kind}-expired` }]);
+    }
+    log.push(
+      ["task/snapshot", { listId: "todo", revision: 2, items: [{ title: "newest" }] }],
+      ["subagent/snapshot", { revision: 3, agents: [{ sessionId: "child", label: "Child", status: "running" }] }],
+    );
+    for (const [type, data] of log) {
+      await store.append(sessionId, type, data);
+      await store.append(sessionId, "assistant/chunk", { text: "between", requestId: "not-a-request" });
+    }
+    const reset = await store.prepareOperation({
+      sessionId,
+      mutationKind: "session-reset",
+      intentEvent: { type: "session/reset-intended", data: { reason: "runtime-epoch" }, ignorable: true },
+    });
+    await store.claimOperation(reset.operation.operationId);
+    await store.settleOperation(reset.operation.operationId, { kind: "confirmed", receipt: "backend-new" });
+    const before = await store.latestSeq(sessionId);
+    await store.transitionRuntimeEpoch({
+      sessionId,
+      expectedBinding: oldBinding,
+      replacementBinding: { ...oldBinding, backendSessionId: "backend-new", authorityId: "owned:new", generation: 1, epoch: 1, historyBaseline: "empty" },
+      resetOperationId: reset.operation.operationId,
+      reason: "owned runtime authority changed",
+      fence: { mode: "destroyed", authorityId: oldBinding.authorityId, generation: oldBinding.generation },
+    });
+    const added = (await store.events(sessionId, before)).filter((event) => /\/(expired|snapshot)$/.test(event.type));
+    const closed = (requestId: string) => ({ requestId, epoch: 0, reason: "runtime-epoch-replaced" });
+    assert.deepEqual(added.map((event) => [event.type, event.data]), [
+      ["permission/expired", closed("permission-open")],
+      ["question/expired", closed("question-open")],
+      ["secret/expired", closed("secret-open")],
+      ["task/snapshot", { listId: "todo", revision: 8, items: [{ title: "newest" }] }],
+      ["subagent/snapshot", { revision: 5, agents: [{ sessionId: "child", label: "Child", status: "unknown" }] }],
+    ]);
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a harness switch requeues a reserved prompt that never reached the old runtime; a lost runtime holds it", async () => {
   const { dir, path } = fresh("polyth-epoch-switch-requeue-");
   const store = createStore(path);

@@ -659,10 +659,10 @@ seen in production (the store `list` in `sessions.ts`, people state, JSON and
 compression) was not measured here; production timing after the change is
 not yet measured.
 
-## Full chat list and snapshot replay (2026-12-25)
+## Full chat list, snapshot replay and lookups by type (2026-12-25)
 
 On a server with 5,066 chats the stall recorder (see "Live server profile")
-named two causes. Each was one synchronous pass with no return to the event
+named three causes. Each was one synchronous pass with no return to the event
 loop.
 
 **A full `sessions.list()`** held the server for 0.44–0.48 s. Usage reports,
@@ -696,6 +696,30 @@ it parsed the same chat row again and read back events nobody used. A snapshot
 now checks each binding it names once per transaction, and duplicates come back
 without events. 5,000 known observations, about the longest chat there: 235 →
 36 ms.
+
+**Lookups by event type** walked the chat's whole log. SQLite plans
+`session_id = ? AND type IN (…) ORDER BY seq` over the primary key, so for types
+a chat hardly holds it reads every event, mostly from disk: a third of that
+12.8 GB file is in memory. `eventsOfTypes`, the composer's prompt history (asked
+at each chat switch), prompt navigation, epoch replacement and two retry lookups
+did this.
+
+- Name the index, `INDEXED BY idx_events_session_type`, or use `eventsByType`,
+  which takes any list of types. `typedReads.test.ts` holds the plans.
+- `eventsOfTypes` first asks how many events of the types the chat holds. Up to
+  a page of them (500) are read by type. More are walked in order, where a page
+  is soon full: 1,200 of 9,000 events took 81 ms by type and 48 ms in order. A
+  range no longer than a page is walked at once.
+
+First read of real chats nobody had opened lately, Node 22, median and longest:
+
+| Read | In log order | By type |
+| --- | --- | --- |
+| 14 turn boundaries among 16,000 events | 144, 844 ms | 1, 5 ms |
+| Prompt history of a chat with 1,000–2,500 events | 35, 139 ms | 4, 85 ms |
+| Prompt navigation in a chat with 3,700 events | 72, 349 ms | 2, 7 ms |
+| Rewind markers of twelve chats (a Space's history) | 363, 471 ms | 9, 95 ms |
+| Epoch replacement in a chat with 6,500 events | 99, 1,508 ms | 25, 304 ms |
 
 ## Streaming Markdown: finished blocks are not rendered again (2026-11-17)
 

@@ -2117,7 +2117,7 @@ export function createStore(dbPath: string): Store {
           });
         }
         const prepared = prep(
-          "SELECT * FROM events WHERE session_id = ? AND type = 'mutation/prepared' AND json_extract(data, '$.operationId') = ? ORDER BY seq LIMIT 1",
+          "SELECT * FROM events INDEXED BY idx_events_session_type WHERE session_id = ? AND type = 'mutation/prepared' AND json_extract(data, '$.operationId') = ? ORDER BY seq LIMIT 1",
         ).get(operation.sessionId, operation.operationId) as unknown as Row | undefined;
         if (!prepared) throw Object.assign(new Error("durable operation has no preparation event"), { code: "corrupt-operation" });
         const preparedData = JSON.parse(prepared.data) as { clientRequestFingerprint?: unknown };
@@ -2346,9 +2346,13 @@ export function createStore(dbPath: string): Store {
 
   const bindingEpoch = (binding: PersistedRuntimeBinding): number => binding.epoch ?? 0;
 
-  const priorEpochEvents = (sessionId: string): SessionEvent[] =>
-    (prep("SELECT * FROM events WHERE session_id = ? ORDER BY seq")
-      .all(sessionId) as unknown as Row[]).map(rowToEvent);
+  /** Every type the two readers below look at; the rest of the log stays unread. */
+  const EPOCH_STATE_TYPES = JSON.stringify([
+    "permission/requested", "permission/resolved", "permission/expired",
+    "question/asked", "question/answered", "question/expired",
+    "secret/requested", "secret/resolved", "secret/expired",
+    "task/snapshot", "subagent/snapshot",
+  ]);
 
   const appendEpochRequestExpirations = (
     sessionId: string,
@@ -2479,7 +2483,7 @@ export function createStore(dbPath: string): Store {
       }
       const oldEpoch = bindingEpoch(currentBinding);
       const replacement = input.replacementBinding;
-      const priorEvents = priorEpochEvents(input.sessionId);
+      const priorEvents = eventsByType(input.sessionId, EPOCH_STATE_TYPES);
       if (
         !Number.isSafeInteger(replacement.epoch)
         || replacement.epoch !== oldEpoch + 1
@@ -2971,9 +2975,31 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve(row?.type === "turn/started" ? "started" : row?.type === "turn/stopped" ? "stopped" : undefined);
   }
 
+  /** Events of these types (a JSON list) in log order, found by type. Ordered
+   *  by `seq` alone, SQLite reads the whole log for them, mostly from disk. */
+  function eventsByType(sessionId: string, types: string, afterSeq = 0, throughSeq = Number.MAX_SAFE_INTEGER, limit = -1): SessionEvent[] {
+    const rows = prep(`SELECT e.* FROM (
+        SELECT rowid AS id, seq FROM events INDEXED BY idx_events_session_type
+        WHERE session_id = ? AND type IN (SELECT value FROM json_each(?)) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?
+      ) found CROSS JOIN events e ON e.rowid = found.id ORDER BY found.seq`)
+      .all(sessionId, types, afterSeq, throughSeq, limit) as unknown as Row[];
+    return rows.map(rowToEvent);
+  }
+
   function eventsOfTypes(sessionId: string, types: readonly string[], afterSeq: number, throughSeq: number, limit = 500): Promise<SessionEvent[]> {
     if (!types.length) return Promise.resolve([]);
     if (types.length > 64 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw Object.assign(new Error("invalid fact query"), { code: "invalid-input" });
+    // In log order SQLite reads until the page is full, and types a chat hardly
+    // holds never fill it, so those are found by type. A range no longer than a
+    // page is read as it is.
+    if (throughSeq - afterSeq > TYPED_READ_ROWS) {
+      const wanted = JSON.stringify(types);
+      const { held } = prep(`SELECT COUNT(*) AS held FROM (
+          SELECT 1 FROM events INDEXED BY idx_events_session_type
+          WHERE session_id = ? AND type IN (SELECT value FROM json_each(?)) LIMIT ${TYPED_READ_ROWS + 1}
+        )`).get(sessionId, wanted) as { held: number };
+      if (held <= TYPED_READ_ROWS) return Promise.resolve(held ? eventsByType(sessionId, wanted, afterSeq, throughSeq, limit) : []);
+    }
     const rows = prepShaped(`SELECT * FROM events WHERE session_id = ? AND type IN (${types.map(() => "?").join(",")}) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`)
       .all(sessionId, ...types, afterSeq, throughSeq, limit) as unknown as Row[];
     return Promise.resolve(rows.map(rowToEvent));
@@ -5312,7 +5338,7 @@ export function createStore(dbPath: string): Store {
   function personMessageByOperation(sessionId: string, clientOperationId: string): Promise<SessionEvent | undefined> {
     if (!clientOperationId) return Promise.resolve(undefined);
     const row = sqlitePrepare(
-      `SELECT * FROM events WHERE session_id = ? AND type = 'person/message'
+      `SELECT * FROM events INDEXED BY idx_events_session_type WHERE session_id = ? AND type = 'person/message'
         AND json_extract(data, '$.clientOperationId') = ? ORDER BY seq DESC LIMIT 1`,
     ).get(sessionId, clientOperationId) as unknown as Row | undefined;
     return Promise.resolve(row ? rowToEvent(row) : undefined);
@@ -5743,7 +5769,7 @@ export function createStore(dbPath: string): Store {
     beforeSeq?: number;
   }): Promise<SessionPromptPageDto> {
     const limit = clampPromptHistoryLimit(opts.limit);
-    const markers = prep(`SELECT e.seq, e.type, e.data FROM events e
+    const markers = prep(`SELECT e.seq, e.type, e.data FROM events e INDEXED BY idx_events_session_type
       INNER JOIN projections p ON p.session_id = e.session_id
       WHERE p.space_id = ? AND e.session_id = ?
         AND e.type IN ('session/rewound', 'session/rewind-cleared') ORDER BY e.seq`)
@@ -5751,8 +5777,9 @@ export function createStore(dbPath: string): Store {
     const hidden = rewindVisibility(markers);
     const prompts: SessionPromptPageDto["prompts"] = [];
     let before = opts.beforeSeq ?? Number.MAX_SAFE_INTEGER;
-    // The existing session/type index skips assistant and tool payloads. Only
-    // one bounded candidate page is materialized at a time, plus a lookahead.
+    // The session/type index skips assistant and tool payloads; it is named
+    // because SQLite otherwise walks the whole log in order. Only one bounded
+    // candidate page is materialized at a time, plus a lookahead.
     const select = prep(`SELECT e.id, e.seq,
       CASE WHEN json_valid(e.data) THEN json_object(
         'text', e.data -> '$.text',
@@ -5760,7 +5787,7 @@ export function createStore(dbPath: string): Store {
         'hiddenUserMessage', e.data -> '$.hiddenUserMessage',
         'autoResume', e.data -> '$.autoResume',
         'sentBySessionId', e.data -> '$.sentBySessionId'
-      ) ELSE 'null' END AS data FROM events e
+      ) ELSE 'null' END AS data FROM events e INDEXED BY idx_events_session_type
       INNER JOIN projections p ON p.session_id = e.session_id
       WHERE p.space_id = ? AND e.session_id = ? AND e.type = 'user/message' AND e.seq < ?
         AND (? = 0 OR (json_valid(e.data) AND e.data -> '$.sentBySessionId' IS NULL))
@@ -5835,8 +5862,8 @@ export function createStore(dbPath: string): Store {
       const placeholders = missing.map(() => "?").join(",");
       const rows = prep(
         `SELECT e.session_id AS sessionId, e.seq, e.type, e.data
-         FROM events e
-         INNER JOIN projections p ON p.session_id = e.session_id
+         FROM events e INDEXED BY idx_events_session_type
+         CROSS JOIN projections p ON p.session_id = e.session_id
          WHERE p.space_id = ?
            AND e.session_id IN (${placeholders})
            AND e.type IN ('session/rewound', 'session/rewind-cleared')
@@ -5850,13 +5877,12 @@ export function createStore(dbPath: string): Store {
     if (sessionId) ensureRewindHiders([sessionId]);
     // Do not json_extract() candidate payloads: SQLite JSON functions abort
     // the statement on malformed JSON, which would 500 the whole endpoint.
-    const candidateSql = `
-      e.type = 'user/message'
-      OR (e.type = 'tool/call' AND e.producer = 'composer-shell')`;
+    const candidateSql = `e.type IN ('user/message', 'tool/call')
+      AND (e.type = 'user/message' OR e.producer = 'composer-shell')`;
     const selectSql = `SELECT e.session_id AS sessionId, e.seq, e.id, e.time, e.type, e.data,
               e.rowid AS rowid, p.project_id AS projectId,
               json_extract(p.data, '$.worktreePath') AS worktreePath
-       FROM events e
+       FROM events e INDEXED BY idx_events_session_type
        INNER JOIN projections p ON p.session_id = e.session_id`;
     const chunk = Math.min(200, Math.max(PROMPT_HISTORY_CHUNK, limit));
     const newestFirst: PromptHistoryEntryDto[] = [];
@@ -6071,6 +6097,10 @@ export function createStore(dbPath: string): Store {
 
 /** Rows per slice of an unbounded event read: ~10 ms of scan + parse. */
 const FULL_READ_CHUNK = 1000;
+
+/** The most events of the asked types a chat may hold to be read by type: one page.
+ *  Beyond it, reading them one by one from disk costs more than walking the log. */
+const TYPED_READ_ROWS = 500;
 
 interface Row {
   session_id: string;
