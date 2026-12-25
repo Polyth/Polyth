@@ -275,3 +275,41 @@ test("a harvest lands in the granted layer and purge removes one person's notes 
   assert.equal(store.get(chat, found!.id), undefined);
   assert.equal(store.list(privateChat(taras)).items.filter((item) => item.layer === "person").length, 1);
 });
+
+test("an agent cannot write again what its owner made it forget", () => {
+  const { store } = autoStore();
+  const agent = (agentId: string): MemoryScope => granted([{ layer: "agent", agentId }]);
+  const write = (agentId: string, body: string, key?: string) => store.create(agent(agentId), {
+    ...record("A fact", body), ...(key ? { idempotencyKey: key, requestFingerprint: body } : {}),
+  }, { placement: { layer: "agent", agentId } });
+
+  const first = write("agent-1", "The deploy  runs on Fridays.");
+  assert.equal(first.status, "committed");
+  store.forget(agent("agent-1"), { projectId: scope.projectId, id: first.memoryId!, expectedRevision: 1 });
+
+  const again = write("agent-1", "  the DEPLOY runs\non fridays. ", "again-1");
+  assert.equal(again.status, "denied");
+  assert.equal(again.message, "forgotten");
+  assert.equal(again.memoryId, undefined, "the caller learns nothing about the forgotten record");
+  assert.equal(write("agent-1", "  the DEPLOY runs\non fridays. ", "again-1").status, "denied", "a retry is refused too");
+  assert.equal(store.search(agent("agent-1"), { q: "deploy" }).total, 0);
+
+  assert.equal(write("agent-1", "The deploy runs on Mondays.").status, "committed", "other words are another fact");
+  assert.equal(write("agent-2", "The deploy runs on Fridays.").status, "committed", "another agent forgot nothing");
+
+  // The project layer keeps today's behaviour: people may write a note again.
+  const shared = store.create(scope, record("A fact", "The deploy runs on Fridays."));
+  store.forget(scope, { projectId: scope.projectId, id: shared.memoryId!, expectedRevision: 1 });
+  assert.equal(store.create(scope, record("A fact", "The deploy runs on Fridays.")).status, "committed");
+});
+
+test("search leaves out what the caller does not accept before it cuts the list", () => {
+  const { store } = autoStore();
+  for (let index = 0; index < 12; index++) store.create(scope, record(`Rule ${index}`, `SQLite rule number ${index}.`));
+  const first = store.search(scope, { q: "SQLite rule", limit: 8 }).items;
+  assert.equal(first.length, 8);
+  const shown = new Set(first.map((item) => item.id));
+  const rest = store.search(scope, { q: "SQLite rule", limit: 8, accept: (item) => !shown.has(item.id) }).items;
+  assert.equal(rest.length, 4);
+  assert.ok(rest.every((item) => !shown.has(item.id)));
+});

@@ -157,7 +157,12 @@ export interface MemoryStore {
   /** Agent-facing search with recall's semantics: active records only, any
    * query term may match, ranked like recall, policy exclusions applied.
    * `list` keeps the management page's substring filter over every lifecycle. */
-  search(scope: MemoryScope, query: { q: string; limit?: number }): MemoryListPage;
+  search(scope: MemoryScope, query: {
+    q: string; limit?: number;
+    /** Leave a match out before the list is cut, so records the caller already
+     * has neither take a place nor count as used. */
+    accept?: (record: MemoryRecordDto) => boolean;
+  }): MemoryListPage;
   /** `search` over the project layer of several projects of this Space, ranked
    * together. The caller has already checked that the person may open every
    * listed project; a project whose memory is off, or that never enabled it,
@@ -168,6 +173,8 @@ export interface MemoryStore {
   /** The handle agents see for a record: the start of its id, as long as that
    * names one record among those this scope can reach. */
   shortId(scope: MemoryScope, id: string): string;
+  /** In an agent's layer, words its owner made it forget are refused:
+   * `denied`, message `forgotten`. */
   create(scope: MemoryScope, input: MemoryCreateInput, options?: MemoryWriteOptions): MemoryReceiptDto;
   update(scope: MemoryScope, input: MemoryPatchInput, actor?: "user" | "agent" | "system"): MemoryReceiptDto;
   /** `approver` is recorded as `approvedBy` when the record becomes active. */
@@ -529,6 +536,9 @@ const normalizeInput = (input: MemoryCreateInput) => {
     ...(about ? { about } : {}),
   } as const;
 };
+
+/** A body as "the same words": case and spacing do not make a new fact. */
+const sameWords = (body: string): string => body.trim().replace(/\s+/g, " ").toLowerCase();
 
 const storedJson = <T>(raw: string | null | undefined): T | undefined => raw ? parse<T | undefined>(raw, undefined) : undefined;
 
@@ -1384,7 +1394,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const q = query.q.trim();
       const matches = rankedActiveRows(scope, q, limit).rows
         .map(itemFrom)
-        .filter((item) => !excludedByPolicy(item, policy.exclusions));
+        .filter((item) => !excludedByPolicy(item, policy.exclusions) && (query.accept?.(item) ?? true));
       const items = matches.slice(0, limit).map((item) => listItem(item, q));
       noteUse(items.map((item) => item.id));
       return { items, total: matches.length, policy };
@@ -1442,6 +1452,14 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         if (existing) {
           const receipt: MemoryReceiptDto = { operationId: input.idempotencyKey ?? randomUUID(), status: "duplicate", memoryId: existing.id, revision: existing.revision, generation: policy.generation, digest: digest(existing.body) };
           saveIdempotency(scope, input.idempotencyKey, input.requestFingerprint, receipt); return receipt;
+        }
+        // An agent writes on its own, so what its owner made it forget would
+        // come back with the next run. Not bound to the idempotency key: once
+        // the owner restores or purges the record, the same call may succeed.
+        if (placement.layer === "agent") {
+          const words = sameWords(normalized.body);
+          const forgotten = db.prepare("SELECT body FROM memory_records WHERE space_id=? AND layer=? AND owner_id=? AND lifecycle='forgotten'").all(scope.spaceId, placement.layer, placement.ownerId) as { body: string }[];
+          if (forgotten.some((row) => sameWords(row.body) === words)) return { operationId: input.idempotencyKey ?? randomUUID(), status: "denied", generation: policy.generation, message: "forgotten" };
         }
         const id = randomUUID(); const t = now();
         const item: MemoryRecordDto = {
