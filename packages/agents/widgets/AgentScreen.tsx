@@ -17,7 +17,7 @@ import {
   CalendarIcon, ChatIcon, ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, EditIcon, ExternalLinkIcon, FileIcon, IconButton, MailIcon,
   NewChatIcon, NotebookIcon, Notice, ScheduleIcon, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, ViewOptionsIcon, promptAlert, type LucideIcon, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
-import { optimistic, onAgentPageRequest, putAgent, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
+import { optimistic, onAgentPageRequest, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
   agentName, deliverAgentMessage, deleteAgent, duplicateAgent, markAgentRead, openAgent, pauseAgent, runAgent,
   changeQueuedMessage, sendQueuedMessages, setAsideForNextWake, stopAgent,
@@ -32,9 +32,8 @@ import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
 import { AgentStandingMark } from "./AgentGlyph.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
-import AgentNotebook from "./AgentNotebook.tsx";
+import AgentMemoryTab from "./AgentMemoryTab.tsx";
 import AgentPlan from "./AgentPlan.tsx";
-import AgentContextPanel from "./AgentContextPanel.tsx";
 import { NavigatorButton } from "./PageBar.tsx";
 import { AgentDetails } from "./AgentDetails.tsx";
 import { agentKinds, type QueuedData } from "./AgentStandingEntries.tsx";
@@ -481,15 +480,7 @@ export default function AgentScreen({
         );
       }
       if (id === "memory") {
-        return (
-          <>
-            <AgentNotebook task={agent} onSave={async (text) => { putAgent(await api.scheduleUpdate(agent.id, { notebook: text })); }} />
-            <section className="agents-section agent-memory-context" aria-labelledby={`context-${agent.id}`}>
-              <h2 className="agents-section-title" id={`context-${agent.id}`}>{tr("agents.sectionUsage")}</h2>
-              <AgentContextPanel task={agent} {...(host ? { host } : {})} />
-            </section>
-          </>
-        );
+        return <AgentMemoryTab key={agent.id} agent={agent} {...(host ? { host } : {})} />;
       }
       if (id === "settings") {
         return (

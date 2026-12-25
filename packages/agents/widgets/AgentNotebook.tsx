@@ -1,15 +1,20 @@
 import { useEffect, useState } from "react";
 import type { ScheduleTaskDto } from "@polyth/session/web-api";
-import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
+import { formatNumber, getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button, Icon, Notice, Textarea, ThumbsDownIcon, ThumbsUpIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { headlineFrom, NOTEBOOK_LIMIT } from "../src/agentReport.ts";
 import { formatWake } from "./agentTime.ts";
+import { notebookLines } from "./AgentNotebookSort.tsx";
+
+const SORT_FROM = 10;
 
 /** What the agent remembers between conversations: its own "Remember:" notes
  *  and anything the person writes. Every new session starts with it. */
-export default function AgentNotebook({ task, onSave }: {
+export default function AgentNotebook({ task, onSave, onSort }: {
   task: ScheduleTaskDto;
   onSave: (text: string) => Promise<void>;
+  /** Offered for a long notebook when the agent has a memory to move lines into. */
+  onSort?: () => void;
 }) {
   const saved = task.notebook ?? "";
   const [text, setText] = useState(saved);
@@ -41,7 +46,6 @@ export default function AgentNotebook({ task, onSave }: {
       setBusy(false);
     }
   };
-  const feedback = (task.history ?? []).filter((run) => run.feedback);
   return (
     <div className="agent-memory">
       <p className="agent-memory-hint">
@@ -51,7 +55,8 @@ export default function AgentNotebook({ task, onSave }: {
       {error && <Notice tone="error">{error}</Notice>}
       <Textarea
         className="agent-memory-text"
-        aria-label={tr("agents.notebookTitleValue", { name })}
+        dir="auto"
+        aria-label={tr("agents.notebookLabelValue", { name })}
         autoGrow
         minRows={6}
         maxRows={30}
@@ -60,10 +65,16 @@ export default function AgentNotebook({ task, onSave }: {
         placeholder={tr("agents.notebookPlaceholder")}
         onChange={(event) => { setText(event.target.value); setNote(""); }}
       />
+      {text.trim() && (
+        <p className="agent-memory-hint">{tr("agents.mem.tokens", { count: formatNumber(Math.ceil(text.length / 4)) })}</p>
+      )}
       <div className="agent-memory-foot">
         <span className="agent-memory-count" role="status">
           {note || `${text.length.toLocaleString(getLocale())} / ${NOTEBOOK_LIMIT.toLocaleString(getLocale())}`}
         </span>
+        {!dirty && onSort && notebookLines(saved).length > SORT_FROM && (
+          <Button size="sm" variant="quiet" onClick={onSort}>{tr("agents.mem.sort")}</Button>
+        )}
         {dirty && (
           <>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setText(saved)}>{tr("agents.discardChanges")}</Button>
@@ -71,7 +82,14 @@ export default function AgentNotebook({ task, onSave }: {
           </>
         )}
       </div>
+    </div>
+  );
+}
 
+/** What the person said of the agent's runs. */
+export function AgentFeedback({ task }: { task: ScheduleTaskDto }) {
+  const feedback = (task.history ?? []).filter((run) => run.feedback);
+  return (
       <section className="agents-section agent-memory-feedback" aria-labelledby={`feedback-${task.id}`}>
         <h2 className="agents-section-title" id={`feedback-${task.id}`}>{tr("agents.feedbackHistory")}</h2>
         {feedback.length === 0 ? (
@@ -93,6 +111,5 @@ export default function AgentNotebook({ task, onSave }: {
           </ul>
         )}
       </section>
-    </div>
   );
 }

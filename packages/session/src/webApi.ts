@@ -2273,6 +2273,9 @@ export const api = {
   }) => jfetch<{ ok: true; item?: AgentMemoryItemDto }>(`/api/schedule/${encodeURIComponent(id)}/memory/items/${encodeURIComponent(recordId)}`, json("POST", body)),
   agentMemoryAdd: (id: string, body: { title?: string; body: string }) =>
     jfetch<{ ok: true; item: AgentMemoryItemDto }>(`/api/schedule/${encodeURIComponent(id)}/memory/items`, json("POST", body)),
+  /** Forget a whole conversation of an agent; the notebook stays. */
+  agentMemoryForgetConversation: (id: string, sessionId: string, deleteConversation: boolean) =>
+    jfetch<{ ok: true; records: number }>(`/api/schedule/${encodeURIComponent(id)}/cells/${encodeURIComponent(sessionId)}/forget`, json("POST", { deleteConversation })),
   scheduleContext: (id: string) => jfetch<AgentContextDto>(`/api/schedule/${encodeURIComponent(id)}/context`),
   scheduleContextAction: (id: string, action: "new-session" | "compact") =>
     jfetch<unknown>(`/api/schedule/${encodeURIComponent(id)}/context`, json("POST", { action })),
