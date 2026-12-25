@@ -9,10 +9,13 @@ export function fakeMemory(over: { mode?: "auto" | "read-only" | "off"; broken?:
   const state = { mode: over.mode ?? "auto", broken: over.broken };
   const store = {
     getPolicy: () => ({ mode: state.mode }),
-    list: (_scope: unknown, { q, lifecycle }: { q?: string; lifecycle?: string }) => ({
-      items: rows.filter((row) => (!lifecycle || row.lifecycle === lifecycle) && (!q || row.tags.some((tag: string) => tag.includes(q)))).reverse(),
-    }),
-    search: (_scope: unknown, { limit, accept }: any) => ({ items: rows.filter((row) => row.lifecycle === "active" && (accept?.(row) ?? true)).slice(0, limit) }),
+    list: (_scope: unknown, { q }: { q?: string }) => ({ items: rows.filter((row) => !q || row.tags.some((tag: string) => tag.includes(q))) }),
+    /** Every active record matches any words; none matches no words. */
+    search(_scope: unknown, { q, limit, accept, fill }: any) {
+      const active = rows.filter((row) => row.lifecycle === "active" && (accept?.(row) ?? true));
+      const found = q ? active : [];
+      return { items: [...found, ...(fill ? active.filter((row) => !found.includes(row) && fill(row)).reverse() : [])].slice(0, limit) };
+    },
     get: (_scope: unknown, id: string) => rows.find((row) => row.id === id),
     create(_scope: unknown, input: any, options: any) {
       if (state.broken) throw state.broken;

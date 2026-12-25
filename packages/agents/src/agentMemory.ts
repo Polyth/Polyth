@@ -23,8 +23,10 @@ interface StoredRecord extends StoredListItem { title: string; body: string; ali
 /** The part of the memory package's store that is used (packages/memory/src/store.ts). */
 export interface AgentMemoryStore {
   getPolicy(scope: unknown): { mode: "auto" | "read-only" | "off" };
-  list(scope: unknown, query: { q?: string; limit?: number; lifecycle?: Lifecycle }): { items: StoredListItem[] };
-  search(scope: unknown, query: { q: string; limit?: number; accept?: (record: StoredRecord) => boolean }): { items: StoredListItem[] };
+  list(scope: unknown, query: { q?: string; limit?: number }): { items: StoredListItem[] };
+  search(scope: unknown, query: {
+    q: string; limit?: number; accept?: (record: StoredRecord) => boolean; fill?: (record: StoredRecord) => boolean;
+  }): { items: StoredListItem[] };
   get(scope: unknown, id: string): StoredRecord | undefined;
   create(scope: unknown, input: {
     projectId: string; title: string; body: string; category: "observation"; evidence: "inferred";
@@ -106,6 +108,7 @@ export interface AgentMemoryDeps {
 
 const TITLE_LIMIT = 80;
 const ALIASES = 12;
+const ALIAS_CHARS = 80;
 /** A record cut shorter than this says nothing, so it is left out instead. */
 const LEAST_BYTES = 120;
 
@@ -116,6 +119,9 @@ const tagsOf = (record: Pick<AgentRecordInput, "tags" | "sessionId">, ...more: s
   [...record.tags, ...(record.sessionId ? [cellTag(record.sessionId)] : []), ...more];
 
 const cleaned = (text: string): string => redactContinuity(text).trim();
+/** As the store keeps them, so the same ones compare equal. */
+const aliasesOf = (record: Pick<AgentRecordInput, "aliases">): string[] =>
+  [...new Set((record.aliases ?? []).map((alias) => cleaned(alias).slice(0, ALIAS_CHARS).trim()).filter(Boolean))].slice(0, ALIASES);
 const hash = (...parts: string[]): string => createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 32);
 
 /** As much of the text as fits, whole characters only. */
@@ -166,7 +172,7 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
     const words = hash(title, body, record.lifecycle);
     const receipt = store.create(scope, {
       projectId: scope.projectId, title, body, category: "observation", evidence: "inferred",
-      tags: tagsOf(record), aliases: (record.aliases ?? []).map(cleaned).filter(Boolean).slice(0, ALIASES),
+      tags: tagsOf(record), aliases: aliasesOf(record),
       sources: record.sessionId ? [{ kind: "session", sessionId: record.sessionId }] : [],
       lifecycle: record.lifecycle,
       // The words are part of the key: a report read again may say it otherwise.
@@ -223,7 +229,7 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
         const body = cleaned(record.body);
         const title = clip(cleaned(record.title).replace(/\s+/g, " ") || body.replace(/\s+/g, " "), TITLE_LIMIT);
         const tags = tagsOf({ ...record, tags: [...record.tags, tag] });
-        const aliases = (record.aliases ?? []).map(cleaned).filter(Boolean).slice(0, ALIASES);
+        const aliases = aliasesOf(record);
         // A new revision is shown to the agent again, so the same words make none.
         if (!body || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
         store.update(scope, { id: stored.id, projectId: scope.projectId, expectedRevision: stored.revision, patch: { title, body, tags, aliases } }, "agent");
@@ -245,12 +251,10 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
         const accept = (record: StoredListItem): boolean =>
           !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
           && !(kindOf(record.tags) !== "fact" && record.tags.some((tag) => told.has(tag)));
-        const found = q ? [...store.search(scope, { q, limit: limits.records, accept }).items] : [];
-        if (limits.newest && found.length < limits.records) {
-          const have = new Set(found.map((item) => item.id));
-          found.push(...store.list(scope, { lifecycle: "active", limit: 200 }).items
-            .filter((item) => kindOf(item.tags) === "fact" && !have.has(item.id) && accept(item)));
-        }
+        const found = store.search(scope, {
+          q, limit: limits.records, accept,
+          ...(limits.newest ? { fill: (record) => kindOf(record.tags) === "fact" } : {}),
+        }).items;
         const recalled: AgentRecalled[] = [];
         let left = limits.bytes;
         for (const { id } of found.slice(0, limits.records)) {

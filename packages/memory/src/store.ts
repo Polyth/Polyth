@@ -162,6 +162,8 @@ export interface MemoryStore {
     /** Leave a match out before the list is cut, so records the caller already
      * has neither take a place nor count as used. */
     accept?: (record: MemoryRecordDto) => boolean;
+    /** Fill the places the words leave free with the newest active records this takes. */
+    fill?: (record: MemoryRecordDto) => boolean;
   }): MemoryListPage;
   /** `search` over the project layer of several projects of this Space, ranked
    * together. The caller has already checked that the person may open every
@@ -174,7 +176,7 @@ export interface MemoryStore {
    * names one record among those this scope can reach. */
   shortId(scope: MemoryScope, id: string): string;
   /** In an agent's layer, words its owner made it forget are refused:
-   * `denied`, message `forgotten`. */
+   * `denied`, message `forgotten`; so they are in the agent's own `update`. */
   create(scope: MemoryScope, input: MemoryCreateInput, options?: MemoryWriteOptions): MemoryReceiptDto;
   update(scope: MemoryScope, input: MemoryPatchInput, actor?: "user" | "agent" | "system"): MemoryReceiptDto;
   /** `approver` is recorded as `approvedBy` when the record becomes active. */
@@ -1258,6 +1260,13 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     return true;
   };
 
+  /** The owner made this agent forget these words. */
+  const agentForgot = (spaceId: string, agentId: string, body: string): boolean => {
+    const words = sameWords(body);
+    const forgotten = db.prepare("SELECT body FROM memory_records WHERE space_id=? AND layer='agent' AND owner_id=? AND lifecycle='forgotten'").all(spaceId, agentId) as { body: string }[];
+    return forgotten.some((row) => sameWords(row.body) === words);
+  };
+
   const updateRecord = (scope: MemoryScope, input: MemoryPatchInput, actor: "user" | "agent" | "system", approvedBy?: MemoryApproval): MemoryReceiptDto => {
     assertScope(scope);
     if (input.projectId !== scope.projectId) fail("project scope mismatch", "forbidden");
@@ -1273,6 +1282,9 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     if (patch.lifecycle === "forgotten") fail("use forget to create a memory tombstone");
     const next = normalizeInput({ ...current, ...patch, projectId: scope.projectId, evidence: current.evidence, freshness: patch.freshness ?? current.freshness });
     return tx(db, () => {
+      if (actor === "agent" && loaded.layer === "agent" && agentForgot(scope.spaceId, String(loaded.owner_id), next.body)) {
+        return { operationId: input.idempotencyKey ?? randomUUID(), status: "denied", generation: policyRow(scope).generation, message: "forgotten" };
+      }
       const t = now(); const nextItem: MemoryRecordDto = { ...current, ...next, projectId: current.projectId, revision: current.revision + 1, updatedAt: t, userLocked: actor === "user" ? true : current.userLocked, ...(approvedBy ? { approvedBy } : {}) };
       if (!("about" in next)) delete nextItem.about;
       const result = db.prepare(`UPDATE memory_records SET title=?,body=?,category=?,tags=?,aliases=?,applicability=?,sources=?,lifecycle=?,evidence=?,freshness=?,pinned=?,user_locked=?,revision=?,updated_at=?,approved_by=?,about=? WHERE id=? AND project_id=? AND space_id=? AND revision=?`).run(
@@ -1392,9 +1404,19 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       // Delivery off means no agent may read memory, whatever the caller checked.
       if (policy.mode === "off") return { items: [], total: 0, policy };
       const q = query.q.trim();
-      const matches = rankedActiveRows(scope, q, limit).rows
-        .map(itemFrom)
-        .filter((item) => !excludedByPolicy(item, policy.exclusions) && (query.accept?.(item) ?? true));
+      const wanted = (item: MemoryRecordDto): boolean => !excludedByPolicy(item, policy.exclusions) && (query.accept?.(item) ?? true);
+      const matches = rankedActiveRows(scope, q, limit).rows.map(itemFrom).filter(wanted);
+      if (query.fill && matches.length < limit) {
+        const have = new Set(matches.map((item) => item.id));
+        const layers = layerClause(scope);
+        const newest = db.prepare(`SELECT * FROM memory_records WHERE space_id=? AND ${layers.sql} AND lifecycle='active' ORDER BY pinned DESC, updated_at DESC LIMIT ${SUBSTRING_SCAN}`)
+          .iterate(scope.spaceId, ...layers.params) as unknown as Iterable<MemoryRow>;
+        for (const row of newest) {
+          if (matches.length >= limit) break;
+          const item = itemFrom(row);
+          if (!have.has(item.id) && query.fill(item) && wanted(item)) matches.push(item);
+        }
+      }
       const items = matches.slice(0, limit).map((item) => listItem(item, q));
       noteUse(items.map((item) => item.id));
       return { items, total: matches.length, policy };
@@ -1446,7 +1468,16 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       if (duplicate) return duplicate;
       const normalized = normalizeInput(input);
       if (normalized.lifecycle !== "candidate" && normalized.lifecycle !== "active") fail("new memory lifecycle is invalid");
-      const existing = db.prepare("SELECT * FROM memory_records WHERE space_id=? AND project_id=? AND layer=? AND owner_id=? AND title=? AND body=? AND category=? AND lifecycle != 'forgotten'").get(scope.spaceId, placement.projectId, placement.layer, placement.ownerId, normalized.title, normalized.body, normalized.category) as MemoryRow | undefined;
+      const existing = db.prepare("SELECT * FROM memory_records WHERE space_id=? AND project_id=? AND layer=? AND owner_id=? AND title=? AND body=? AND category=? AND lifecycle != 'forgotten' ORDER BY lifecycle='active' DESC").get(scope.spaceId, placement.projectId, placement.layer, placement.ownerId, normalized.title, normalized.body, normalized.category) as MemoryRow | undefined;
+      // An agent told to remember what it only guessed, or had put away, knows it
+      // now: "duplicate" would leave a record nothing recalls. What a person put
+      // away is locked and stays there.
+      if (existing && placement.layer === "agent" && normalized.lifecycle === "active" && existing.lifecycle !== "active" && existing.user_locked !== 1) {
+        return updateRecord(scope, {
+          id: existing.id, projectId: scope.projectId, expectedRevision: Number(existing.revision), patch: { lifecycle: "active" },
+          ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey, requestFingerprint: input.requestFingerprint } : {}),
+        }, "agent");
+      }
       return tx(db, () => {
         const policy = policyRow(scope);
         if (existing) {
@@ -1456,10 +1487,8 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         // An agent writes on its own, so what its owner made it forget would
         // come back with the next run. Not bound to the idempotency key: once
         // the owner restores or purges the record, the same call may succeed.
-        if (placement.layer === "agent") {
-          const words = sameWords(normalized.body);
-          const forgotten = db.prepare("SELECT body FROM memory_records WHERE space_id=? AND layer=? AND owner_id=? AND lifecycle='forgotten'").all(scope.spaceId, placement.layer, placement.ownerId) as { body: string }[];
-          if (forgotten.some((row) => sameWords(row.body) === words)) return { operationId: input.idempotencyKey ?? randomUUID(), status: "denied", generation: policy.generation, message: "forgotten" };
+        if (placement.layer === "agent" && agentForgot(scope.spaceId, placement.ownerId, normalized.body)) {
+          return { operationId: input.idempotencyKey ?? randomUUID(), status: "denied", generation: policy.generation, message: "forgotten" };
         }
         const id = randomUUID(); const t = now();
         const item: MemoryRecordDto = {

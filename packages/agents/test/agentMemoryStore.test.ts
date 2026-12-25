@@ -1,0 +1,87 @@
+// The adapter over the memory package's real store: what a fake would only repeat.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { createMemoryStore } from "../../memory/src/store.ts";
+import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
+import type { ScheduleTask } from "../src/index.ts";
+
+const SESSION = "11111111-2222-3333-4444-555555555555";
+const task = { id: "a1", projectId: "p", ownerUserId: "u" } as unknown as ScheduleTask;
+const record = (body: string, over: Partial<AgentRecordInput> = {}): AgentRecordInput =>
+  ({ key: "remember:a1:r1", title: body, body, tags: [], lifecycle: "active", sessionId: SESSION, ...over });
+
+function real(t: TestContext) {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  let clock = 1_000;
+  const store = createMemoryStore(db, "s", () => clock++);
+  const base = { spaceId: "s", projectId: "p", principalId: "u" };
+  const scope = { ...base, principalId: "agent:a1", layers: [{ layer: "agent" as const, agentId: "a1" }] };
+  const service = { agentAccess: async () => ({ store, scope }) } as unknown as AgentMemoryService;
+  const memory = createAgentMemory({ service: () => service, spaceOf: () => ({}) });
+  const all = () => store.list(scope, { limit: 100 }).items;
+  const named = (title: string) => all().find((item) => item.title === title)!;
+  return {
+    store, base, scope, memory, all, named,
+    forget: (title: string) => { store.forget(scope, { id: named(title).id, projectId: "p", expectedRevision: named(title).revision }); },
+    recall: async (words: string, over = {}) => (await memory.recall(task, words, { records: 6, bytes: 2400, ...over }))!.map((item) => item.body),
+  };
+}
+
+test("what is saved is recalled by its words, once a session, and stays out of the project's memory", async (t) => {
+  const { store, base, memory } = real(t);
+  await memory.save(task, [record("The deploy runs on Fridays"), record("Ann owns billing")]);
+  await memory.save(task, [record("The deploy runs on Fridays")]);
+  const found = (await memory.recall(task, "when does the deploy run", { records: 6, bytes: 2400 }))!;
+  assert.deepEqual(found.map((item) => item.body), ["The deploy runs on Fridays"]);
+  assert.deepEqual(await memory.recall(task, "deploy", { records: 6, bytes: 2400, shown: new Set(found.map(recallKey)) }), []);
+  assert.equal(store.list(base).total, 0);
+});
+
+test("words the person made it forget come back by no way of writing", async (t) => {
+  const { memory, forget, recall } = real(t);
+  await memory.save(task, [record("Salary talk with Bob")]);
+  await memory.upsert(task, "thread:S:one", record("Renew the domain", { tags: ["kind:thread", "open"] }));
+  forget("Salary talk with Bob");
+  assert.deepEqual(await memory.save(task, [record("salary  talk with BOB")]), { refused: [0], failed: [] });
+  assert.equal(await memory.upsert(task, "thread:S:two", record("Salary talk with Bob")), true);
+  assert.equal(await memory.upsert(task, "thread:S:one", record("Salary talk with Bob", { tags: ["kind:thread", "open"] })), true);
+  assert.deepEqual(await recall("salary Bob"), []);
+  assert.deepEqual(await recall("domain"), ["Renew the domain"]);
+});
+
+test("a guess the agent is then told to remember is known; what a person put away stays away", async (t) => {
+  const { store, scope, memory, named, recall } = real(t);
+  const words = "Deploys happen on Friday";
+  await memory.save(task, [record(words, { key: "fact:a1:S:0", lifecycle: "candidate" })]);
+  assert.deepEqual(await recall("deploys"), []);
+  assert.deepEqual(await memory.save(task, [record(words)]), { refused: [], failed: [] });
+  assert.deepEqual(await recall("deploys"), [words]);
+  assert.equal(named(words).revision, 2);
+  await memory.save(task, [record(words, { key: "fact:a1:S:0", lifecycle: "candidate" })]);
+  assert.deepEqual(await recall("deploys"), [words], "a later guess does not undo it");
+
+  store.review(scope, named(words).id, named(words).revision, "archived");
+  await memory.save(task, [record(words, { key: "remember:a1:r2" })]);
+  assert.deepEqual(await recall("deploys"), []);
+});
+
+test("free places go to the newest facts, never to a session the project left out", async (t) => {
+  const { store, base, memory, recall } = real(t);
+  await memory.save(task, [record("The codename is bluebird")]);
+  await memory.save(task, Array.from({ length: 7 }, (_, index) => record(`Item ${index}`, { sessionId: "other" })));
+  await memory.upsert(task, "episode:other", record("A summary", { tags: ["kind:episode"], sessionId: "other" }));
+  assert.deepEqual(await recall("codename", { newest: true }), ["The codename is bluebird", "Item 6", "Item 5", "Item 4", "Item 3", "Item 2"]);
+  const { settingsRevision } = store.getPolicy(base);
+  store.updatePolicy(base, { projectId: "p", expectedSettingsRevision: settingsRevision, patch: { exclusions: { sessions: [SESSION], sources: [], paths: [] } } });
+  assert.deepEqual(await recall("codename", { newest: true, records: 8 }), [6, 5, 4, 3, 2, 1, 0].map((index) => `Item ${index}`));
+});
+
+test("the same summary with a repeated keyword makes no new revision", async (t) => {
+  const { memory, all } = real(t);
+  for (let time = 0; time < 3; time++) {
+    await memory.upsert(task, "episode:S", record("Summary", { tags: ["kind:episode"], aliases: ["dns", " dns ", "x".repeat(100)] }));
+  }
+  assert.deepEqual(all().map((item) => item.revision), [1]);
+});

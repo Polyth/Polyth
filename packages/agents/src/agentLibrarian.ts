@@ -12,6 +12,7 @@
 //
 // Secrets are taken out here, as from a compaction: out of the runs before any
 // text is made of them, and out of the model's answer before it is kept.
+import { createHash } from "node:crypto";
 import { redactContinuity } from "@polyth/session";
 import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, newestReport, runsBySession } from "./agentCapsule.ts";
 import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, factsOf, parseDigest } from "./agentDigest.ts";
@@ -40,6 +41,8 @@ const BACKFILL_RETRY_TICKS = 10;
 /** Sessions of one agent whose memory is written again in one tick. */
 const MIRROR_RETRIES = 5;
 const MEMORY_THREADS = 5;
+/** Threads of earlier digests of one cell that may still have to be closed. */
+const FORMER_THREADS = 20;
 const EPISODE_LIMIT = 1200;
 const THREAD_LIMIT = 160;
 
@@ -109,6 +112,10 @@ const breath = (): Promise<void> => new Promise((resolve) => { setImmediate(reso
 const isRunning = (run: ScheduleRunRecord): boolean => run.status === "running";
 
 const clean = (text: string): string => redactContinuity(text);
+/** A thread is known by its words, not its place in the digest: a place would
+ *  hand one thread's record, or its having been forgotten, to another. */
+const threadKey = (sessionId: string, text: string): string =>
+  `thread:${sessionId}:${createHash("sha256").update(text.trim().replace(/\s+/g, " ").toLowerCase()).digest("hex").slice(0, 12)}`;
 /** The run with no secret in the texts a summary, a digest or a quoted report is made of. */
 const cleanRun = (run: ScheduleRunRecord): ScheduleRunRecord => ({
   ...run,
@@ -162,7 +169,8 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const threads = (digest?.threads ?? []).slice(0, MEMORY_THREADS);
     // Those the newer digest has no more of would stay open for good.
     const replaced = former.get(key);
-    const closed = digest ? (replaced ?? []).slice(threads.length, MEMORY_THREADS) : [];
+    const now = new Set(threads.map((thread) => threadKey(sessionId, thread.text)));
+    const closed = digest ? (replaced ?? []).filter((thread) => !now.has(threadKey(sessionId, thread.text))) : [];
     const records = [
       {
         key: `episode:${sessionId}`,
@@ -171,8 +179,8 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         tags: ["kind:episode"],
         aliases: digest?.keywords ?? [],
       },
-      ...[...threads, ...closed.map((thread) => ({ text: thread.text, open: false }))].map((thread, index) => ({
-        key: `thread:${sessionId}:${index}`,
+      ...[...threads, ...closed.map((thread) => ({ text: thread.text, open: false }))].map((thread) => ({
+        key: threadKey(sessionId, thread.text),
         title: thread.text,
         body: clip(thread.text, THREAD_LIMIT),
         tags: ["kind:thread", thread.open ? "open" : "closed"],
@@ -373,7 +381,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       if (digest && unmoved(cell)) {
         const key = askingKey(cell);
         const threads = cells.get(cell.agentId, cell.sessionId)?.digest?.threads ?? [];
-        if (threads.length > (former.get(key)?.length ?? 0)) former.set(key, threads);
+        if (threads.length) former.set(key, [...former.get(key) ?? [], ...threads].slice(-FORMER_THREADS));
         cells.setCapsule(cell.agentId, cell.sessionId, digest.capsule, "model", { digest });
         void mirror(task, cell.sessionId);
       }

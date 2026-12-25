@@ -757,14 +757,16 @@ test("a summary from the runs is mirrored as the session's one episode, with no 
 });
 
 test("a model's summary updates the episode under the same key and keeps threads and facts", async (t) => {
-  const { model, librarian, task, of, saved } = leftWithMemory(t);
+  const { model, librarian, task, of, saved, upserts } = leftWithMemory(t);
   model.reply = async () => withFacts();
   await librarian.tick([task]);
   await settle();
   const episode = of("episode:s1").at(-1)!;
   assert.deepEqual([episode.title, episode.body, episode.aliases], ["Reply to Ann", "From the model", ["ann"]]);
-  assert.deepEqual(of("thread:s1:0").map((item) => [item.body, item.tags, item.sessionId]), [["Reply to Ann", ["kind:thread", "open"], "s1"]]);
-  assert.deepEqual(of("thread:s1:1").at(-1)!.tags, ["kind:thread", "closed"]);
+  const threads = upserts.filter((item) => item.key.startsWith("thread:s1:"));
+  assert.deepEqual(threads.map((item) => [item.body, item.tags, item.sessionId]), [
+    ["Reply to Ann", ["kind:thread", "open"], "s1"], ["Old matter", ["kind:thread", "closed"], "s1"],
+  ]);
   assert.deepEqual(saved.map((item) => [item.key, item.body, item.lifecycle, item.sessionId, item.tags]), [
     ["fact:a1:s1:0", "Ann is away", "active", "s1", []],
     ["fact:a1:s1:1", "The page says so", "candidate", "s1", []],
@@ -780,18 +782,24 @@ test("without the person's words in the session every fact waits for them", asyn
 });
 
 test("a thread the newer summary no longer has is closed", async (t) => {
-  const { model, librarian, task, clock, of } = leftWithMemory(t);
+  const { model, librarian, task, clock, upserts } = leftWithMemory(t);
   model.reply = async () => withFacts();
   await librarian.tick([task]);
   await settle();
+  const first = upserts.length;
   // The conversation goes on and is left again; the model now finds one thread.
   librarian.runStarted(task, "s1", clock.now);
   librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
   model.reply = async () => withFacts([{ text: "Reply to Bo", open: true }]);
   await librarian.tick([task]);
   await settle();
-  assert.equal(of("thread:s1:0").at(-1)!.body, "Reply to Bo");
-  assert.deepEqual([of("thread:s1:1").at(-1)!.body, of("thread:s1:1").at(-1)!.tags], ["Old matter", ["kind:thread", "closed"]]);
+  const keyOf = (body: string) => new Set(upserts.filter((item) => item.body === body && item.key.startsWith("thread:")).map((item) => item.key));
+  const last = (body: string) => upserts.slice(first).findLast((item) => item.body === body)!.tags;
+  assert.deepEqual(last("Reply to Bo"), ["kind:thread", "open"]);
+  assert.deepEqual(last("Reply to Ann"), ["kind:thread", "closed"], "its record is closed, not given to the new thread");
+  assert.deepEqual(last("Old matter"), ["kind:thread", "closed"]);
+  assert.equal(keyOf("Reply to Ann").size, 1, "a thread keeps its record");
+  assert.notDeepEqual(keyOf("Reply to Bo"), keyOf("Reply to Ann"));
 });
 
 test("a mirror that fails leaves the capsule and is tried on the next tick", async (t) => {
