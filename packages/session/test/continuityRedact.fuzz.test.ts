@@ -25,6 +25,33 @@ test("redactContinuity removes known secrets wherever they appear", () => {
   });
 });
 
+test("redactContinuity still redacts real authorization credentials", () => {
+  const cases: Array<[string, string]> = [
+    ["Authorization: Bearer abcdefgh", "abcdefgh"],
+    ["curl -H 'authorization: basic abcdefgh' https://x", "abcdefgh"],
+    ["Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc", "eyJhbGciOiJIUzI1NiJ9.e30.abc"],
+    ["Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"],
+    ["bearer 0123456789abcdef", "0123456789abcdef"],
+    ["Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "QWxhZGRpbjpvcGVuIHNlc2FtZQ=="],
+    ["Bearer abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyz"],
+  ];
+  for (const [input, secret] of cases) {
+    assert.ok(!redactContinuity(input).includes(secret), `${input} leaked ${secret}`);
+  }
+});
+
+test("redactContinuity leaves ordinary words after basic and bearer alone", () => {
+  for (const input of [
+    "We moved the customer to the basic plan today.",
+    "Basic authentication is off.",
+    "the bearer of news arrived",
+    "a basic understanding of the configuration",
+    "Bearer and Basic are HTTP schemes.",
+  ]) {
+    assert.strictEqual(redactContinuity(input), input);
+  }
+});
+
 test("redactContinuity handles 50k repetitions of each token in bounded time", () => {
   assertBoundedTime(TOKENS, (input) => redactContinuity(input));
 });
