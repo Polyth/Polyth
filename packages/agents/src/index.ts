@@ -200,8 +200,11 @@ export interface ScheduleRunRecord {
    *  figures: filed as quiet. `of` is the run that asked before, `signal` the
    *  one this report gave. */
   repeat?: { of: string; signal: "update" | "alert" };
-  /** Notes this run added to the notebook. */
+  /** Notes this run left: in the agent's memory, or in its notebook. */
   remembered?: string[];
+  /** Notes on their way into the memory. Saved with the run, so a restart in
+   *  between loses none of them. */
+  remembering?: string[];
   /** What was set aside for this wake and the run's prompt carried. They
    *  left `ScheduleTask.nextWake` once the run started. */
   carried?: AgentWakeNote[];
@@ -1868,7 +1871,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
    *  agent has not heard what they said of it: it stays in the document however
    *  many newer ones there are. */
   const unsettled = (run: ScheduleRunRecord): boolean =>
-    run.status === "running" || run.lateReport !== undefined || pendingFeedback([run]).length > 0 || openNeeds([run], now(), 1).length > 0;
+    run.status === "running" || run.lateReport !== undefined || run.remembering !== undefined || pendingFeedback([run]).length > 0 || openNeeds([run], now(), 1).length > 0;
 
   /** A run of any age, to change it: an archived one comes back into the
    *  document, where the agent and the page read what is still to be done. */
@@ -1908,6 +1911,40 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     task.notebookEditedBy = "agent";
     if (seen) task.notebookSentRev = task.notebookRev;
     rec.remembered = added;
+  };
+
+  /** Runs whose notes are being kept now. */
+  const keeping = new Set<ScheduleRunRecord>();
+  /** Take a finished run's notes into the agent's memory, or into the notebook
+   *  when there is no memory to take them. Not one the person made it forget:
+   *  that stays out of both. */
+  const keepNotes = async (task: ScheduleTask, rec: ScheduleRunRecord): Promise<void> => {
+    if (!rec.remembering || keeping.has(rec)) return;
+    keeping.add(rec);
+    try {
+      while (rec.remembering) {
+        const notes: string[] = rec.remembering;
+        const result = await opts.memory?.save(task, notes.map((note) => ({
+          key: `remember:${task.id}:${rec.runId}`, title: note, body: note, tags: [], lifecycle: "active" as const,
+          ...(rec.sessionId ? { sessionId: rec.sessionId } : {}),
+        }))).catch(() => undefined);
+        // A stopped service takes them up again at its next start.
+        if (paused() || !tasks.includes(task)) return;
+        // A late report brought other notes meanwhile.
+        if (rec.remembering !== notes) continue;
+        delete rec.remembering;
+        const elsewhere = result ? notes.filter((_, index) => result.failed.includes(index)) : notes;
+        const kept = result ? notes.filter((_, index) => !result.failed.includes(index) && !result.refused.includes(index)) : [];
+        const before = rec.remembered ?? [];
+        delete rec.remembered;
+        remember(task, rec, elsewhere);
+        const all = [...new Set([...before, ...kept, ...(rec.remembered ?? [])])];
+        if (all.length) rec.remembered = all;
+        save();
+      }
+    } finally {
+      keeping.delete(rec);
+    }
   };
 
   /** `Next wake:` lines of a conversation with the person: only a run that
@@ -1965,7 +2002,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       rec.signal = "quiet";
     } else delete rec.repeat;
     if (ok) {
-      remember(task, rec, report.remember);
+      if (report.remember.length && opts.memory?.serves(task)) rec.remembering = report.remember;
+      else remember(task, rec, report.remember);
       setAside(task, rec, report.nextWake);
       relay(task, rec, report);
       // What the agent says no longer waits is settled wherever it was asked.
@@ -2032,6 +2070,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     delete rec.waiting;
     inFlight.delete(rec.runId);
     save();
+    void keepNotes(task, rec);
     // A quiet run reported that nothing happened: it wakes nobody.
     if ((result.status === "ok" || result.status === "failed") && rec.signal !== "quiet") {
       publishRun(task, rec);
@@ -2084,6 +2123,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
             if (late.cost !== undefined) rec.cost = late.cost;
           }
           save();
+          void keepNotes(task, rec);
           // The person hears of the real report as of any other; an old
           // record put right once is not news.
           if (adopted && kind === "watch") {
@@ -3719,6 +3759,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         // stopped: they wait for the resumed run, or start now. Never
         // dispatched yet, so this sends them once; it replays nothing.
         for (const t of tasks) resumeWaiting(t);
+        for (const t of tasks) for (const rec of [...(t.history ?? [])]) void keepNotes(t, rec);
         armEvents();
         timer = setInterval(() => {
           void this.tick().catch(() => {});

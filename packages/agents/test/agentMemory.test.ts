@@ -1,7 +1,10 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
-import type { ScheduleTask } from "../src/index.ts";
+import { createScheduleService, type ScheduleServiceOptions, type ScheduleTask } from "../src/index.ts";
 
 const agent = (over: Partial<ScheduleTask> = {}): ScheduleTask => ({
   id: "a1", projectId: "p", spaceId: "s", ownerUserId: "u1", prompt: "Watch.", target: { mode: "new-session-per-run" }, ...over,
@@ -152,4 +155,79 @@ test("recall leaves out candidates and the session the handover tells of, but no
   await agentMemory.upsert(agent(), "thread:ses2:0", { title: "T", body: "Answered", tags: ["kind:thread", "closed"], lifecycle: "active", sessionId: "ses2" });
   const found = (await agentMemory.recall(agent(), "x", { records: 6, bytes: 2400, exceptSessionId: "ses1" }))!;
   assert.deepEqual(found.map((item) => [item.body, item.kind, item.closed]), [["Said there", "fact", undefined], ["Answered", "thread", true]]);
+});
+
+/** An agent whose one run ends with `summary`, over a document on disk. */
+function scheduler(t: TestContext, memory: ScheduleServiceOptions["memory"], over: { file?: string; ownerUserId?: string } = {}) {
+  let file = over.file;
+  if (!file) {
+    const dir = mkdtempSync(join(tmpdir(), "polyth-agent-memory-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    file = join(dir, "schedule.json");
+  }
+  const said = { summary: "" };
+  const service = createScheduleService({
+    file, now: () => 1_000, ...(memory ? { memory } : {}),
+    runner: { run: async () => ({ sessionId: "ses1", markerSeq: 1 }), settle: async () => ({ status: "ok", summary: said.summary }) },
+  });
+  t.after(() => service.stop());
+  const ends = async (summary: string): Promise<ScheduleTask> => {
+    said.summary = summary;
+    const task = service.list()[0] ?? service.create({ projectId: "p", prompt: "Watch.", cadence: { kind: "every", everyMinutes: 60 }, ownerUserId: "ownerUserId" in over ? over.ownerUserId : "u1" });
+    service.start();
+    await service.runNow(task.id);
+    await settled();
+    return service.get(task.id)!;
+  };
+  return { file, service, ends };
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+const THREE = "Done.\n\nRemember: likes tea\nRemember: train at nine\nRemember: old address\nReport: update — Done";
+
+test("Remember lines become records, and the notebook stays as it was", async (t) => {
+  const saved: AgentRecordInput[] = [];
+  const { ends } = scheduler(t, { serves: () => true, save: async (_task, records) => { saved.push(...records); return { refused: [], failed: [] }; } });
+  const task = await ends(THREE);
+  const run = task.history![0]!;
+  assert.deepEqual(saved.map((record) => [record.body, record.lifecycle, record.key, record.sessionId]),
+    ["likes tea", "train at nine", "old address"].map((body) => [body, "active", `remember:${task.id}:${run.runId}`, "ses1"]));
+  assert.equal(task.notebook, undefined);
+  assert.equal(task.notebookRev, undefined);
+  assert.deepEqual(run.remembered, ["likes tea", "train at nine", "old address"]);
+  assert.equal(run.remembering, undefined);
+});
+
+test("a line the memory could not take goes into the notebook; one the person forgot goes nowhere", async (t) => {
+  const { ends } = scheduler(t, { serves: () => true, save: async () => ({ refused: [2], failed: [1] }) });
+  const task = await ends(THREE);
+  assert.match(task.notebook!, /train at nine/);
+  assert.doesNotMatch(task.notebook!, /tea|address/);
+  assert.deepEqual(task.history![0]!.remembered, ["likes tea", "train at nine"]);
+});
+
+test("memory turned off, broken or not serving the agent: every line goes into the notebook", async (t) => {
+  for (const memory of [
+    { serves: () => true, save: async () => undefined },
+    { serves: () => true, save: async () => { throw new Error("no"); } },
+    { serves: () => false, save: async () => assert.fail("not this agent's") },
+    undefined,
+  ]) {
+    const task = await scheduler(t, memory).ends(THREE);
+    for (const words of ["likes tea", "train at nine", "old address"]) assert.ok(task.notebook?.includes(words));
+    assert.equal(task.notebookRev, 1);
+    assert.equal(task.history![0]!.remembering, undefined);
+  }
+});
+
+test("notes on their way when Polyth stops are kept after the restart", async (t) => {
+  const first = scheduler(t, { serves: () => true, save: () => new Promise(() => {}) });
+  const task = await first.ends(THREE);
+  assert.equal(task.history![0]!.remembering?.length, 3);
+  first.service.stop();
+  const saved: string[] = [];
+  const second = scheduler(t, { serves: () => true, save: async (_task, records) => { saved.push(...records.map((record) => record.body)); return { refused: [], failed: [] }; } }, { file: first.file });
+  second.service.start();
+  await settled();
+  assert.deepEqual(saved, ["likes tea", "train at nine", "old address"]);
+  assert.equal(second.service.get(task.id)!.history![0]!.remembering, undefined);
 });

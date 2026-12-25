@@ -462,7 +462,7 @@ test("a new session's prompt still starts with the charter", () => {
   assert.ok(text.startsWith("You review merged pull requests.\n\n---\nYour notebook"));
   assert.ok(text.includes("\n- prefers short\n\nWake: heartbeat check"), "the notebook precedes the wake line");
   assert.ok(text.trimEnd().endsWith("Polyth hands it to your next wake once."));
-  assert.ok(text.includes("Keep notes short; they go into your notebook."));
+  assert.ok(text.includes("Keep notes short; they are kept for your later runs."));
 });
 
 test("a message sent while the agent works waits for the run instead of being dropped", async (t) => {
