@@ -23,7 +23,7 @@ import {
   recordedNativeContinuity,
   unsupportedAttachmentMessage,
 } from "@polyth/harness-runtime";
-import type { PiRpc, PiRpcEvent, PiRpcModel, PiRpcSessionStats, PiRpcState } from "./rpc.ts";
+import { PI_LOCK_WAIT_MS, type PiRpc, type PiRpcEvent, type PiRpcModel, type PiRpcSessionStats, type PiRpcState } from "./rpc.ts";
 import { isExplicitSessionTitle } from "./title.ts";
 
 export const PI_CAPABILITIES: RuntimeCapabilities = {
@@ -531,7 +531,7 @@ export function createPiRuntime(context: HarnessContext, rpc: PiRpc, options: Pi
   const createSession: NonNullable<AgentRuntime["createSessionOperation"]> = async (canonical, operationId) => {
     if (canonical.sessionId) activeSessionId = canonical.sessionId;
     const outcome = await mutation(operationId, async () => {
-      const result = await rpc.request<{ cancelled?: boolean }>({ type: "new_session" }, 30_000);
+      const result = await rpc.request<{ cancelled?: boolean }>({ type: "new_session" }, PI_LOCK_WAIT_MS);
       if (result?.cancelled) {
         throw Object.assign(new Error("Pi cancelled creation of the native session"), { code: "runtime-rejected" });
       }
@@ -591,7 +591,7 @@ export function createPiRuntime(context: HarnessContext, rpc: PiRpc, options: Pi
       const switched = await rpc.request<{ cancelled?: boolean }>({
         type: "switch_session",
         sessionPath: input.backendSessionId,
-      }, 30_000);
+      }, PI_LOCK_WAIT_MS);
       if (switched?.cancelled) {
         throw Object.assign(new Error("Pi cancelled the native session switch"), { code: "unknown-session" });
       }

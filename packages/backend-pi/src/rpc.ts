@@ -6,6 +6,14 @@ import {
 
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Pi reads its model catalog under a file lock while it starts and again when
+ * it replaces its session. A lock left by a killed Pi (any process on this
+ * account, the person's own terminal included) goes stale only after 30 s, and
+ * Pi answers nothing until then. The limit must be past that wait, or a Pi
+ * that is about to answer is reported as an uncertain start. */
+export const PI_LOCK_WAIT_MS = 45_000;
+/** How long a closing Pi may take to finish on its own before it is killed. */
+const EXIT_GRACE_MS = 2_000;
 const BLOCKING_EXTENSION_UI_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
 export interface PiRpcState {
@@ -127,6 +135,9 @@ export async function createPiRpc(options: {
   child.stderr?.resume();
 
   let closed = false;
+  /** Pi has written its first record: its start-up wait is over. */
+  let started = false;
+  const startDeadline = Date.now() + PI_LOCK_WAIT_MS;
   let nextId = 0;
   let bytes = Buffer.alloc(0);
   const pending = new Map<string, Pending>();
@@ -177,6 +188,7 @@ export async function createPiRpc(options: {
       return;
     }
 
+    started = true;
     if (message.type === "response" && typeof message.id === "string") {
       const entry = pending.get(message.id);
       if (!entry) return;
@@ -233,6 +245,17 @@ export async function createPiRpc(options: {
     }
     if (bytes.length > MAX_LINE_BYTES) protocolFailure();
   });
+  const finishOnItsOwn = async (): Promise<void> => {
+    if (closed || child.exitCode !== null || child.signalCode !== null) return;
+    let timer: NodeJS.Timeout | undefined;
+    await new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, EXIT_GRACE_MS);
+      child.once("exit", () => resolve());
+      try { stdin.end(); } catch { resolve(); }
+    });
+    clearTimeout(timer);
+  };
+
   child.on("error", disconnected);
   child.on("close", disconnected);
   stdin.on("error", disconnected);
@@ -249,14 +272,15 @@ export async function createPiRpc(options: {
         return Promise.reject(Object.assign(new Error("Pi RPC connection is closed"), { code: "outcome-unknown" }));
       }
       const id = `polyth_${++nextId}`;
+      const limitMs = timeoutMs > 0 && !started ? Math.max(timeoutMs, startDeadline - Date.now()) : timeoutMs;
       return new Promise<T>((resolve, reject) => {
-        const timer = timeoutMs > 0 ? setTimeout(() => {
+        const timer = limitMs > 0 ? setTimeout(() => {
           pending.delete(id);
           reject(Object.assign(new Error(`Pi did not confirm ${command.type}`), {
             code: "outcome-unknown",
             rpcCommand: command.type,
           }));
-        }, timeoutMs) : undefined;
+        }, limitMs) : undefined;
         timer?.unref?.();
         pending.set(id, {
           command: command.type,
@@ -281,6 +305,11 @@ export async function createPiRpc(options: {
     },
     async close() {
       try {
+        // The authority ends the process tree with SIGKILL. Pi killed while it
+        // writes its model catalog or a refreshed login leaves that file's
+        // lock behind, and the next Pi stalls on it. The end of its input is
+        // Pi's own shutdown signal, so it gets a moment to leave cleanly.
+        await finishOnItsOwn();
         await authority.close();
       } finally {
         disconnected();

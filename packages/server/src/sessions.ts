@@ -13794,6 +13794,7 @@ export function createSessionService(deps: {
       code, message,
       ...(turn?.text ? { text: turn.text } : {}),
       ...(turn?.attachments?.length ? { attachments: turn.attachments } : {}),
+      ...(turn?.author ? { author: turn.author } : {}),
     };
     await appendAndBroadcast(sessionId, SESSION_START_FAILED_EVENT, data as unknown as JsonObject, { ignorable: true });
     deps.notify?.startFailed?.(sessionId);

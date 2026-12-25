@@ -545,7 +545,11 @@ export interface RenderModel {
   /** `session/start-failed`: why a started chat never got its runtime. Gone
    *  once a later prompt is admitted. `promptReturned`: the failure handed a
    *  first prompt (text or attachments) back to the composer; a chat created
-   *  without one (an automation's direct create) has nothing to hand back. */
-  startFailure?: { code: string; message: string; eventSeq: number; attachments: AttachmentRef[]; promptReturned: boolean } | null;
+   *  without one (an automation's direct create) has nothing to hand back.
+   *  `text` is that prompt and `authorId` whose it was, when the event says. */
+  startFailure?: {
+    code: string; message: string; eventSeq: number; attachments: AttachmentRef[]; promptReturned: boolean;
+    text?: string; authorId?: string;
+  } | null;
 }
 

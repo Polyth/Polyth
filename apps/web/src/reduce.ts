@@ -389,12 +389,16 @@ export function reduceEvent(model: RenderModel, ev: SessionEvent): RenderModel {
         item !== null && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
         && typeof (item as { name?: unknown }).name === "string")
       : [];
+    const text = str(data, "text");
+    const author = data.author !== null && typeof data.author === "object" && !Array.isArray(data.author) ? str(data.author, "userId") : undefined;
     model.startFailure = {
       code: str(data, "code") ?? "start-failed",
       message: message?.trim() ? message : "",
       eventSeq: ev.seq,
       attachments,
-      promptReturned: Boolean(str(data, "text")?.trim()) || attachments.length > 0,
+      promptReturned: Boolean(text?.trim()) || attachments.length > 0,
+      ...(text?.trim() ? { text } : {}),
+      ...(author ? { authorId: author } : {}),
     };
   } else if (ev.type === "user/message" && model.startFailure) model.startFailure = null;
   const handler = FAMILY_REDUCERS.get(ev.type);

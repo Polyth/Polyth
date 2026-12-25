@@ -117,6 +117,10 @@ test("session/start-failed shows why; a later prompt clears it; malformed data d
     ev("queue/removed", { queueId: "q1" }),
   ], "s1"), [], "a removed first prompt is not shown as waiting");
 
+  const authored = buildModel([ev("session/start-failed", { code: "x", message: "y", text: "hi", author: { userId: "u1", name: "Ann" } })]);
+  assert.equal(authored.startFailure?.text, "hi");
+  assert.equal(authored.startFailure?.authorId, "u1", "only the author's composer takes the prompt back");
+
   const retried = buildModel([
     ev("session/start-failed", { code: "x", message: "y" }),
     ev("user/message", { text: "again" }),

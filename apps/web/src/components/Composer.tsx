@@ -1600,6 +1600,10 @@ function ComposerBody({
   }, [buildContributionContext]);
   const draftRevisionRef = useRef(0);
   const pendingLocalTextRef = useRef<{ scopeKey: string; text: string } | null>(null);
+  // The text this composer last read from or wrote to its stored draft. A
+  // composer whose input still equals it has nothing of its own to save.
+  const storedTextRef = useRef("");
+  const leavingRef = useRef(false);
   // True while a switch puts the stored draft back into the input. That is a
   // restore, not an edit, so it is never saved as the new chat's text.
   const restoringDraftRef = useRef(false);
@@ -1845,6 +1849,16 @@ function ComposerBody({
     // in flight. A revision after that clear is a real newer edit (including
     // an explicit clear), so persist it instead of preserving the staged text.
     if (inFlight && (submittedRevision === null || draftRevisionRef.current === submittedRevision)) return;
+    // When one composer replaces another for the same chat, the newcomer has
+    // already taken over the stored draft by the time this one's unmount runs
+    // (layout effects come before passive cleanup). A draft that changed in
+    // that commit, such as a failed start's returned prompt, is not this
+    // composer's to overwrite with the text it last knew (2026-12-24).
+    if (leavingRef.current && !inFlight && draft === storedTextRef.current) {
+      if (!localOnly && flushServerNow) flushDraftToServer(id);
+      return;
+    }
+    storedTextRef.current = draft;
     const changed = loadDraft(id) !== draft;
     if (changed) saveDraft(id, draft);
     if (!localOnly && (changed || flushServerNow)) syncDraftToServer(id, draft);
@@ -1938,6 +1952,7 @@ function ComposerBody({
     const carried = (carriedKey ? carriedStartInput.get(carriedKey) : undefined) || undefined;
     if (carried !== undefined && session?.id) pendingLocalTextRef.current = { scopeKey: sessionScopeKeyRef.current, text: carried };
     const t = carried ?? visibleComposerDraft(localDraft, inFlight);
+    storedTextRef.current = carried === undefined ? t : localDraft;
     setText(t);
     const restoredSelection = carried !== undefined
       ? { anchor: carried.length }
@@ -2027,7 +2042,9 @@ function ComposerBody({
     window.addEventListener("pagehide", flushComposerDraftOnLifecycle);
     return () => {
       window.removeEventListener("pagehide", flushComposerDraftOnLifecycle);
+      leavingRef.current = true;
       flushComposerDraftOnLifecycle();
+      leavingRef.current = false;
       const editing = queueEditRef.current;
       if (editing) void api.queueEditCancel(editing.sessionId, editing.id).catch(() => {});
     };
@@ -2076,6 +2093,7 @@ function ComposerBody({
         saveDraft(id, text);
         syncDraftToServer(id, text);
       }
+      storedTextRef.current = text;
       if (pendingLocalTextRef.current?.scopeKey === scopeKey
         && pendingLocalTextRef.current.text === text) pendingLocalTextRef.current = null;
     }, 250);
@@ -2109,11 +2127,39 @@ function ComposerBody({
     chatMentionsRef.current = reconciled.chatMentions ?? [];
     reloadPendingAttachments(session.id);
     if (reconciled.conflict) return;
+    storedTextRef.current = reconciled.text;
     if (reconciled.text !== text) {
       setText(reconciled.text);
       inputRef.current?.replaceText(reconciled.text);
     }
   }, [session?.draft, session?.draftUpdatedAt, session?.draftAttachments, session?.id, text, creatingSession, sendPending, inFlightPrompt]);
+
+  // The start-failure notice says the message is back in the composer, so the
+  // event itself brings it back, once, into its author's empty input. Draft
+  // sync alone cannot promise that: words typed and deleted while the chat was
+  // starting leave an unsaved empty edit, which outranks the server's draft
+  // and then erases it (2026-12-24). A chat that is starting again is skipped:
+  // that prompt is on its way.
+  useEffect(() => {
+    const id = session?.id;
+    const returned = startFailure?.text;
+    if (!id || !returned || creatingSession || sendPending || inFlightPrompt || queueEdit) return;
+    if (session.status === "reconciling" || session.status === "working" || session.status === "archived") return;
+    const self = selfPersonId();
+    if (startFailure.authorId && self && startFailure.authorId !== self) return;
+    const key = `${id}\0${startFailure.eventSeq}\0text`;
+    if (restoredStartFailures.has(key)) return;
+    const input = inputRef.current;
+    if (!input) return;
+    restoredStartFailures.add(key);
+    if (input.getText().trim()) return;
+    // Stored first: a composer replacing this one reads it from the record.
+    saveDraft(id, returned);
+    syncDraftToServer(id, returned);
+    storedTextRef.current = returned;
+    setText(returned);
+    input.replaceText(returned);
+  }, [session?.id, session?.status, startFailure, creatingSession, sendPending, inFlightPrompt, queueEdit]);
 
   // Drag-and-drop: tree paths and desktop files become attachment pills; a
   // navigator chat row becomes a mention of that chat (`dropChat`).

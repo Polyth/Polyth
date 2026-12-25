@@ -340,6 +340,7 @@ test("runtime failure leaves a failed chat with its first turn in the author's d
     const failed = ofType(await h.store.events(result.id), "session/start-failed")[0]!;
     assert.equal(failed.data.code, "runtime-unavailable");
     assert.equal(failed.data.text, "keep my words");
+    assert.equal((failed.data.author as { userId?: string } | undefined)?.userId, "u1", "the event says whose words they are");
     const row = await h.store.projection(result.id);
     assert.equal(row?.status, "failed");
     assert.deepEqual(await h.store.queueList(result.id), []);

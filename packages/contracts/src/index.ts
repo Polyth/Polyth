@@ -2063,13 +2063,15 @@ export interface StartSessionResult extends SessionRef {
 export const SESSION_STARTING_QUEUE_REASON = "session-starting" as const;
 /** A started chat whose runtime could not be created. The first prompt left
  *  the queue: `text` is back in its author's draft, and `attachments` name the
- *  pills to restore. Ignorable; old reducers skip it. */
+ *  pills to restore. `author` is whose prompt it was: only that person's
+ *  composer takes it back. Ignorable; old reducers skip it. */
 export const SESSION_START_FAILED_EVENT = "session/start-failed" as const;
 export interface SessionStartFailedData {
   code: string;
   message: string;
   text?: string;
   attachments?: AttachmentRef[];
+  author?: SessionPerson;
 }
 export interface TurnRef { turnId: string }
 /** Explicit per-turn/session memory narrowing. `inherit` preserves the
