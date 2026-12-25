@@ -56,6 +56,19 @@ const cellOf = (row: Record<string, SQLOutputValue>): AgentCell => {
   };
 };
 
+/** The records of its memory a session was shown, and when it was last shown any. */
+export interface ShownRecords { keys: string[]; at: number }
+/** The oldest are let go of past this many. */
+const SHOWN_LIMIT = 200;
+
+function shownOf(value: SQLOutputValue | undefined): ShownRecords {
+  try {
+    const { keys, at } = JSON.parse(String(value ?? "{}")) as Partial<ShownRecords>;
+    if (Array.isArray(keys) && typeof at === "number") return { keys: keys.filter((key) => typeof key === "string"), at };
+  } catch { /* unreadable is not shown: a record told twice does no harm */ }
+  return { keys: [], at: 0 };
+}
+
 export class CellStore {
   private readonly file: RunsFile;
 
@@ -92,6 +105,22 @@ export class CellStore {
          RETURNING base_tokens`,
       ).get(tokens, agentId, sessionId);
       return row && Number(row.base_tokens);
+    });
+  }
+
+  shown(agentId: string, sessionId: string): ShownRecords {
+    return this.file.use(false, shownOf(undefined), () => shownOf(
+      this.file.sql("SELECT shown FROM cells WHERE agent_id = ? AND session_id = ?").get(agentId, sessionId)?.shown,
+    ));
+  }
+
+  /** The session was sent these records. `anew`: it no longer holds what it was shown before. */
+  markShown(agentId: string, sessionId: string, keys: readonly string[], at: number, anew = false): void {
+    const before = anew ? [] : this.shown(agentId, sessionId).keys;
+    const all = [...new Set([...before, ...keys])].slice(-SHOWN_LIMIT);
+    this.file.use(false, undefined, () => {
+      this.file.sql("UPDATE cells SET shown = ? WHERE agent_id = ? AND session_id = ?")
+        .run(JSON.stringify({ keys: all, at } satisfies ShownRecords), agentId, sessionId);
     });
   }
 

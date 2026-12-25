@@ -302,8 +302,7 @@ test("a version 2 file gets the index for reading runs by session, with its rows
     rows: db.prepare("SELECT * FROM runs").all(),
   });
   const once = schema();
-  assert.equal(RUNS_SCHEMA_VERSION, 3);
-  assert.equal(once.version, 3);
+  assert.equal(once.version, RUNS_SCHEMA_VERSION);
   assert.equal(once.rows.length, 1);
   assert.ok(!once.objects.some((object) => object.name === "cells"), "the step from 2 only adds the index");
   const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all("a1", "s1").map((row) => String(row.detail)).join("\n");
@@ -463,3 +462,49 @@ function assertEmpty(cells: CellStore): void {
   assert.equal(cells.spend("a1", "2026-12-24", 20), false);
   assert.equal(cells.backfill("a1", [{ sessionId: "s1", openedAt: 1, movedAt: 1 }]), 0);
 }
+
+test("a version 3 file gets the column for shown records, with its rows", (t) => {
+  const file = runsFile(t);
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE cells (
+      agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
+      opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
+      capsule TEXT, capsule_source TEXT, digest TEXT,
+      digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, base_tokens INTEGER,
+      PRIMARY KEY (agent_id, session_id)
+    );
+    INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at, capsule, capsule_source, base_tokens)
+      VALUES ('a1', 's1', 'digested', 3, 4, 'Earlier', 'runs', 9);
+    PRAGMA user_version = 3;
+  `);
+  old.close();
+  const store = storeAt(t, file);
+  assert.deepEqual(store.get("a1", "s1"), {
+    agentId: "a1", sessionId: "s1", state: "digested", openedAt: 3, movedAt: 4,
+    capsule: "Earlier", capsuleSource: "runs", digestAttempts: 0, baseTokens: 9,
+  });
+  assert.deepEqual(store.shown("a1", "s1"), { keys: [], at: 0 });
+  store.markShown("a1", "s1", ["m1@1"], 5);
+  assert.deepEqual(storeAt(t, file).shown("a1", "s1"), { keys: ["m1@1"], at: 5 }, "opening it again keeps them");
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  assert.equal(RUNS_SCHEMA_VERSION, 4);
+  assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 4);
+});
+
+test("a session's shown records add up to the newest two hundred, or start over", (t) => {
+  const store = storeAt(t, runsFile(t));
+  store.touch("a1", "s1", 1);
+  store.touch("a2", "s1", 1);
+  store.markShown("a1", "s1", Array.from({ length: 150 }, (_, index) => `m${index}@1`), 2);
+  store.markShown("a1", "s1", ["m0@1", ...Array.from({ length: 100 }, (_, index) => `n${index}@1`)], 3);
+  const { keys, at } = store.shown("a1", "s1");
+  assert.equal(keys.length, 200);
+  assert.equal(at, 3);
+  assert.ok(keys.includes("n99@1") && !keys.includes("m1@1"));
+  assert.deepEqual(store.shown("a2", "s1").keys, []);
+  store.markShown("a1", "s1", ["x@1"], 4, true);
+  assert.deepEqual(store.shown("a1", "s1"), { keys: ["x@1"], at: 4 });
+  assert.deepEqual(store.shown("a1", "none"), { keys: [], at: 0 });
+});

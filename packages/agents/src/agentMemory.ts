@@ -23,7 +23,7 @@ interface StoredRecord extends StoredListItem { title: string; body: string; ali
 /** The part of the memory package's store that is used (packages/memory/src/store.ts). */
 export interface AgentMemoryStore {
   getPolicy(scope: unknown): { mode: "auto" | "read-only" | "off" };
-  list(scope: unknown, query: { q?: string; limit?: number }): { items: StoredListItem[] };
+  list(scope: unknown, query: { q?: string; limit?: number; lifecycle?: Lifecycle }): { items: StoredListItem[] };
   search(scope: unknown, query: { q: string; limit?: number; accept?: (record: StoredRecord) => boolean }): { items: StoredListItem[] };
   get(scope: unknown, id: string): StoredRecord | undefined;
   create(scope: unknown, input: {
@@ -71,9 +71,17 @@ export interface RecallLimits {
   bytes: number;
   /** `recallKey` of each record the session already has. */
   shown?: ReadonlySet<string>;
-  /** The summary and threads of this session are left out: the handover tells
-   *  of them. Its facts are not, as no handover repeats them. */
-  exceptSessionId?: string;
+  /** The session the records go into, when it still holds its own words: what
+   *  was kept from it is left out. */
+  sessionId?: string;
+  /** Sessions whose summary and threads are left out: the prompt or the
+   *  session itself tells of them. Their facts are not, as no summary repeats
+   *  them all. */
+  toldOf?: readonly string[];
+  /** Fill the places the words leave free with the newest facts. An agent
+   *  that wakes on a schedule has no words to search by, and still has to find
+   *  the state it left itself. */
+  newest?: boolean;
 }
 
 export interface AgentMemory {
@@ -86,7 +94,7 @@ export interface AgentMemory {
    *  nothing is left to do, which includes a record the person forgot, archived
    *  or edited: theirs stands. False when it failed and may be tried again. */
   upsert(task: ScheduleTask, key: string, record: Omit<AgentRecordInput, "key">): Promise<boolean | undefined>;
-  /** Active records that bear on `intent`, the best first. */
+  /** Active records that bear on `intent`, the best first; empty when none does. */
   recall(task: ScheduleTask, intent: string, limits: RecallLimits): Promise<AgentRecalled[] | undefined>;
 }
 
@@ -229,14 +237,20 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
     async recall(task, intent, limits) {
       try {
         const q = intent.trim();
-        const access = q ? await open(task, false) : undefined;
+        const access = await open(task, false);
         if (!access) return undefined;
         const { store, scope } = access;
-        const except = limits.exceptSessionId ? cellTag(limits.exceptSessionId) : undefined;
-        const found = store.search(scope, {
-          q, limit: limits.records,
-          accept: (record) => !limits.shown?.has(recallKey(record)) && !(except && record.tags.includes(except) && kindOf(record.tags) !== "fact"),
-        }).items;
+        const own = limits.sessionId ? cellTag(limits.sessionId) : undefined;
+        const told = new Set((limits.toldOf ?? []).map(cellTag));
+        const accept = (record: StoredListItem): boolean =>
+          !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
+          && !(kindOf(record.tags) !== "fact" && record.tags.some((tag) => told.has(tag)));
+        const found = q ? [...store.search(scope, { q, limit: limits.records, accept }).items] : [];
+        if (limits.newest && found.length < limits.records) {
+          const have = new Set(found.map((item) => item.id));
+          found.push(...store.list(scope, { lifecycle: "active", limit: 200 }).items
+            .filter((item) => kindOf(item.tags) === "fact" && !have.has(item.id) && accept(item)));
+        }
         const recalled: AgentRecalled[] = [];
         let left = limits.bytes;
         for (const { id } of found.slice(0, limits.records)) {

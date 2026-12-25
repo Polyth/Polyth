@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
+import { createAgentMemory, recallKey, type AgentRecordInput } from "../src/agentMemory.ts";
+import { fakeMemory as memory } from "./fakeMemory.ts";
 import { createScheduleService, type ScheduleServiceOptions, type ScheduleTask } from "../src/index.ts";
 
 const agent = (over: Partial<ScheduleTask> = {}): ScheduleTask => ({
@@ -11,38 +12,6 @@ const agent = (over: Partial<ScheduleTask> = {}): ScheduleTask => ({
 } as ScheduleTask);
 const fact = (body: string, over: Partial<AgentRecordInput> = {}): AgentRecordInput =>
   ({ key: "remember:a1:r1", title: body, body, tags: [], lifecycle: "active", ...over });
-
-/** The memory service over a list, recording what it is asked. */
-function memory(over: { mode?: "auto" | "read-only" | "off"; broken?: Error; forgotten?: string[] } = {}) {
-  const rows: any[] = [];
-  const asked: unknown[][] = [];
-  const creates: { input: any; options: any }[] = [];
-  const updates: any[] = [];
-  const state = { mode: over.mode ?? "auto", broken: over.broken };
-  const store = {
-    getPolicy: () => ({ mode: state.mode }),
-    list: (_scope: unknown, { q }: { q?: string }) => ({ items: rows.filter((row) => !q || row.tags.some((tag: string) => tag.includes(q))) }),
-    search: (_scope: unknown, { limit, accept }: any) => ({ items: rows.filter((row) => row.lifecycle === "active" && (accept?.(row) ?? true)).slice(0, limit) }),
-    get: (_scope: unknown, id: string) => rows.find((row) => row.id === id),
-    create(_scope: unknown, input: any, options: any) {
-      if (state.broken) throw state.broken;
-      creates.push({ input, options });
-      if (over.forgotten?.includes(input.body)) return { status: "denied", message: "forgotten" };
-      rows.push({ id: `m${rows.length + 1}`, revision: 1, updatedAt: rows.length, ...input });
-      return { status: "committed" };
-    },
-    update(_scope: unknown, input: any, actor: string) {
-      updates.push({ ...input, actor });
-      const row = rows.find((item) => item.id === input.id);
-      Object.assign(row, input.patch, { revision: row.revision + 1 });
-      return { status: "committed" };
-    },
-  };
-  const service = {
-    async agentAccess(...args: unknown[]) { asked.push(args); return { store, scope: { projectId: "p" } }; },
-  } as unknown as AgentMemoryService;
-  return { rows, asked, creates, updates, state, agentMemory: createAgentMemory({ service: () => service, spaceOf: (task) => task.spaceId && { spaceId: task.spaceId } }) };
-}
 
 const quietly = async (run: (lines: unknown[][]) => Promise<void>): Promise<void> => {
   const lines: unknown[][] = [];
@@ -145,7 +114,7 @@ test("recall keeps to its records and bytes, and to what the session has not see
   assert.ok(next.length > 0 && next.every((item) => !shown.has(recallKey(item))));
   rows[0].revision = 2;
   assert.ok((await agentMemory.recall(agent(), "факт", { records: 6, bytes: 1200, shown }))!.some((item) => item.id === "m1"), "an edited record is shown again");
-  assert.equal(await agentMemory.recall(agent(), "  ", { records: 6, bytes: 1200 }), undefined);
+  assert.deepEqual(await agentMemory.recall(agent(), "  ", { records: 6, bytes: 1200 }), [], "no words, nothing to look for");
 });
 
 test("recall leaves out candidates and the session the handover tells of, but not its facts", async () => {
@@ -153,8 +122,18 @@ test("recall leaves out candidates and the session the handover tells of, but no
   await agentMemory.save(agent(), [fact("Doubtful", { lifecycle: "candidate" }), fact("Said there", { sessionId: "ses1" })]);
   await agentMemory.upsert(agent(), "episode:ses1", { title: "S", body: "Summary", tags: ["kind:episode"], lifecycle: "active", sessionId: "ses1" });
   await agentMemory.upsert(agent(), "thread:ses2:0", { title: "T", body: "Answered", tags: ["kind:thread", "closed"], lifecycle: "active", sessionId: "ses2" });
-  const found = (await agentMemory.recall(agent(), "x", { records: 6, bytes: 2400, exceptSessionId: "ses1" }))!;
+  const found = (await agentMemory.recall(agent(), "x", { records: 6, bytes: 2400, toldOf: ["ses1"] }))!;
   assert.deepEqual(found.map((item) => [item.body, item.kind, item.closed]), [["Said there", "fact", undefined], ["Answered", "thread", true]]);
+});
+
+test("a new session's free places go to the newest facts; a session is not told what it said itself", async () => {
+  const { agentMemory } = memory();
+  await agentMemory.save(agent(), [fact("Last seen id is 41", { sessionId: "ses1" }), fact("Doubtful", { lifecycle: "candidate" })]);
+  await agentMemory.upsert(agent(), "episode:ses1", { title: "S", body: "Summary", tags: ["kind:episode"], lifecycle: "active", sessionId: "ses1" });
+  const bodies = async (intent: string, over = {}) => (await agentMemory.recall(agent(), intent, { records: 6, bytes: 2400, ...over }))!.map((item) => item.body);
+  assert.deepEqual(await bodies("", { newest: true }), ["Last seen id is 41"], "facts alone, and only active ones");
+  assert.deepEqual(await bodies("seen", { newest: true }), ["Last seen id is 41", "Summary"], "nothing twice");
+  assert.deepEqual(await bodies("seen", { sessionId: "ses1" }), []);
 });
 
 /** An agent whose one run ends with `summary`, over a document on disk. */

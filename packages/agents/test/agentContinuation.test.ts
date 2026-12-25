@@ -2,6 +2,7 @@
 // files they carry, messages waiting for a run in progress, the run's live
 // activity, and the owner's `followUp` preview.
 import { test } from "node:test";
+import { fakeMemory } from "./fakeMemory.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -988,7 +989,7 @@ test("send now leaves a run that is still being admitted alone: its events are d
   await held.finish();
 });
 
-async function host(t: { after(fn: () => void): void }) {
+async function host(t: { after(fn: () => void): void }, provided: Record<string, unknown> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-continuation-host-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = { id: "prj", path: dir, name: "P", createdAt: 1, spaceId: "spc" };
@@ -1036,7 +1037,7 @@ async function host(t: { after(fn: () => void): void }) {
       return { turnId: `t${n}` };
     },
   };
-  const services = new Map<string, unknown>();
+  const services = new Map<string, unknown>(Object.entries(provided).map(([name, value]) => [serverServiceKey(name).id, value]));
   // The small model of automatic conversations: what it answers, and what it was asked.
   const topic: { answer: string | Error; calls: Array<Record<string, unknown>>; held?: Promise<void> } = { answer: '{"same": true}', calls: [] };
   const fake = {
@@ -1495,7 +1496,7 @@ test("closing starts a handover run in the old conversation and the message in a
   assert.equal(sent[2]!.displayText, "Now the flaky test");
   assert.match(sent[2]!.text, /^You review merged pull requests/, "a new conversation gets the charter");
   assert.match(sent[2]!.text, /Your notebook[^\n]*\nPrefers short reports\./);
-  assert.match(sent[2]!.text, /The person closed your previous conversation; what matters from it is in your notebook\./);
+  assert.match(sent[2]!.text, /The person closed your previous conversation; you kept what matters from it\./);
   assert.match(sent[2]!.text, /Input from the user:\nNow the flaky test/);
 
   const closingRun = runs()[1]!;
@@ -2150,4 +2151,92 @@ test("a rolling agent's closing run goes into the session it closes, however muc
   assert.deepEqual(threadDecision(grown), { continue: true, sessionId: "s", resendCharter: false });
   assert.deepEqual(threadDecision({ ...grown, session: { ...cellSession(0), contextWindow: { fraction: 0.9 } } }), FULL,
     "a full window still stops it");
+});
+
+const MEMORY = "From your memory";
+const keep = (rows: any[], id: string, body: string, over: Record<string, unknown> = {}) =>
+  rows.push({ id, revision: 1, updatedAt: 1, title: body, body, tags: [], aliases: [], lifecycle: "active", ...over });
+
+test("a session is shown a record of the agent's memory once, and again when it changed or was compacted away", async (t) => {
+  const memory = fakeMemory();
+  const { agents, sent, states, replies, say } = await host(t, { memory: memory.service });
+  for (let index = 1; index <= 7; index++) keep(memory.rows, `m${index}`, `Fact number ${index}.`);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  const told = (index: number) => [...sent[index]!.text.matchAll(/Fact number (\d)/g)].map((match) => match[1]).join("");
+
+  replies.push("Ok.\nRemember: said in this session\nReport: update — ok");
+  await say(agent.id, "What do you know?");
+  assert.equal(told(0), "123456");
+  const run = agents.runsOf(agent.id)[0]!;
+  assert.ok(run.recallBytes! > 0 && run.recallBytes! < run.promptBytes!);
+
+  await say(agent.id, "And what else?");
+  assert.equal(sent[1]!.sessionId, sent[0]!.sessionId);
+  assert.equal(told(1), "7", "only what it has not seen, and not its own words");
+  assert.ok(!sent[1]!.text.includes("said in this session"));
+
+  await say(agent.id, "More?");
+  assert.ok(!sent[2]!.text.includes(MEMORY));
+  assert.equal(agents.runsOf(agent.id)[0]!.recallBytes, undefined);
+
+  memory.rows[2].revision = 2;
+  await say(agent.id, "Now?");
+  assert.equal(told(3), "3");
+
+  states.set(sent[0]!.sessionId, { compactedAt: Date.now() + 1 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await say(agent.id, "After the compaction?");
+  assert.equal(sent[4]!.sessionId, sent[0]!.sessionId);
+  assert.equal(told(4), "123456");
+  await say(agent.id, "And then?");
+  assert.equal(told(5), "7", "one compaction empties the session once");
+});
+
+test("a new session is not told of the handed over conversation twice, and finds its newest facts without words", async (t) => {
+  const memory = fakeMemory();
+  const { agents, sent, settled } = await host(t, { memory: memory.service });
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false });
+  const wake = async () => {
+    agents.get(agent.id)!.nextRunAt = Date.now();
+    assert.equal(await agents.tick(), 1);
+    await settled(agent.id);
+  };
+  await wake();
+  keep(memory.rows, "m1", "Its own summary.", { tags: ["kind:episode", "cell:ses1"] });
+  keep(memory.rows, "m2", "Last seen id is 41.", { tags: ["cell:ses1"] });
+  await wake();
+  assert.match(sent[1]!.text, new RegExp(HANDOVER));
+  assert.match(sent[1]!.text, /· fact\] Last seen id is 41\./);
+  assert.ok(!sent[1]!.text.includes("Its own summary."));
+});
+
+test("without its memory an agent gets the prompt it got before, and one several people see never asks for it", async (t) => {
+  const prompts = async (provided: Record<string, unknown>, owner: string | undefined) => {
+    const { agents, sent, say } = await host(t, provided);
+    const agent = fresh(agents, owner ? { ownerUserId: owner } : {});
+    await say(agent.id, "What do you know?");
+    return sent[0]!.text.replace(/\d{4}-\d\d-\d\d \d\d:\d\d/g, "");
+  };
+  const off = fakeMemory({ mode: "off" });
+  const shared = fakeMemory();
+  for (const { rows } of [off, shared]) keep(rows, "m1", "A fact.");
+  const plain = await prompts({}, "u");
+  assert.ok(!plain.includes(MEMORY));
+  assert.equal(await prompts({ memory: off.service }, "u"), plain);
+  assert.equal(await prompts({ memory: { agentAccess: async () => { throw new Error("no"); } } }, "u"), plain);
+  assert.ok(!(await prompts({ memory: shared.service }, undefined)).includes(MEMORY));
+  assert.deepEqual(shared.asked, []);
+});
+
+test("Stop while the memory is read settles the run and sends nothing", async (t) => {
+  let asked = 0;
+  const { agents, sent, call, until } = await host(t, { memory: { agentAccess: () => { asked += 1; return new Promise(() => {}); } } });
+  const agent = fresh(agents, { ownerUserId: "u" });
+  const pressed = call(`/api/schedule/${agent.id}/run`, "POST", { input: "Hello" });
+  await until(() => asked === 1);
+  await call(`/api/schedule/${agent.id}/stop`, "POST");
+  await until(() => agents.runsOf(agent.id)[0]?.status !== "running");
+  assert.equal(agents.runsOf(agent.id)[0]!.stopped, true);
+  assert.equal(sent.length, 0);
+  await pressed;
 });

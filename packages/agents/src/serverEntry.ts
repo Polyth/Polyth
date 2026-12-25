@@ -50,8 +50,8 @@ import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { redactContinuity } from "@polyth/session";
-import { createAgentMemory, type AgentMemoryService } from "./agentMemory.ts";
-import { promptLayers } from "./agentPrompt.ts";
+import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
+import { promptLayers, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
   AGENT_SESSION_PURPOSE,
@@ -515,6 +515,9 @@ export async function agentFollowUp(task: ScheduleTask, sessionOf: ThreadSession
   const at = candidate?.at ?? now;
   return { sessionId: decision.sessionId, at, until: idleAfterMs !== undefined ? at + idleAfterMs : null };
 }
+
+/** A run waits this long for its memory at most. */
+const RECALL_TIMEOUT_MS = 3_000;
 
 /** `work`, unless the run is cancelled first: then it rejects, and whatever
  *  `work` answers later is ignored. */
@@ -1456,6 +1459,41 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
+  /** What the agent's memory gives this run, and the note to make once it was
+   *  sent. A session is shown a record once; one that is new, or was compacted
+   *  since it was last shown any, holds none of them. */
+  const recallFor = async (
+    task: ScheduleTask, wake: AgentWake, sessionId: string, created: boolean, handedFrom: string | undefined,
+  ): Promise<{ records: AgentRecalled[]; sent(): void }> => {
+    const nothing = { records: [], sent: () => {} };
+    if (wake.closing || !agentMemory.serves(task)) return nothing;
+    try {
+      const { cells } = librarianEntry(task);
+      const shown = cells.shown(task.id, sessionId);
+      const compactedAt = created ? undefined : (await host.store.projection(sessionId))?.contextWindow?.compaction?.lastAt;
+      const anew = created || (compactedAt !== undefined && compactedAt > shown.at);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const records = await Promise.race([
+        agentMemory.recall(task, recallQuery(task, wake), {
+          records: RECALL_NEW_RECORDS,
+          bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
+          toldOf: [sessionId, ...(handedFrom ? [handedFrom] : [])],
+          ...(anew ? { newest: true } : { sessionId, shown: new Set(shown.keys) }),
+        }),
+        // Memory is a file here, so this is only for one that hangs.
+        new Promise<undefined>((resolve) => { timer = setTimeout(resolve, RECALL_TIMEOUT_MS, undefined); timer.unref?.(); }),
+      ]).finally(() => clearTimeout(timer));
+      if (!records?.length) return nothing;
+      return {
+        records,
+        sent: () => cells.markShown(task.id, sessionId, records.map(recallKey), Date.now(), anew),
+      };
+    } catch (error) {
+      console.warn("[schedule] memory could not be read for a run", error instanceof Error ? error.name : "unknown error");
+      return nothing;
+    }
+  };
+
   /** Close the cell of the session a new one leaves, as `runStarted` will,
    *  before there is a new session: its handover may then ask the model. */
   const closeLeft = (task: ScheduleTask, left: { sessionId: string; reason: string }, at: number): void => {
@@ -1623,7 +1661,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
       if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
-      const text = composeAgentPrompt(withCleanNotes(task), wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}) });
+      const recalled = await unlessCancelled(recallFor(task, wake, sessionId, createdSession, handover?.sessionId), cancel);
+      const text = composeAgentPrompt(withCleanNotes(task), wake, {
+        continuing, notebookChanged, recalled: recalled.records, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+      });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.
@@ -1638,6 +1679,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       });
       route = delivered.route;
       const sent = delivered.value;
+      recalled.sent();
       // Stopped while the prompt was on its way: the turn it started is ended.
       if (cancel?.aborted) await sender.abort(target, { source: "agent-stop" });
       return {
@@ -1645,6 +1687,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         sessionId,
         markerSeq: marker.seq,
         promptBytes: Buffer.byteLength(text, "utf8"),
+        ...(recalled.records.length ? { recallBytes: Buffer.byteLength(recalledLines(recalled.records, zoneOf(task)).join("\n"), "utf8") } : {}),
         ...(!continuing || notebookChanged ? { notebookRev } : {}),
         ...(rollingKey ? { rollingKey } : {}),
         ...(rotated ? { rotated } : {}),
