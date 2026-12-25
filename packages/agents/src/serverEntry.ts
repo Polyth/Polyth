@@ -51,7 +51,7 @@ import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { redactContinuity } from "@polyth/session";
 import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
-import { promptLayers, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
+import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
   AGENT_SESSION_PURPOSE,
@@ -1478,7 +1478,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           records: RECALL_NEW_RECORDS,
           bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
           toldOf: [sessionId, ...(handedFrom ? [handedFrom] : [])],
-          ...(anew ? { newest: true } : { sessionId, shown: new Set(shown.keys) }),
+          ...(anew ? { factChars: RECALL_FACT_CHARS } : { sessionId, shown: new Set(shown.keys) }),
         }),
         // Memory is a file here, so this is only for one that hangs.
         new Promise<undefined>((resolve) => { timer = setTimeout(resolve, RECALL_TIMEOUT_MS, undefined); timer.unref?.(); }),

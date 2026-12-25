@@ -67,15 +67,28 @@ test("a guess the agent is then told to remember is known; what a person put awa
   assert.deepEqual(await recall("deploys"), []);
 });
 
-test("free places go to the newest facts, never to a session the project left out", async (t) => {
+test("a new session gets every fact, those that bear on it first, but none of a session the project left out", async (t) => {
   const { store, base, memory, recall } = real(t);
   await memory.save(task, [record("The codename is bluebird")]);
   await memory.save(task, Array.from({ length: 7 }, (_, index) => record(`Item ${index}`, { sessionId: "other" })));
   await memory.upsert(task, "episode:other", record("A summary", { tags: ["kind:episode"], sessionId: "other" }));
-  assert.deepEqual(await recall("codename", { newest: true }), ["The codename is bluebird", "Item 6", "Item 5", "Item 4", "Item 3", "Item 2"]);
+  assert.deepEqual(await recall("codename", { factChars: 6000 }), ["The codename is bluebird", ...[6, 5, 4, 3, 2, 1, 0].map((index) => `Item ${index}`)]);
   const { settingsRevision } = store.getPolicy(base);
   store.updatePolicy(base, { projectId: "p", expectedSettingsRevision: settingsRevision, patch: { exclusions: { sessions: [SESSION], sources: [], paths: [] } } });
-  assert.deepEqual(await recall("codename", { newest: true, records: 8 }), [6, 5, 4, 3, 2, 1, 0].map((index) => `Item ${index}`));
+  assert.deepEqual(await recall("codename", { factChars: 6000 }), [6, 5, 4, 3, 2, 1, 0].map((index) => `Item ${index}`));
+});
+
+test("a list longer than a recall's few records reaches a new session whole, within the notebook's size", async (t) => {
+  const { memory, recall } = real(t);
+  const dates = Array.from({ length: 24 }, (_, index) => `Bill ${index}: due on day ${index + 1}, every month, remind three days before`);
+  for (let from = 0; from < dates.length; from += 8) await memory.save(task, dates.slice(from, from + 8).map((body) => record(body)));
+  await memory.upsert(task, "episode:S", record(`Bills were discussed. ${"x".repeat(1100)}`, { tags: ["kind:episode"] }));
+  const all = await recall("bills", { factChars: 6000 });
+  assert.deepEqual(all.filter((body) => body.startsWith("Bill ")).sort(), [...dates].sort());
+  assert.ok(all.some((body) => body.startsWith("Bills were discussed.")), "facts take no place from a summary");
+
+  const few = await recall("", { factChars: 200 });
+  assert.deepEqual(few, dates.slice(-3).reverse(), "whole facts only, the newest");
 });
 
 test("the same summary with a repeated keyword makes no new revision", async (t) => {

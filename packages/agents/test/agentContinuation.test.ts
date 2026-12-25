@@ -2206,13 +2206,14 @@ test("a session is shown a record of the agent's memory once, and again when it 
 
   replies.push("Ok.\nRemember: said in this session\nReport: update — ok");
   await say(agent.id, "What do you know?");
-  assert.equal(told(0), "123456");
+  assert.equal([...told(0)].sort().join(""), "1234567", "every fact");
   const run = agents.runsOf(agent.id)[0]!;
   assert.ok(run.recallBytes! > 0 && run.recallBytes! < run.promptBytes!);
 
+  keep(memory.rows, "n8", "Fact number 8.");
   await say(agent.id, "And what else?");
   assert.equal(sent[1]!.sessionId, sent[0]!.sessionId);
-  assert.equal(told(1), "7", "only what it has not seen, and not its own words");
+  assert.equal(told(1), "8", "only what it has not seen, and not its own words");
   assert.ok(!sent[1]!.text.includes("said in this session"));
 
   await say(agent.id, "More?");
@@ -2227,9 +2228,9 @@ test("a session is shown a record of the agent's memory once, and again when it 
   await new Promise((resolve) => setTimeout(resolve, 5));
   await say(agent.id, "After the compaction?");
   assert.equal(sent[4]!.sessionId, sent[0]!.sessionId);
-  assert.equal(told(4), "123456");
+  assert.equal([...told(4)].sort().join(""), "12345678");
   await say(agent.id, "And then?");
-  assert.equal(told(5), "7", "one compaction empties the session once");
+  assert.equal(told(5), "", "one compaction empties the session once");
 });
 
 test("a new session is not told of the handed over conversation twice, and finds its newest facts without words", async (t) => {

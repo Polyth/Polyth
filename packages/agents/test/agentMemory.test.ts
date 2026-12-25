@@ -126,13 +126,13 @@ test("recall leaves out candidates and the session the handover tells of, but no
   assert.deepEqual(found.map((item) => [item.body, item.kind, item.closed]), [["Said there", "fact", undefined], ["Answered", "thread", true]]);
 });
 
-test("a new session's free places go to the newest facts; a session is not told what it said itself", async () => {
+test("a new session gets the agent's facts without words to search by; a session is not told what it said itself", async () => {
   const { agentMemory } = memory();
   await agentMemory.save(agent(), [fact("Last seen id is 41", { sessionId: "ses1" }), fact("Doubtful", { lifecycle: "candidate" })]);
   await agentMemory.upsert(agent(), "episode:ses1", { title: "S", body: "Summary", tags: ["kind:episode"], lifecycle: "active", sessionId: "ses1" });
   const bodies = async (intent: string, over = {}) => (await agentMemory.recall(agent(), intent, { records: 6, bytes: 2400, ...over }))!.map((item) => item.body);
-  assert.deepEqual(await bodies("", { newest: true }), ["Last seen id is 41"], "facts alone, and only active ones");
-  assert.deepEqual(await bodies("seen", { newest: true }), ["Last seen id is 41", "Summary"], "nothing twice");
+  assert.deepEqual(await bodies("", { factChars: 6000 }), ["Last seen id is 41"], "facts alone, and only active ones");
+  assert.deepEqual(await bodies("seen", { factChars: 6000 }), ["Last seen id is 41", "Summary"], "nothing twice");
   assert.deepEqual(await bodies("seen", { sessionId: "ses1" }), []);
 });
 

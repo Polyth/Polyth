@@ -162,8 +162,9 @@ export interface MemoryStore {
     /** Leave a match out before the list is cut, so records the caller already
      * has neither take a place nor count as used. */
     accept?: (record: MemoryRecordDto) => boolean;
-    /** Fill the places the words leave free with the newest active records this takes. */
-    fill?: (record: MemoryRecordDto) => boolean;
+    /** After the matches, the newest active records `take` picks, at most
+     * `limit` more: they need no word in common with `q`. */
+    fill?: { limit: number; take: (record: MemoryRecordDto) => boolean };
   }): MemoryListPage;
   /** `search` over the project layer of several projects of this Space, ranked
    * together. The caller has already checked that the person may open every
@@ -344,6 +345,8 @@ interface JobRow {
 
 const MAX = { title: 160, bodyBytes: 8 * 1024, array: 12, sources: 8, tag: 80, path: 512 } as const;
 const MAX_RECALL_RECORDS = 8;
+/** Records `search` may add to its matches for a caller that asks for the newest. */
+const MAX_FILL_RECORDS = 200;
 const MAX_RECALL_BYTES = 6 * 1024;
 const categories = new Set<MemoryCategory>(["decision", "convention", "gotcha", "procedure", "observation"]);
 const lifecycles = new Set<MemoryLifecycle>(["candidate", "active", "archived", "superseded", "forgotten"]);
@@ -1406,20 +1409,22 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const q = query.q.trim();
       const wanted = (item: MemoryRecordDto): boolean => !excludedByPolicy(item, policy.exclusions) && (query.accept?.(item) ?? true);
       const matches = rankedActiveRows(scope, q, limit).rows.map(itemFrom).filter(wanted);
-      if (query.fill && matches.length < limit) {
-        const have = new Set(matches.map((item) => item.id));
+      const chosen = matches.slice(0, limit);
+      if (query.fill) {
+        const have = new Set(chosen.map((item) => item.id));
+        const places = limit + Math.max(0, Math.min(Math.trunc(query.fill.limit) || 0, MAX_FILL_RECORDS));
         const layers = layerClause(scope);
         const newest = db.prepare(`SELECT * FROM memory_records WHERE space_id=? AND ${layers.sql} AND lifecycle='active' ORDER BY pinned DESC, updated_at DESC LIMIT ${SUBSTRING_SCAN}`)
           .iterate(scope.spaceId, ...layers.params) as unknown as Iterable<MemoryRow>;
         for (const row of newest) {
-          if (matches.length >= limit) break;
+          if (chosen.length >= places) break;
           const item = itemFrom(row);
-          if (!have.has(item.id) && query.fill(item) && wanted(item)) matches.push(item);
+          if (!have.has(item.id) && query.fill.take(item) && wanted(item)) chosen.push(item);
         }
       }
-      const items = matches.slice(0, limit).map((item) => listItem(item, q));
+      const items = chosen.map((item) => listItem(item, q));
       noteUse(items.map((item) => item.id));
-      return { items, total: matches.length, policy };
+      return { items, total: Math.max(matches.length, items.length), policy };
     },
     searchProjects(scope, query) {
       assertScope(scope);

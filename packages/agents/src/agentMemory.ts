@@ -25,7 +25,7 @@ export interface AgentMemoryStore {
   getPolicy(scope: unknown): { mode: "auto" | "read-only" | "off" };
   list(scope: unknown, query: { q?: string; limit?: number }): { items: StoredListItem[] };
   search(scope: unknown, query: {
-    q: string; limit?: number; accept?: (record: StoredRecord) => boolean; fill?: (record: StoredRecord) => boolean;
+    q: string; limit?: number; accept?: (record: StoredRecord) => boolean; fill?: { limit: number; take: (record: StoredRecord) => boolean };
   }): { items: StoredListItem[] };
   get(scope: unknown, id: string): StoredRecord | undefined;
   create(scope: unknown, input: {
@@ -80,10 +80,12 @@ export interface RecallLimits {
    *  session itself tells of them. Their facts are not, as no summary repeats
    *  them all. */
   toldOf?: readonly string[];
-  /** Fill the places the words leave free with the newest facts. An agent
-   *  that wakes on a schedule has no words to search by, and still has to find
-   *  the state it left itself. */
-  newest?: boolean;
+  /** All its facts too, whether or not they bear on the words, within this
+   *  many characters: those that do, then the newest. They do not count
+   *  towards `records` and `bytes`. Agents keep whole lists as facts (dates,
+   *  prices to watch), and one that wakes on a schedule has no words to
+   *  search by. */
+  factChars?: number;
 }
 
 export interface AgentMemory {
@@ -108,6 +110,8 @@ export interface AgentMemoryDeps {
 
 const TITLE_LIMIT = 80;
 const ALIASES = 12;
+/** Facts looked at for a new session; its characters run out first as a rule. */
+const FACTS_LIMIT = 200;
 const ALIAS_CHARS = 80;
 /** A record cut shorter than this says nothing, so it is left out instead. */
 const LEAST_BYTES = 120;
@@ -251,19 +255,29 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
         const accept = (record: StoredListItem): boolean =>
           !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
           && !(kindOf(record.tags) !== "fact" && record.tags.some((tag) => told.has(tag)));
-        const found = store.search(scope, {
-          q, limit: limits.records, accept,
-          ...(limits.newest ? { fill: (record) => kindOf(record.tags) === "fact" } : {}),
-        }).items;
+        const isFact = (record: StoredListItem): boolean => kindOf(record.tags) === "fact";
+        // Apart, so a long list of facts leaves the summaries their places.
+        const found = limits.factChars ? [
+          ...store.search(scope, { q, accept: (record) => isFact(record) && accept(record), fill: { limit: FACTS_LIMIT, take: isFact } }).items,
+          ...store.search(scope, { q, limit: limits.records, accept: (record) => !isFact(record) && accept(record) }).items,
+        ] : store.search(scope, { q, limit: limits.records, accept }).items;
         const recalled: AgentRecalled[] = [];
         let left = limits.bytes;
-        for (const { id } of found.slice(0, limits.records)) {
-          if (left < LEAST_BYTES) break;
+        let factsLeft = limits.factChars ?? 0;
+        for (const { id } of found) {
           const record = store.get(scope, id);
           if (!record || record.lifecycle !== "active") continue;
-          const body = cutBytes(cleaned(record.body), left);
-          left -= Buffer.byteLength(body);
           const kind = kindOf(record.tags);
+          let body = cleaned(record.body);
+          if (limits.factChars && kind === "fact") {
+            // Half an item of a list misleads: a fact comes whole or not at all.
+            if (body.length > factsLeft) continue;
+            factsLeft -= body.length;
+          } else {
+            if (left < LEAST_BYTES) continue;
+            body = cutBytes(body, left);
+            left -= Buffer.byteLength(body);
+          }
           recalled.push({
             id: record.id, revision: record.revision, title: record.title, body, at: record.updatedAt, kind,
             ...(kind === "thread" && record.tags.includes("closed") ? { closed: true } : {}),

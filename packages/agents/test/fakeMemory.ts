@@ -14,7 +14,8 @@ export function fakeMemory(over: { mode?: "auto" | "read-only" | "off"; broken?:
     search(_scope: unknown, { q, limit, accept, fill }: any) {
       const active = rows.filter((row) => row.lifecycle === "active" && (accept?.(row) ?? true));
       const found = q ? active : [];
-      return { items: [...found, ...(fill ? active.filter((row) => !found.includes(row) && fill(row)).reverse() : [])].slice(0, limit) };
+      const matches = found.slice(0, limit);
+      return { items: [...matches, ...(fill ? active.filter((row) => !matches.includes(row) && fill.take(row)).reverse().slice(0, fill.limit) : [])] };
     },
     get: (_scope: unknown, id: string) => rows.find((row) => row.id === id),
     create(_scope: unknown, input: any, options: any) {

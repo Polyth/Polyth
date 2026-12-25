@@ -6,7 +6,7 @@ import type { AgentWakeNote, ScheduleRunRecord, ScheduleTask } from "./index.ts"
 import type { AgentContinuation, AgentFreshReason, ThreadTarget } from "./agentThread.ts";
 import type { AgentRecalled } from "./agentMemory.ts";
 import { describeEvent, type AgentEvent } from "./agentEvents.ts";
-import { openNeeds, REPORT_INSTRUCTIONS, REPORT_REMINDER } from "./agentReport.ts";
+import { NOTEBOOK_LIMIT, openNeeds, REPORT_INSTRUCTIONS, REPORT_REMINDER } from "./agentReport.ts";
 
 export type AgentTrigger = "schedule" | "manual" | "event" | "heartbeat";
 
@@ -155,8 +155,10 @@ interface ComposeOptions {
   recalled?: readonly AgentRecalled[];
 }
 
-/** What a run that starts a session is given of the agent's memory: records,
- *  and UTF-8 bytes of their text. */
+/** What a run that starts a session is given of the agent's memory: its facts,
+ *  in as many characters as its notebook may take, and summaries and threads
+ *  that bear on the run, in records and UTF-8 bytes of their text. */
+export const RECALL_FACT_CHARS = NOTEBOOK_LIMIT;
 export const RECALL_NEW_RECORDS = 6;
 export const RECALL_NEW_BYTES = 2400;
 /** And a later run of the same session, of what that session was not shown. */
