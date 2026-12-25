@@ -73,4 +73,9 @@ export const fr: ChatBlockStrings = {
   pageReset: "La page a tenté de rediriger vers une autre adresse et a été rechargée.",
   pageRun: "Exécuter la page",
   pageExternal: "Cette page n’a pas été rédigée par l’agent dans ce chat. Elle s’exécute dans un bac à sable, sans accès réseau, une fois lancée.",
+  pageLightTitle: "Version allégée",
+  pageLight: "Sans animations ni effets, car l’application s’est fermée avec la version complète.",
+  pageFull: "Ouvrir la version complète",
+  pageEndedAppTitle: "Cette page est en pause",
+  pageEndedApp: "L’application s’est fermée même avec la version allégée. La page est peut-être trop lourde pour cet appareil.",
 };

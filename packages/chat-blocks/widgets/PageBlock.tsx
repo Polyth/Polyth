@@ -13,7 +13,7 @@ import type {
   MarkdownFenceRendererProps,
   WebPackageHost,
 } from "@polyth/web-sdk";
-import { Button, CheckIcon, CodeIcon, Dialog, DownloadIcon, ExpandIcon, IconButton, Notice } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, CheckIcon, CodeIcon, Dialog, DownloadIcon, ExpandIcon, GaugeIcon, Icon, IconButton, Notice, PauseIcon, ShieldIcon } from "../../../apps/web/src/components/ui/index.ts";
 import {
   PAGE_CHANNEL,
   PAGE_MAX_ELEMENTS,
@@ -29,6 +29,7 @@ import {
   parsePageMessage,
 } from "../src/page.ts";
 import { MAX_RESETS, PageIframe, docsOf, readPageTheme, usePageThemePush } from "./pageFrame.tsx";
+import { isTouchDevice, pageStart, usePageGuard } from "./pageGuard.ts";
 import { chatBlockStrings, fill, type ChatBlockStrings } from "./strings.ts";
 import { readProjectFile } from "./useBlockRecords.ts";
 
@@ -155,6 +156,28 @@ function PageStage({ children, layers, activeId, input, onExit }: {
     </div>
   );
 }
+
+/** What the block says about the page itself: over a page that runs light, or
+ *  in place of one that waits for a tap (`gate`). */
+function PageNote({ icon, heading, children, action, gate }: {
+  icon: ComponentProps<typeof Icon>["icon"];
+  heading?: string | undefined;
+  children: ReactNode;
+  action: ReactNode;
+  gate?: boolean;
+}) {
+  return (
+    <div className="chat-block-page-note" data-gate={gate ? "" : undefined}>
+      <span className="chat-block-page-note-icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
+      <div className="chat-block-page-note-copy">
+        {heading && <strong>{heading}</strong>}
+        <p>{children}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
 const neverChanges = () => () => {};
 
 /** Buttons other packages add to a page (`host.markdown.registerFenceAction`),
@@ -254,7 +277,9 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
    *  prompt) the page is someone else's code and waits for a click. */
   conversation: boolean;
 }) {
-  const [armed, setArmed] = useState(conversation);
+  const [start] = useState(() => pageStart(html));
+  const [light, setLight] = useState(start !== "full");
+  const [armed, setArmed] = useState(conversation && start !== "stopped");
   const [asSource, setAsSource] = useState(false);
   const [dialogFull, setDialogFull] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -277,7 +302,8 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
 
   // The theme is read once for the document; later changes are posted into the
   // running page so it never reloads.
-  const srcDoc = useMemo(() => buildPageDocument(html, readPageTheme()), [html]);
+  const srcDoc = useMemo(() => buildPageDocument(html, readPageTheme(), { saveMemory: isTouchDevice(), light }), [html, light]);
+  usePageGuard(html, armed && generation < MAX_RESETS && (dialogFull || (near && !asSource)), light);
 
   // The Fullscreen API keeps the same iframe running, so the page keeps its
   // state; the Dialog fallback (no API, e.g. iPhone Safari) mounts a second
@@ -468,15 +494,28 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
           <IconButton icon={CodeIcon} label={asSource ? t.pageRender : t.pageSource} size="sm" pressed={asSource} onClick={() => { setAsSource(!asSource); setLayerId(null); }} />
         </div>
       </header>
+      {light && armed && !asSource && !expanded && (
+        <PageNote
+          icon={GaugeIcon}
+          heading={t.pageLightTitle}
+          action={<Button size="sm" variant="ghost" className="chat-block-page-note-link" onClick={() => setLight(false)}>{t.pageFull}</Button>}
+        >
+          {t.pageLight}
+        </PageNote>
+      )}
       {asSource ? (
         <pre className="chat-block-page-source"><code>{html}</code></pre>
       ) : !armed ? (
-        <div className="chat-block-page-gate">
-          <p className="chat-block-sub">{t.pageExternal}</p>
-          <Button size="sm" variant="primary" onClick={() => setArmed(true)}>{t.pageRun}</Button>
-        </div>
+        <PageNote
+          gate
+          icon={start === "stopped" ? PauseIcon : ShieldIcon}
+          heading={start === "stopped" ? t.pageEndedAppTitle : undefined}
+          action={<Button size="sm" variant="primary" onClick={() => setArmed(true)}>{t.pageRun}</Button>}
+        >
+          {start === "stopped" ? t.pageEndedApp : t.pageExternal}
+        </PageNote>
       ) : near && generation < MAX_RESETS ? (
-        <PageStage key={generation} layers={layers} activeId={activeLayerId} input={actionInput} onExit={leaveLayer}>
+        <PageStage key={`${generation}-${light}`} layers={layers} activeId={activeLayerId} input={actionInput} onExit={leaveLayer}>
           <PageIframe srcDoc={srcDoc} title={title} register={register} onNavigated={navigated} full={expanded} style={{ blockSize: expanded ? "100%" : `${Math.max(PAGE_MIN_HEIGHT, height)}px` }} />
         </PageStage>
       ) : (
@@ -498,7 +537,7 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
           resolveRestoreFocus={() => fullButton.current}
           footer={pendingRow || undefined}
         >
-          <PageStage key={generation} layers={layers} activeId={activeLayerId} input={actionInput} onExit={leaveLayer}>
+          <PageStage key={`${generation}-${light}`} layers={layers} activeId={activeLayerId} input={actionInput} onExit={leaveLayer}>
             <PageIframe srcDoc={srcDoc} title={title} register={register} onNavigated={navigated} full style={{ blockSize: "100%" }} />
           </PageStage>
         </Dialog>

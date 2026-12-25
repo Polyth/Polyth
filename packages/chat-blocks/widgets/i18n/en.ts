@@ -71,6 +71,11 @@ export const en = {
   pageReset: "The page tried to leave for another address and was reloaded.",
   pageRun: "Run page",
   pageExternal: "This page was not written by the agent in this chat. It runs sandboxed, without network access, once you start it.",
+  pageLightTitle: "Light version",
+  pageLight: "No animations or effects: the app closed while the full version was open.",
+  pageFull: "Open full version",
+  pageEndedAppTitle: "This page is paused",
+  pageEndedApp: "The app closed even with the light version. The page may be too heavy for this device.",
 };
 
 export type ChatBlockStrings = typeof en;

@@ -73,4 +73,9 @@ export const de: ChatBlockStrings = {
   pageReset: "Die Seite hat versucht, eine andere Adresse aufzurufen, und wurde neu geladen.",
   pageRun: "Seite ausführen",
   pageExternal: "Diese Seite wurde nicht vom Agenten in diesem Chat erstellt. Sie wird nach dem Start isoliert und ohne Netzwerkzugriff ausgeführt.",
+  pageLightTitle: "Leichte Version",
+  pageLight: "Ohne Animationen und Effekte, weil die App mit der Vollversion beendet wurde.",
+  pageFull: "Vollversion öffnen",
+  pageEndedAppTitle: "Diese Seite ist pausiert",
+  pageEndedApp: "Die App wurde selbst mit der leichten Version beendet. Möglicherweise ist die Seite für dieses Gerät zu aufwendig.",
 };
