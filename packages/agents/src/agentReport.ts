@@ -76,30 +76,33 @@ const URL_LIMIT = 500;
 /** The notebook a person and an agent share; every run reads it. */
 export const NOTEBOOK_LIMIT = 6_000;
 
+/** How much of a line is read as protocol. Every value taken from it is cut far
+ *  shorter; the body keeps the whole line. */
+const PROTOCOL_LINE_LIMIT = 2_000;
 // Markdown decoration a model may wrap around the keyword: "**Report:** …",
 // "> Report: …", "- Report: …".
 const DECOR = "[\\s>*_`~-]*";
-const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}(quiet|update|alert)\\b${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "i");
-const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "i");
+const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}(quiet|update|alert)\\b${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "is");
+const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "is");
 // "Needs you: …" is the person's own to-do; "Needs your OK: …" asks for a yes
 // or no the agent then acts on (group 1 says which).
-const NEEDS_LINE = new RegExp(`^${DECOR}needs[ \\t]+you(r[ \\t]+(?:ok|okay|approval|decision))?${DECOR}:${DECOR}(.+)$`, "i");
+const NEEDS_LINE = new RegExp(`^${DECOR}needs[ \\t]+you(r[ \\t]+(?:ok|okay|approval|decision))?${DECOR}:${DECOR}(.+)$`, "is");
 // "Asks you: <question> — <answer> | <answer>"; "Asks you (several):" lets more
 // than one be chosen (group 1).
-const ASKS_LINE = new RegExp(`^${DECOR}asks[ \\t]+you(?:[ \\t]*[(,][ \\t]*(several|many|multiple)[ \\t]*\\)?)?${DECOR}:${DECOR}(.+)$`, "i");
-const RESOLVED_LINE = new RegExp(`^${DECOR}resolved${DECOR}:${DECOR}(.+)$`, "i");
+const ASKS_LINE = new RegExp(`^${DECOR}asks[ \\t]+you(?:[ \\t]*[(,][ \\t]*(several|many|multiple)[ \\t]*\\)?)?${DECOR}:${DECOR}(.+)$`, "is");
+const RESOLVED_LINE = new RegExp(`^${DECOR}resolved${DECOR}:${DECOR}(.+)$`, "is");
 export const RESOLVED_PER_RUN = 6;
-const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "i");
+const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "is");
 export const NEXT_WAKE_LINE_LIMIT = 500;
 export const NEXT_WAKE_PER_RUN = 3;
 // "Look after: …" / "Let go: …" (group 1 or 2 says which).
-const DUTY_LINE = new RegExp(`^${DECOR}(?:(look[ \\t]+after)|(let[ \\t]+go))${DECOR}:${DECOR}(.+)$`, "i");
+const DUTY_LINE = new RegExp(`^${DECOR}(?:(look[ \\t]+after)|(let[ \\t]+go))${DECOR}:${DECOR}(.+)$`, "is");
 export const DUTY_LINE_LIMIT = 500;
 export const DUTIES_PER_RUN = 5;
 // Only spaces after the colon: decoration there may be the path's own first
 // character ("Artifact: _out/report.md"); `unwrapArtifactRef` takes off the
 // Markdown around the ref instead.
-const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:\\s*(.+)$`, "i");
+const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:\\s*(.+)$`, "is");
 export const ARTIFACTS_PER_REPORT = 12;
 export const RUN_ARTIFACT_LIMIT = 24;
 export const ARTIFACT_FILE_REF_LIMIT = 512;
@@ -121,7 +124,7 @@ const chatAddress = (line: string): string | undefined => {
 const saysMore = (part: string): boolean =>
   /[\p{L}\p{N}]/u.test(chatLinks(part).reduceRight((rest, { from, to }) => rest.slice(0, from) + rest.slice(to), part));
 
-const DASH = /\s+[—–]\s+|\s+-\s+/g;
+const DASH = /\s[—–-]\s+/g;
 
 /** A line cut at its dashes; one inside a chat's title cuts nothing. */
 function dashParts(line: string, dash = DASH): string[] {
@@ -312,7 +315,8 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
   const lookAfter: string[] = [];
   const letGo: string[] = [];
   const artifacts: AgentRunArtifact[] = [];
-  lines.forEach((line, index) => {
+  lines.forEach((whole, index) => {
+    const line = whole.slice(0, PROTOCOL_LINE_LIMIT);
     if (FENCE.test(line)) {
       fenced = !fenced;
       return;
@@ -352,7 +356,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (settled) {
       protocolAt.add(index);
       // Only the request's own words: a reason after a dash is commentary.
-      const value = clean(dashParts(settled[1]!, /\s+[—–]\s+/g)[0] ?? "", NEED_TEXT_LIMIT);
+      const value = clean(dashParts(settled[1]!, /\s[—–]\s+/g)[0] ?? "", NEED_TEXT_LIMIT);
       if (value && resolved.length < RESOLVED_PER_RUN && !resolved.includes(value)) resolved.push(value);
       return;
     }

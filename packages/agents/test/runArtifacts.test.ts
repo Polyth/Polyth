@@ -175,3 +175,20 @@ test("cleaning a ref stays linear on long runs of edge characters", () => {
   assert.equal(safeArtifactLink(`a${".".repeat(200_000)}b`), undefined);
   assert.ok(performance.now() - started < 2_000);
 });
+
+test("reading a report stays linear on long runs of spaces and brackets", () => {
+  const report = parseAgentReport("Needs you: test it  —  on a phone - https://example.com/a\nArtifact: docs/a.md  - The plan\nReport: quiet — done");
+  assert.deepEqual(report.needs, [{ text: "test it", detail: "on a phone", url: "https://example.com/a" }]);
+  assert.deepEqual(report.artifacts.map(({ ref, title }) => [ref, title]), [["docs/a.md", "The plan"]]);
+  const started = performance.now();
+  for (const word of ["Needs you", "Asks you", "Resolved", "Artifact", "Remember", "Next wake", "Report: quiet"]) {
+    for (const run of [" ", "-", "["]) {
+      const line = `${word}: a${run.repeat(200_000)}b`;
+      parseAgentReport(line);
+      parseAgentReport(`${word}: ${run.repeat(3_000)}a\u2028b`);
+      const plain = `x${line}`;
+      assert.equal(parseAgentReport(plain).body, plain, "the body keeps the whole line");
+    }
+  }
+  assert.ok(performance.now() - started < 2_000);
+});

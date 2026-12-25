@@ -226,7 +226,7 @@ const ANSWERS: Readonly<Record<string, "standing.hold.answer.accepted" | "standi
 const KINDS: Readonly<Record<string, "folder" | "document" | "spreadsheet" | "presentation" | "drawing" | "form">> = { folder: "folder", document: "document", spreadsheet: "spreadsheet", presentation: "presentation", drawing: "drawing", form: "form" };
 
 /** Each person on a line of their own: an address is not broken in two. */
-const people = (value: string): string => value.replace(/(@[^\s,<>]+>?), /g, "$1\n");
+const people = (value: string): string => value.replace(/(@[^\s,<>@]+>?), /g, "$1\n");
 
 /** A fact of a call in the person's words. */
 export function factWords({ key, value, count, anyone }: OutgoingFact): string {
