@@ -28,7 +28,7 @@ export function redactContinuity(text: string, secrets: readonly string[] = []):
   }
   return redactPrivateKeys(text)
     .replace(
-      /\b(authorization["']?\s*[:=]\s*)?((?:Bearer|Basic)\s+([A-Za-z0-9+/_.=:-]+))/gi,
+      /(authorization["']?\s*[:=]\s*)?(\b(?:Bearer|Basic)\s+([A-Za-z0-9+/_.=:-]+))/gi,
       (match, header: string | undefined, _schemeAndValue: string, value: string) => {
         if (header) return `${header}[redacted authorization]`;
         const looksLikeCredential = value.length >= 24 ||
