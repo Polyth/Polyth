@@ -4558,6 +4558,10 @@ export interface SessionPersistence {
    * Optional so fakes stay valid.
    */
   sessionsWithEventOfType?(type: string, scope: { spaceId: string; projectId?: string }): Promise<ReadonlySet<string>>;
+  /** The sessions, of every Space, that have a request of this kind open: one
+   *  small table instead of each session's log. Packages do not get it.
+   *  Optional so fakes stay valid. */
+  sessionsWithOpenRequest?(kind: "permission" | "question"): Promise<ReadonlySet<string>>;
   /** Bytes of this chat's stored history. Optional so fakes stay valid. */
   eventBytes?(sessionId: string): Promise<number>;
   copyTo(srcSessionId: string, dstSessionId: string, upToSeq?: number): Promise<void>;

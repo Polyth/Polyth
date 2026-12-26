@@ -14416,10 +14416,14 @@ export function createSessionService(deps: {
     recoverPendingWork() {
       return recoveryWork ??= (async () => {
         // Startup-owned and sequential: a list/history request never runs this.
-        let asked = 0;
+        let since = performance.now();
         for (const projection of await store.projections()) {
-          // The server answers people by now, and there are thousands of chats.
-          if (++asked % 100 === 0) await new Promise<void>((resume) => setImmediate(resume));
+          // The server answers people by now, and there are thousands of chats,
+          // each a few reads from a disk that may be cold.
+          if (performance.now() - since > 20) {
+            await new Promise<void>((resume) => setImmediate(resume));
+            since = performance.now();
+          }
           if (serviceDisposed || deps.isShuttingDown?.()) break;
           if (isConversation(projection)) continue;
           const queued = deps.queue ? await deps.queue.queueList(projection.id) : [];
@@ -19195,9 +19199,22 @@ export function createSessionService(deps: {
     }
   };
 
+  /** Whether the end of the log already shows that no tool was running: no tool
+   *  event after the newest turn boundary. */
+  const endsWithoutTools = async (sessionId: string): Promise<boolean> => {
+    const tail = await store.events(sessionId, 0, { limit: 64 });
+    const boundary = tail.findLastIndex(({ type }) => type === "turn/started" || type === "turn/stopped");
+    // Without a boundary in it the page says nothing, unless it is the whole log.
+    if (boundary < 0 && (tail[0]?.seq ?? 1) > 1) return false;
+    return !tail.slice(boundary + 1).some(({ type }) => (TURN_TOOL_EVENT_TYPES as readonly string[]).includes(type));
+  };
+
   const rehydrateToolWatchdogs = async (): Promise<void> => {
     for (const row of await store.projections()) {
       if (row.status === "archived" || row.status === "idle") continue;
+      // Nearly all of these ended their turn. The facts below would read every
+      // turn they ever had to say the same.
+      if (await endsWithoutTools(row.id)) continue;
       const activeTools = await currentTurnActiveTools(row.id);
       if (activeTools.size > 0) {
         // Typed read: boot must not replay a whole long log per working chat.
@@ -19307,6 +19324,9 @@ export function createSessionService(deps: {
     }
     const projections = await store.projections();
     const effective = await effectiveListSettings(projections);
+    // Hardly a chat has a request open. Learning it from the log of every chat
+    // that ever asked read 247,000 rows, and from a cold disk that was 24 s.
+    const waiting = await store.sessionsWithOpenRequest?.("permission");
     for (const [index, projection] of projections.entries()) {
       const stale = (flags: Pick<SessionProjection, "autoAccept" | "autoAcceptAll">): boolean =>
         (projection.autoAccept ?? false) !== flags.autoAccept || (projection.autoAcceptAll ?? false) !== flags.autoAcceptAll;
@@ -19318,9 +19338,7 @@ export function createSessionService(deps: {
         if (stale(flags)) await updateProjectionQuietly(projection.id, flags);
       }
       if (projection.status === "archived" || !flags.autoAccept) continue;
-      // Nothing is open in a chat that never asked, and that is nearly all of
-      // them: folding every chat's log to learn it held the server for seconds.
-      if (!await sessionEventExists(projection.id, "permission/requested")) continue;
+      if (waiting && !waiting.has(projection.id)) continue;
       const facts = await logFacts(projection.id);
       if (facts.openPermissions.size === 0) continue;
       await reconcilePendingPermissions(projection.id).catch((error: unknown) => {

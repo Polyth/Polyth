@@ -794,17 +794,19 @@ processor profile tells them apart.
 
 What the start no longer waits for:
 
-- **Every isolated checkout compared with its branch** (40 of 67 s from a cold
-  disk). `ServerPackage.onEnable` holds the start, one package after another, so
-  it only registers and finishes what must not be seen half-done; checks and
-  upkeep belong in `afterStart`, which runs while the server answers. Git splits
-  its recovery that way: `recoverInterrupted` before the port, `recoverAll` ten
+- **Every isolated checkout compared with its branch** (13–22 s of each start).
+  `ServerPackage.onEnable` holds the start, one package after another, so it only
+  registers and finishes what must not be seen half-done; checks and upkeep
+  belong in `afterStart`, which runs while the server answers. Git splits its
+  recovery that way: `recoverInterrupted` before the port, `recoverAll` ten
   seconds after it, one chat at a time under that chat's lock.
 - **One read per chat for a question about few of them.** Ask the store which
   chats qualify, then open those: `sessionsWithUnknownOperation` (1,195 of
   196,722 operation records; 908 → 12 ms), `sessionsWithEventOfType` (goals
-  opened 2,161 chats for ten that ever had one), `hasEventOfType` before the log
-  facts (16 of 2,163 chats ever asked for a permission).
+  opened 2,161 chats for ten that ever had one), `sessionsWithOpenRequest`
+  (1,532 chats had once asked for a permission and none had a request open;
+  folding their logs read 247,000 events, 24 s from a cold disk). The tool
+  watchdogs read the end of a log first: nearly every turn is over there.
 - **The TypeScript compiler**, 9 of the 28 MB of code the server read, loaded by
   the editor's language routes for nobody. Load a large library inside the
   request that needs it, and with `import()`: a bundle (Desktop, the packaged
@@ -813,6 +815,8 @@ What the start no longer waits for:
   `apps/server` refuses any file over 1 MB.
 - **Remote route rules compared pairwise with their paths split each time**:
   2,040 → 85–177 ms for 279 rules.
+- **The Polyth Link host's connection** (1.3 s). The package starts the host and
+  goes on; the host reports its own state.
 
 What the stop no longer does: each leaving package reports that its instructions
 changed, and the server provisioned every live chat again for each of them (3.7–5
@@ -820,8 +824,15 @@ s of work nobody could read); `ssh -O exit` ran twice for connections that were
 never open. The supervisor starts a server that ended cleanly at once and keeps
 its pause for crashes.
 
-Sealed copy of that server's data, warm files, Node 22, busy 4-CPU ARM host: port
-open after 15.8 → 5.9 s. Loading code is what remains: 4 s of processor time,
+Measure a start on the whole store. In a copy with the old events trimmed the
+port opened after 5.9 s (15.8 s before); the live server then took 32 s, because
+that copy left the permission check nothing to read. A guard preloaded into the
+test server gives it the live file itself: `open` forced to read-only, writes
+refused so that commits stay in a private `-wal`, no locks taken. It also counts
+the first reads of the file and can make each as slow as a cold disk. With 0.3 ms
+for each the port opened after 44.8 s with that check and opens after 8.8 s now.
+
+Node 22 on a 4-CPU ARM host. Loading code is what remains: 4 s of processor time,
 1.6 s of it Node 22 stripping types again at every start, which its compile cache
 does not keep (0.3 s gained). Node 24 keeps it: with `NODE_COMPILE_CACHE` set the
 same start takes 3.3 s. From a cold disk the code adds 0.5–2 s; loading all

@@ -3062,6 +3062,11 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve(new Set(rows.map((row) => row.id)));
   }
 
+  function sessionsWithOpenRequest(kind: "permission" | "question"): Promise<ReadonlySet<string>> {
+    const rows = prep("SELECT DISTINCT session_id AS id FROM attention_open WHERE kind = ?").all(kind) as Array<{ id: string }>;
+    return Promise.resolve(new Set(rows.map((row) => row.id)));
+  }
+
   function eventBytes(sessionId: string): Promise<number> {
     const row = prep("SELECT COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) AS size FROM events WHERE session_id = ?")
       .get(sessionId) as { size: number };
@@ -6037,6 +6042,7 @@ export function createStore(dbPath: string): Store {
     latestSeq,
     latestSeqs,
     sessionsWithEventOfType,
+    sessionsWithOpenRequest,
     eventBytes,
     eventsOfTypes,
     eventAt,

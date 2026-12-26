@@ -131,6 +131,10 @@ test("attentionFor counts only unresolved questions/permissions per session", as
   assert.deepEqual(counts.s1, { questions: 1, permissions: 1, unread: 0 });
   assert.deepEqual(counts.s2, { questions: 0, permissions: 0, unread: 0 });
   assert.deepEqual(counts.s3, { questions: 0, permissions: 0, unread: 0 });
+  assert.deepEqual([...await store.sessionsWithOpenRequest!("permission")], ["s1"]);
+  assert.deepEqual([...await store.sessionsWithOpenRequest!("question")], ["s1"], "an answered question is not open");
+  await store.append("s1", "permission/expired", { requestId: "p2" });
+  assert.deepEqual([...await store.sessionsWithOpenRequest!("permission")], []);
   await store.close();
 });
 

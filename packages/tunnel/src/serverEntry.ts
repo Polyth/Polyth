@@ -1229,7 +1229,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: TUNNEL_REMOTE_ACCESS,
     routes: handleHost,
-    async onEnable() {
+    onEnable() {
       eventsEnabled = true;
       companionsLive = true;
       for (const ctx of httpContexts) attachEvents(ctx);
@@ -1247,7 +1247,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // enabled after this one, or absent.
       void linkContribution?.dispose();
       linkContribution = host.services.get(SERVER_JOINED_TRANSPORTS)?.contribute(linkTransport);
-      await lifecycle.enable();
+      // Not awaited: the Link host connects while the server starts. It reports
+      // its state itself, and a failed start is tried again.
+      void lifecycle.enable();
     },
     async onDisable() {
       accountRemoval?.dispose();

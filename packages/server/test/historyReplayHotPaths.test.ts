@@ -256,6 +256,39 @@ test("a restart re-arms only the current turn's running tool", async (t) => {
   assert.match(String(errors[0]?.data.error), /stopped after 80ms without output/, "only the current turn's tool is re-armed");
 });
 
+test("a restart reads only the end of a chat whose turn is over, and still finds a tool that runs since long before the end", async (t) => {
+  const first = harness({ toolExecutionTimeoutMs: 60_000 });
+  const { id: over } = await first.sessions.create({ projectId: "p1", title: "Turn over" });
+  const { id: busy } = await first.sessions.create({ projectId: "p1", title: "Tool running" });
+  for (const id of [over, busy]) {
+    await first.sessions.send(id, { text: "inspect" });
+    await waitFor(async () => (await first.store.projection(id))?.status === "working");
+    first.emit(id, { type: "tool/started", callId: "running", tool: "shell", input: {} });
+  }
+  first.emit(over, { type: "turn/stopped", reason: "error" });
+  await waitFor(async () => (await first.store.projection(over))?.status === "failed");
+  // The end of this log names neither the turn nor the running call.
+  for (let part = 0; part < 80; part += 1) {
+    first.emit(busy, { type: "assistant/message", partId: `part-${part}`, text: "Still waiting for the command." });
+  }
+  await waitFor(async () => await toolCount(first.store, busy, "assistant/message") === 80);
+  first.sessions.dispose();
+  await first.store.close();
+
+  const restored = harness({ toolExecutionTimeoutMs: 80, dir: first.dir });
+  t.after(() => { restored.sessions.dispose(); return restored.store.close(); });
+  const read = new Set<string>();
+  const { eventsOfTypes } = restored.store;
+  restored.store.eventsOfTypes = (sessionId, ...rest) => {
+    read.add(sessionId);
+    return eventsOfTypes(sessionId, ...rest);
+  };
+  await waitFor(() => restored.aborted.length === 1);
+  assert.deepEqual(restored.aborted, [busy]);
+  assert.equal(read.has(busy), true);
+  assert.equal(read.has(over), false, "the facts of the chat whose turn is over are not read");
+});
+
 test("a streaming turn's quiet check reads cached facts and still reconciles once the stream goes silent", async (t) => {
   const h = harness({ quietTurnCheckMs: 40 });
   t.after(() => { h.sessions.dispose(); return h.store.close(); });
