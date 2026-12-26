@@ -4993,7 +4993,12 @@ mounting the whole window was the longest single task of a launch. The rest of
 the window follows by itself, 30 rows per `TIMELINE_FILL_MS` (600 ms), never
 behind the launch veil, under a finger or during a glide, and lands held like
 any reveal. A saved position, a jump or a link to a row above the opening rows
-brings the whole window at once. The background
+brings the whole window at once. A view that follows the tail goes on following
+while those rows are held (only a finger, or a reader away from the tail, stops
+the engine): a live line that changed its height meanwhile once let the browser
+clamp the chat down, and the engine sprang it back up after every chunk. Pinned
+by "a live chat goes on following its tail while the rest of a phone's window
+mounts" in `timelineMotion.test.ts`. The background
 backfill (2,000-event pages up to 4,000) then lands above without changing what is rendered: the suffix window
 keeps its first row (`heldWindowStart`, located again by its first rows' ids
 when history merges into it, `locateWindowHead` in `timelineWindow.ts`), so
@@ -5038,7 +5043,8 @@ origin. At rest `foldTouchHold` removes the margin and adds it to `scrollTop`
 in one step that changes no pixel. For a reader who scrolls by touch
 (`touchReader`: the window's last scroll input was a finger, the tap that
 opened the chat included) revealed earlier history mounts the same way,
-finger down or not, and re-enters the gesture state until a confirmed rest:
+finger down or not, and is folded at a confirmed rest, with the gesture state
+re-entered until then unless the view follows the tail:
 its commit can take long enough for the next swipe to have begun, and WebKit
 reports neither that finger nor its scroll until the commit is over. That
 covers the chunk a short opening window reveals right after its history

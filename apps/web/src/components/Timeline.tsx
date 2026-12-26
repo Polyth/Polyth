@@ -4219,13 +4219,19 @@ export default function Timeline({
       // and touch WebKit, which scrolls off the main thread, reports neither
       // that finger nor its scroll until the commit is over. The scroll write
       // would then land in the new gesture and be dropped, leaving the reader
-      // a whole chunk of history above where they were. The gesture state is
-      // re-entered so the hold is folded at a confirmed rest (armTouchRest).
+      // a whole chunk of history above where they were. The hold is folded at
+      // a confirmed rest (armTouchRest). For a reader away from the tail the
+      // gesture state is re-entered until then; a view that follows goes on
+      // following, since the hold leaves every row at its layout offset: with
+      // the engine off, a live turn would slide under the composer for as long
+      // as each chunk is held, and spring back after it.
       if (byTouch && holdUnderTouch(el)) {
         noteScroll(`reveal rows=${el.childElementCount} held${signedPx(touchHold.current)}${touchActive.current ? " under touch" : ""}`);
         if (!touchActive.current) {
-          touchActive.current = true;
-          touchScrolled.current = true;
+          if (!following.current) {
+            touchActive.current = true;
+            touchScrolled.current = true;
+          }
           armTouchRest();
         }
       } else {
@@ -4314,7 +4320,7 @@ export default function Timeline({
   revealEarlierStep.current = () => {
     const el = ref.current;
     if (!el || start === 0 || el.clientHeight <= 0 || el.scrollTop > el.clientHeight) return;
-    if (touchActive.current || anchor.current !== null) return;
+    if (touchActive.current || touchHold.current !== 0 || anchor.current !== null) return;
     reveal(grownLimit(rows.length, windowLimit, TIMELINE_AUTO_CHUNK));
   };
   useEffect(() => {
@@ -4327,7 +4333,7 @@ export default function Timeline({
   fillWindowStep.current = () => {
     const el = ref.current;
     if (!el || el.clientHeight <= 0 || document.documentElement.hasAttribute("data-launch")) return;
-    if (touchActive.current || anchor.current !== null || timelineLiftRunning(el)) return;
+    if (touchActive.current || touchHold.current !== 0 || anchor.current !== null || timelineLiftRunning(el)) return;
     const head = locateWindowHead(rows.map((row) => row.id), openingHead.current ?? []) ?? start;
     const target = Math.max(head, windowStart(rows.length, fullWindow));
     const next = Math.max(target, start - TIMELINE_AUTO_CHUNK);
