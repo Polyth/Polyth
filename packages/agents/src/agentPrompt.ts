@@ -332,7 +332,7 @@ export function composeAgentPrompt(
   }
   if (wake.unheard?.length) {
     // Their words, as much as today's input: the run they were sent to never started.
-    lines.push("", "The user wrote this earlier and it never reached you, because that run could not start. Take it as said before anything below; if the input below repeats it, answer once:");
+    lines.push("", "The user wrote this earlier and, as far as Polyth knows, it never reached you: that run could not start. Take it as said before anything below. If this conversation or your notes show that it did arrive, do not act on it twice; if the input below repeats it, answer once:");
     for (const said of wake.unheard) {
       lines.push(`- (${formatWhen(said.at, zone)}${said.files ? `, with ${said.files} file${said.files === 1 ? "" : "s"} that did not arrive` : ""}) ${said.text}`);
     }

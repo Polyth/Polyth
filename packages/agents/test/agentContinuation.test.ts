@@ -2647,6 +2647,7 @@ test("a start that failed before anything was sent is tried again; one whose pro
   const told = sent.at(-1)!.text;
   assert.match(told, /never reached you[^\n]*\n- \(.*\) My dog is called Brioche/);
   assert.match(told, /Input from the user:\nWhat are my pets called\?/);
+  assert.match(told, /do not act on it twice/, "a prompt nobody confirmed may have arrived after all");
   assert.ok(told.indexOf("My dog is called Brioche") < told.indexOf("Input from the user:"), "as said before this message");
   assert.doesNotMatch(told, /Mirabelle[\s\S]*never reached|never reached[\s\S]*Mirabelle/, "what did arrive is not repeated");
   await say(agent.id, "And again?", { continuation: "new" });
