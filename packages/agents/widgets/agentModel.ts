@@ -48,6 +48,33 @@ const LEVEL_RANK: Readonly<Record<AgentPermissionLevelDto, number>> = { ask: 0, 
 export const agentLevelAtLeast = (current: AgentPermissionLevelDto | undefined, level: AgentPermissionLevelDto): boolean =>
   current !== undefined && LEVEL_RANK[current] >= LEVEL_RANK[level];
 
+/** What an agent runs on: its model and the harness that model belongs to. */
+export interface AgentRoute { model?: ExecutionModel; harness: HarnessSelection }
+
+/** The harness a route runs on, as the server resolves it: the pinned one,
+ *  else the model's own. Undefined = the project's default. */
+export const routeHarnessId = (route: AgentRoute): string | undefined =>
+  route.harness.mode === "pinned" ? route.harness.harnessId : route.model?.harnessId;
+
+/** A model is chosen together with its harness; none = the harness's default. */
+export const routeWithModel = (route: AgentRoute, model: ExecutionModel | undefined): AgentRoute => {
+  const harnessId = model?.harnessId ?? routeHarnessId(route);
+  return { ...(model ? { model } : {}), harness: harnessId ? { mode: "pinned", harnessId } : { mode: "auto" } };
+};
+
+/** Another harness cannot run the model chosen on this one, so it is let go. */
+export const routeWithHarness = (route: AgentRoute, harness: HarnessSelection): AgentRoute => ({
+  ...(route.model && harness.mode === "pinned" && harness.harnessId === routeHarnessId(route) ? { model: route.model } : {}),
+  harness,
+});
+
+export const sameRoute = (a: AgentRoute, b: AgentRoute): boolean =>
+  routeHarnessId(a) === routeHarnessId(b)
+  && a.model?.providerID === b.model?.providerID && a.model?.modelID === b.model?.modelID && a.model?.variant === b.model?.variant;
+
+export const routeOfTask = (task: Pick<ScheduleTaskDto, "model" | "harness">): AgentRoute =>
+  ({ ...(task.model ? { model: task.model } : {}), harness: task.harness ?? { mode: "auto" } });
+
 export interface AgentDraftState {
   name: string;
   description: string;
@@ -56,6 +83,8 @@ export interface AgentDraftState {
   projectId: string;
   model?: ExecutionModel;
   harness: HarnessSelection;
+  /** The same choice of model and harness stands in the agent's composer. */
+  composerRoute: boolean;
   /** Highest priority first. */
   backups: BackupModelDraft[];
   permissions: PermissionChoice;
@@ -106,6 +135,7 @@ export function emptyDraft(projectId: string): AgentDraftState {
     color: "blue",
     projectId,
     harness: { mode: "auto" },
+    composerRoute: false,
     backups: [],
     permissions: "inherit",
     charter: "",
@@ -155,6 +185,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     projectId: task.projectId,
     ...(task.model ? { model: task.model } : {}),
     harness: task.harness ?? { mode: "auto" },
+    composerRoute: task.composerRoute === true,
     backups: backupsOf(task.fallbackModels ?? []),
     permissions: task.permissions ?? "inherit",
     charter: task.prompt,
@@ -319,6 +350,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     approvals: draft.approvalAction === "wait" ? null : { timeoutMinutes: draft.approvalMinutes, onTimeout: draft.approvalAction },
     model: draft.model ?? null,
     harness: draft.harness.mode === "pinned" ? draft.harness : null,
+    composerRoute: draft.composerRoute,
     fallbackModels: backupModelsOf(draft),
     permissions: draft.permissions === "inherit" ? null : draft.permissions,
     heartbeat: heartbeat ?? null,

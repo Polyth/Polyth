@@ -27,6 +27,7 @@ import { AGENT_ICON_IDS } from "../src/agentPrompt.ts";
 import { beatsPerDay, CHECKLIST_LIMIT, clockOf, HEARTBEAT_STEPS } from "../src/agentHeartbeat.ts";
 import { intervalLabel } from "./agentText.ts";
 import { defaultWeeklyView, validateCadenceView, viewToCadence } from "../src/cadenceView.ts";
+import { takeRouteChange } from "./agentActions.ts";
 import AgentGlyph from "./AgentGlyph.tsx";
 import { formatWake } from "./agentTime.ts";
 import {
@@ -37,7 +38,10 @@ import {
   newEventTrigger,
   type AgentDraftState,
   type ContextMode,
-  type ExecutionModel,
+  routeHarnessId,
+  routeWithHarness,
+  routeWithModel,
+  type AgentRoute,
   type PermissionChoice,
 } from "./agentModel.ts";
 import PlannerProjectPicker from "./PlannerProjectPicker.tsx";
@@ -121,6 +125,55 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+/** What an agent runs on: the catalog, the picker and the harness tabs the
+ *  chat composer uses. In the agent's settings and in its own composer. */
+export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, direction = "down" }: {
+  projectId: string;
+  spaceId?: string;
+  route: AgentRoute;
+  onChange: (next: AgentRoute) => void;
+  host?: WebPackageHost;
+  direction?: "up" | "down";
+}) {
+  const globalModels = useStore((state) => state.models);
+  const globalAgents = useStore((state) => state.agents);
+  const chosenHarnessId = routeHarnessId(route);
+  const catalog = useRuntimeCatalog(null, globalModels, globalAgents, {
+    ...(spaceId ? { spaceId } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(chosenHarnessId ? { harnessId: chosenHarnessId } : {}),
+  });
+  const harnessId = chosenHarnessId ?? catalog.harnessId;
+  const models = useMemo(
+    () => harnessId ? catalog.models.filter((candidate) => !candidate.harnessId || candidate.harnessId === harnessId) : catalog.models,
+    [catalog.models, harnessId],
+  );
+  return (
+    <ModelPicker
+      models={models}
+      {...(harnessId ? { harnessId } : {})}
+      {...(route.model ? { value: route.model } : {})}
+      emptyLabel={tr("agents.modelDefault")}
+      direction={direction}
+      catalogLoading={catalog.discovery.state === "pending"}
+      header={host ? (
+        <host.ui.Slot
+          slot="modelPicker.header"
+          context={{
+            ...(spaceId ? { spaceId } : {}),
+            ...(projectId ? { projectId } : {}),
+            harnessSelection: route.harness,
+            ...(harnessId ? { resolvedHarnessId: harnessId } : {}),
+            pendingHarnessSelection: route.harness,
+            onSelectHarness: (selection: HarnessSelection) => onChange(routeWithHarness(route, selection)),
+          }}
+        />
+      ) : undefined}
+      onPick={(model) => onChange(routeWithModel(route, model))}
+    />
+  );
+}
+
 function eventLogLabel(entry: AgentEventLogEntryDto): string {
   const count = entry.count;
   if (entry.outcome === "fired") return tr("agents.logFiredValue", { count });
@@ -180,6 +233,7 @@ export default function AgentEditor({
     : (Object.entries(ROTATE_PRESETS).find(([, percent]) => percent === draft.rotateAtPercent)?.[0] ?? "custom");
   const [advanced, setAdvanced] = useAdvanced();
   const advancedId = useId();
+  const composerRouteId = useId();
   // A freshly issued webhook URL is shown once: bring it into view.
   const wakesRef = useRef<HTMLDivElement>(null);
   const hookKey = Object.keys(hookUrls).join(",");
@@ -194,34 +248,18 @@ export default function AgentEditor({
   }, [hookKey]);
   const set = <K extends keyof AgentDraftState>(key: K, value: AgentDraftState[K]) => onChange({ ...draft, [key]: value });
 
-  const project = projects.find((item) => item.id === draft.projectId);
+  const spaceId = projects.find((item) => item.id === draft.projectId)?.spaceId;
   const allSessions = useStore((state) => state.sessions);
   const projectSessions = useMemo(
     () => allSessions.filter((session) => session.projectId === draft.projectId && session.status !== "archived"),
     [allSessions, draft.projectId],
   );
 
-  // Execution route: the same catalog and picker the composer uses.
-  const globalModels = useStore((state) => state.models);
-  const globalAgents = useStore((state) => state.agents);
-  const spaceId = project?.spaceId;
-  const selectedHarnessId = draft.harness.mode === "pinned" ? draft.harness.harnessId : undefined;
-  const routeCatalog = useRuntimeCatalog(null, globalModels, globalAgents, {
-    ...(spaceId ? { spaceId } : {}),
-    ...(draft.projectId ? { projectId: draft.projectId } : {}),
-    ...(selectedHarnessId ? { harnessId: selectedHarnessId } : {}),
-  });
-  const catalogHarnessId = selectedHarnessId ?? routeCatalog.harnessId ?? draft.model?.harnessId;
-  const executionModels = useMemo(
-    () => catalogHarnessId
-      ? routeCatalog.models.filter((candidate) => !candidate.harnessId || candidate.harnessId === catalogHarnessId)
-      : routeCatalog.models,
-    [routeCatalog.models, catalogHarnessId],
-  );
-  const pickModel = (ref?: ExecutionModel) => {
-    if (!ref) return;
-    onChange({ ...draft, model: ref, ...(ref.harnessId ? { harness: { mode: "pinned", harnessId: ref.harnessId } } : {}) });
-  };
+  // The composer may have changed the route since these settings were edited.
+  useEffect(() => {
+    const route = task && !readOnly && draft.projectId === task.projectId ? takeRouteChange(task, draft) : null;
+    if (route) onChange({ ...draft, model: route.model, harness: route.harness });
+  }, [task]);
 
   const editableView: EditableCadenceView | null = draft.view.mode === "once" || draft.view.mode === "weekly" || draft.view.mode === "monthly"
     ? draft.view
@@ -386,29 +424,30 @@ export default function AgentEditor({
             <div className="agent-field">
               <span className="agent-field-label">{tr("agents.model")}</span>
               <div className="agent-model">
-                <ModelPicker
-                  models={executionModels}
-                  {...(catalogHarnessId ? { harnessId: catalogHarnessId } : {})}
-                  {...(draft.model ? { value: draft.model } : {})}
-                  catalogLoading={routeCatalog.discovery.state === "pending"}
-                  header={host ? (
-                    <host.ui.Slot
-                      slot="modelPicker.header"
-                      context={{
-                        ...(spaceId ? { spaceId } : {}),
-                        ...(draft.projectId ? { projectId: draft.projectId } : {}),
-                        harnessSelection: draft.harness,
-                        ...(catalogHarnessId ? { resolvedHarnessId: catalogHarnessId } : {}),
-                        pendingHarnessSelection: draft.harness,
-                        onSelectHarness: (selection: HarnessSelection) => set("harness", selection),
-                      }}
-                    />
-                  ) : undefined}
-                  onPick={pickModel}
+                <AgentRoutePicker
+                  projectId={draft.projectId}
+                  {...(spaceId ? { spaceId } : {})}
+                  route={draft}
+                  {...(host ? { host } : {})}
+                  onChange={(route) => onChange({ ...draft, model: route.model, harness: route.harness })}
                 />
               </div>
             </div>
           </div>
+          {/* A repository agent's route is written in its file. */}
+          {!readOnly && (
+            <div className="agent-composer-route">
+              <div className="agent-wake-head">
+                <span className="agent-wake-title" id={composerRouteId}>{tr("agents.composerRoute")}</span>
+                <Switch
+                  checked={draft.composerRoute}
+                  labelledBy={composerRouteId}
+                  onChange={(on) => set("composerRoute", on)}
+                />
+              </div>
+              <p className="agent-wake-note">{tr("agents.composerRouteHint")}</p>
+            </div>
+          )}
           {advanced && (
             <BackupModels
               draft={draft}

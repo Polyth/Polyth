@@ -8,9 +8,9 @@ import type { PackageIntent } from "@polyth/web-sdk/package-intents";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { setUiError } from "../../../apps/web/src/store.ts";
 import { deletePlannerTask } from "./plannerTaskActions.ts";
-import { draftFromTask, draftToInput } from "./agentModel.ts";
+import { draftFromTask, draftToInput, routeOfTask, sameRoute, type AgentRoute } from "./agentModel.ts";
 import { newestReportAt } from "./agentLive.ts";
-import { dropAgent, optimistic, putAgent, refreshAgents, requestAgentPage, type AgentTab } from "./agentsStore.ts";
+import { agentsSnapshot, dropAgent, optimistic, putAgent, refreshAgents, requestAgentPage, type AgentTab } from "./agentsStore.ts";
 
 /** The page that shows agents in place of Chat. */
 export const AGENTS_PAGE_ID = "agents";
@@ -214,6 +214,43 @@ export async function renameAgent(agent: ScheduleTaskDto, title: string): Promis
   } catch (cause) {
     return fail(cause);
   }
+}
+
+const routeWrites = new Map<string, Promise<boolean>>();
+/** The route an agent had before the composer changed it, until its settings have seen the change. */
+const routesBefore = new Map<string, AgentRoute>();
+
+/** Choose what the agent runs on, from its composer. Choices are saved one
+ *  after another, so the last one made is the one that stays. */
+export function setAgentRoute(agent: ScheduleTaskDto, route: AgentRoute): Promise<boolean> {
+  const write = async (): Promise<boolean> => {
+    const before = routeOfTask(agentsSnapshot().agents?.find((item) => item.id === agent.id) ?? agent);
+    const harness = route.harness.mode === "pinned" ? route.harness : undefined;
+    try {
+      await optimistic(agent.id, { model: route.model, harness }, () => api.scheduleUpdate(agent.id, { model: route.model ?? null, harness: harness ?? null }));
+      if (!routesBefore.has(agent.id)) routesBefore.set(agent.id, before);
+      return true;
+    } catch (cause) {
+      return fail(cause);
+    }
+  };
+  const saved = (routeWrites.get(agent.id) ?? Promise.resolve(true)).then(write);
+  routeWrites.set(agent.id, saved);
+  void saved.then(() => { if (routeWrites.get(agent.id) === saved) routeWrites.delete(agent.id); });
+  return saved;
+}
+
+/** Words go out on the route shown: false when the choice being saved was refused. */
+export const agentRouteSaved = (agentId: string): Promise<boolean> => routeWrites.get(agentId) ?? Promise.resolve(true);
+
+/** The route unsaved settings should follow: the composer changed the one they
+ *  began with. Settings with a choice of their own keep it. Asked once per change. */
+export function takeRouteChange(agent: ScheduleTaskDto, draft: AgentRoute): AgentRoute | null {
+  const before = routesBefore.get(agent.id);
+  if (!before || routeWrites.has(agent.id)) return null;
+  routesBefore.delete(agent.id);
+  const now = routeOfTask(agent);
+  return sameRoute(draft, before) && !sameRoute(draft, now) ? now : null;
 }
 
 /** A paused copy, so two agents never wake for the same job by accident. */

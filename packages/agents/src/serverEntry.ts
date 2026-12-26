@@ -628,6 +628,7 @@ export function scheduleRoutes(deps: {
       ...(input.whenFull === "new-session" || input.whenFull === "compact" ? { whenFull: input.whenFull } : {}),
       ...(input.keepWarm === "off" || input.keepWarm === "auto" ? { keepWarm: input.keepWarm } : {}),
       ...(input.conversations === "manual" || input.conversations === "auto" ? { conversations: input.conversations } : {}),
+      ...(typeof input.composerRoute === "boolean" ? { composerRoute: input.composerRoute } : {}),
       ...(input.rotateAt !== undefined ? { rotateAt: Number(input.rotateAt) } : {}),
       ...(input.budget === null ? { budget: null } : budgetOf(input.budget) ? { budget: budgetOf(input.budget)! } : {}),
       ...(Array.isArray(input.eventTriggers) ? { eventTriggers: input.eventTriggers } : {}),

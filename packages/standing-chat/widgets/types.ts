@@ -103,7 +103,7 @@ export interface StandingSending {
 }
 
 /** What the owner adds to the field; the rest of it is the same for every counterpart. */
-export interface StandingField extends Pick<LeanComposerProps, "menu" | "chip" | "lastSent" | "disabled"> {
+export interface StandingField extends Pick<LeanComposerProps, "menu" | "chip" | "controls" | "lastSent" | "disabled"> {
   /** Called as the words go out: how, when it is not the usual way. */
   take?(text: string, attachments: readonly AttachmentRef[]): StandingSending | undefined;
 }

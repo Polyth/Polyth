@@ -4,9 +4,10 @@
 // `.composer-card` the chat draws, so every theme recipe that shapes the chat's
 // composer shapes this one; the full Composer stays a singleton bound to the
 // active chat. `files` adds the way to attach some, `voice` the dictation
-// package's mic, `menu` more ways for the words to go and `chip` the one chosen.
+// package's mic, `menu` more ways for the words to go and `chip` the one chosen;
+// `controls` stand under the field, like the chat's model and harness.
 // The person's own send shortcut sends; composing text never does.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { WebComposerProps } from "@polyth/web-sdk";
 import { Icon } from "../icons.tsx";
 import { tr } from "../i18n/index.ts";
@@ -39,13 +40,15 @@ export interface LeanComposerProps extends WebComposerProps {
   menu?: { label: string; entries: readonly MenuEntry[] };
   /** The way chosen for them, above the field until it is taken off or they are sent. */
   chip?: ComposerChip | null;
+  /** The owner's own controls, in a row under the field. */
+  controls?: ReactNode;
   /** What was sent last: the arrow up in an empty field brings it back. */
   lastSent?(): string | undefined;
 }
 
 export interface ComposerChip { icon: LucideIcon; label: string; removeLabel: string; onRemove(): void }
 
-export default function LeanComposer({ value, onChange, onSend, placeholder, label, maxLength, disabled, inputRef, className, files, voice, menu, chip, lastSent }: LeanComposerProps) {
+export default function LeanComposer({ value, onChange, onSend, placeholder, label, maxLength, disabled, inputRef, className, files, voice, menu, chip, controls, lastSent }: LeanComposerProps) {
   const form = useRef<HTMLFormElement | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [sending, setSending] = useState(false);
@@ -150,6 +153,7 @@ export default function LeanComposer({ value, onChange, onSend, placeholder, lab
             <span className="send-plane" aria-hidden="true"><Icon.send /></span>
           </button>
         </div>
+        {controls && <div className="lean-composer-controls">{controls}</div>}
       </div>
     </form>
   );

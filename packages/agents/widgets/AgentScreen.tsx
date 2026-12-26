@@ -20,7 +20,7 @@ import {
 import { optimistic, onAgentPageRequest, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
   agentName, deliverAgentMessage, deleteAgent, duplicateAgent, markAgentRead, openAgent, pauseAgent, runAgent,
-  changeQueuedMessage, sendQueuedMessages, setAsideForNextWake, stopAgent,
+  agentRouteSaved, changeQueuedMessage, sendQueuedMessages, setAgentRoute, setAsideForNextWake, stopAgent,
 } from "./agentActions.ts";
 import { agentLive } from "./agentLive.ts";
 import { agentAttention } from "./agentFailure.ts";
@@ -31,6 +31,8 @@ import { useStore, setUiError } from "../../../apps/web/src/store.ts";
 import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
 import { AgentStandingMark } from "./AgentGlyph.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
+import { AgentRoutePicker } from "./AgentEditor.tsx";
+import { routeOfTask } from "./agentModel.ts";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
 import AgentMemoryTab from "./AgentMemoryTab.tsx";
 import AgentPlan from "./AgentPlan.tsx";
@@ -343,6 +345,8 @@ export default function AgentScreen({
   /** The person's words to the agent, and whether they wait behind the run at work. */
   const post = useCallback(async (text: string, options: Parameters<typeof deliverAgentMessage>[2]) => {
     const atWork = !!liveRef.current.running;
+    // A model chosen a moment ago is what these words are for.
+    if (!(await agentRouteSaved(agentRef.current.id))) throw new Error("route not saved");
     const result = await deliverAgentMessage(agentRef.current, text || undefined, options);
     return atWork ? { queued: true } : result;
   }, []);
@@ -618,8 +622,24 @@ export default function AgentScreen({
     fresh: { icon: NewChatIcon, label: tr("agents.way.fresh") },
     older: { icon: ReplyIcon, label: tr("agents.way.olderValue", { name: way?.to === "older" ? way.label : "" }) },
   };
+  const project = useStore((state) => state.projectRegistry.projects.find((item) => item.id === agent.projectId));
+  const projectRoot = project?.path ?? null;
   const field: StandingField = {
     disabled: blocked,
+    // Asked for in the agent's settings. A repository agent's route is written in its file.
+    ...(agent.composerRoute && !repository ? {
+      controls: (
+        <AgentRoutePicker
+          key={agent.id}
+          projectId={agent.projectId}
+          {...(project?.spaceId ? { spaceId: project.spaceId } : {})}
+          route={routeOfTask(agent)}
+          {...(host ? { host } : {})}
+          direction="up"
+          onChange={(route) => void setAgentRoute(agent, route)}
+        />
+      ),
+    } : {}),
     menu: { label: tr("agents.way.menu"), entries: [{
       id: "later", icon: ClockIcon, label: tr("agents.way.laterAction"), detail: tr("agents.way.laterDetail"),
       onSelect: () => { setWay({ to: "later" }); },
@@ -641,7 +661,6 @@ export default function AgentScreen({
     },
   };
 
-  const projectRoot = useStore((state) => state.projectRegistry.projects.find((project) => project.id === agent.projectId)?.path ?? null);
   const doing = running ? stepDoing(running, projectRoot) : "";
   const openMatter = useCallback((sessionId: string) => { void host?.conversation.openSession(sessionId, { back: true }); }, [host]);
   const talk = useMemo<StandingProps["talk"]>(() => ({

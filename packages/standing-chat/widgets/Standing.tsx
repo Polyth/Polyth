@@ -466,7 +466,7 @@ export function Standing(props: StandingProps) {
     placeholder: hint ?? (questions > 0 ? tr("standing.ownWords") : placeholder),
     ...(maxLength ? { maxLength } : {}),
     ...(inbox ? { files: { ...inbox, ...(aim === "new" ? { off: tr("standing.aim.noFiles") } : {}), value: files, onChange: setFiles, dropOn: root } } : {}),
-    ...(menuOf() ? { menu: menuOf()! } : {}), ...(own?.lastSent ? { lastSent: own.lastSent } : {}),
+    ...(menuOf() ? { menu: menuOf()! } : {}), ...(own?.lastSent ? { lastSent: own.lastSent } : {}), ...(own?.controls ? { controls: own.controls } : {}),
     chip: aims
       ? { icon: aimed ? ReplyIcon : BranchIcon, label: aimed?.matter.title ?? branch, removeLabel: tr("standing.aim.off"), onRemove: () => { setAim(null); setMissed(false); } }
       : own?.chip ?? null, disabled: own?.disabled ?? false,
