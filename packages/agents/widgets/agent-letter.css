@@ -43,8 +43,6 @@
 @media (prefers-reduced-motion: reduce) { .agent-letter-ring { display: none; } .agent-letter > .standing-balloon, .agent-letter > .standing-balloon > * { transition: none; } }
 
 /* ---- changed by hand --------------------------------------------------------------- */
-.agent-letter[data-editing] { inline-size: min(85%, var(--standing-prose)); }
-.standing[data-bubbles] .agent-letter[data-editing] > .agent-letter-form { inline-size: 100%; }
 .agent-letter-form { display: grid; gap: var(--space-1); min-inline-size: 0; font-size: var(--font-response); line-height: var(--font-response-lh); }
 .agent-letter-field { display: grid; grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--space-3); }
 .agent-letter-field > label { color: var(--muted); font-size: var(--font-label); }

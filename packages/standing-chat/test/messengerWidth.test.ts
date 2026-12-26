@@ -18,7 +18,9 @@ test("a stream of bubbles is as wide as the chat width says; words without bubbl
   const css = await styles();
   const words = "Every platform has its new version and nothing broke on the way. ".repeat(30);
   const fixture = (bubbles: boolean) => `<div style="block-size:700px"><div class="standing" ${bubbles ? "data-bubbles" : ""}><div class="standing-body"><div class="standing-main">
-    <div class="standing-scroll"><div class="standing-column standing-stream"><div class="standing-row"><div class="standing-turn"><div class="msg assistant standing-balloon"><p>${words}</p></div></div></div></div></div>
+    <div class="standing-scroll"><div class="standing-column standing-stream"><div class="standing-row"><div class="standing-turn"><div class="msg assistant standing-balloon"><p>${words}</p></div></div></div>
+      <div class="standing-row"><div class="standing-turn" id="short"><div class="msg assistant standing-balloon"><p>Done.</p></div><span class="standing-beside"><time>9:12</time><button type="button">.</button></span></div></div>
+      <div class="standing-row"><div class="msg user standing-you"><div class="bubble">${words}</div></div></div></div></div>
     <div class="standing-dock"><div class="standing-column"><div id="field">.</div></div></div>
   </div></div></div></div>`;
   const browser = await chromium.launch({ executablePath, headless: true });
@@ -29,17 +31,20 @@ test("a stream of bubbles is as wide as the chat width says; words without bubbl
       await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body data-chatwidth="${width}">${fixture(bubbles)}</body></html>`);
       return page.evaluate(() => {
         const wide = (selector: string) => Math.round(document.querySelector(selector)!.getBoundingClientRect().width);
-        return { field: wide("#field"), bubble: wide(".standing-turn"), spills: document.querySelector(".standing-scroll")!.scrollWidth > document.querySelector(".standing-scroll")!.clientWidth };
+        return { field: wide("#field"), stream: wide(".standing-row"), bubble: wide(".standing-balloon"), short: wide("#short > .standing-balloon"), own: wide(".standing-you > .bubble"), spills: document.querySelector(".standing-scroll")!.scrollWidth > document.querySelector(".standing-scroll")!.clientWidth };
       });
     };
     for (const [width, column] of [["normal", 768], ["wide", 1180], ["ultrawide", 1600]] as const) {
-      const { field, bubble, spills } = await measure(width, true);
+      const { field, stream, bubble, short, own, spills } = await measure(width, true);
       assert.ok(Math.abs(field - column) <= 2, `${width}: the field is ${field}px, the setting says ${column}px`);
-      assert.ok(Math.abs(bubble - column * 0.85) <= 16, `${width}: a long message is ${bubble}px of ${column}px`);
+      assert.equal(bubble, stream, `${width}: a long answer is ${bubble}px of ${stream}px`);
+      assert.equal(short, stream, `${width}: a short answer is ${short}px of ${stream}px`);
+      assert.ok(own <= stream * 0.85 + 1, `${width}: the person's message leaves a part free (${own}px of ${stream}px)`);
       assert.equal(spills, false, `${width}: nothing scrolls sideways`);
     }
     const narrow = await measure("ultrawide", true, 390);
     assert.ok(narrow.field <= 390 && !narrow.spills, "a window narrower than the setting keeps its margins");
+    assert.equal(narrow.bubble, narrow.stream, "on a phone an answer takes the whole column");
     const plain = await measure("wide", false);
     assert.ok(plain.field <= 42 * 16, `without bubbles the column stays a reading measure (${plain.field}px)`);
   } finally { await browser.close(); }

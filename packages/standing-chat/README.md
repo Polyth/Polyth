@@ -221,9 +221,9 @@ this repository takes these from here, never from the web app's private files.
 
 `bubbles` is the look of a messenger (`widgets/messenger.css`):
 
-- The stream and the field are as wide as Settings → Chat → Width says, and a
-  message takes at most 85% of it. Without `bubbles` the column keeps its reading
-  measure of 42rem.
+- The stream and the field are as wide as Settings → Chat → Width says, and the
+  counterpart's message takes all of it, a short one too; the person's own takes
+  at most 85%. Without `bubbles` the column keeps its reading measure of 42rem.
 - A day is one quiet word between messages. A press folds it to a line; the
   device remembers which are folded.
 - The counterpart's message is a bubble, its line under it: time and state in

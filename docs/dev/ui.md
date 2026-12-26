@@ -6869,8 +6869,8 @@ and lights it up, not to the report it closes, also in an earlier day. While
 the agent works the header speaks of the work and leads nowhere.
 
 The page is as wide as every chat: Settings → Chat → Width, also under Width in
-the page's menu where the window has room for it. A message takes at most 85% of
-that width.
+the page's menu where the window has room for it. The agent's message takes
+all of that width, a short one too; the person's own takes at most 85% of it.
 
 - **Why it no longer wakes.** A failure streak or the daily limit stopped
   the agent: a message in the place of that run says so, names how it ended, and
