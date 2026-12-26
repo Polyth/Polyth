@@ -1080,6 +1080,50 @@ test("a phone opens a long chat on the rows near its tail; the rest of its windo
   });
 });
 
+test("a live chat goes on following its tail while the rest of a phone's window mounts", async () => {
+  await onPhone(async () => {
+    const t = await mountTimeline({ seed: ({ event, turn }) => [
+      ...longChat(60)({ event, turn }),
+      event("user/message", { text: "Run the suite." }),
+      event("turn/started", { turnId: "live" }),
+      event("tool/call", { callId: "suite", tool: "bash", input: { command: "npm test" } }),
+    ] });
+    try {
+      const el = t.timeline();
+      const step = [...el.querySelectorAll<HTMLElement>(":scope > .activity-group")].at(-1)!;
+      // The live line changes its height in place; the browser reports a range
+      // that shrank under the view as a scroll.
+      const resize = (tall: boolean) => act(async () => {
+        step.classList.toggle("test-late-growth", tall);
+        el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
+      });
+      const nextChunk = async () => {
+        for (let waited = 0; touchHold(el) === 0; waited += 20) {
+          assert.ok(waited < TIMELINE_FILL_MS * 3, "the next rows mount");
+          await t.wait(20);
+        }
+      };
+      await resize(true);
+      const top = step.getBoundingClientRect().top;
+      for (const chunk of [1, 2]) {
+        await nextChunk();
+        await resize(false);
+        assert.ok(Math.abs(step.getBoundingClientRect().top - top) < 1, `chunk ${chunk}: a line that got shorter lowers no row`);
+        await resize(true);
+        assert.ok(Math.abs(step.getBoundingClientRect().top - top) < 1, `chunk ${chunk}: nor does it move when it is taller again`);
+        await act(async () => { while (touchHold(el) !== 0) await sleep(20); });
+        assert.ok(Math.abs(step.getBoundingClientRect().top - top) < 1, `chunk ${chunk}: nor once the rows above are taken in`);
+      }
+      await nextChunk();
+      await t.push(t.event("assistant/message", { partId: "live-text", text: LONG }));
+      assert.notEqual(touchHold(el), 0, "the text arrived while rows mount above");
+      assert.equal(el.scrollTop, t.maxScrollTop(), "and is in view at once, not when they are done");
+    } finally {
+      await t.cleanup();
+    }
+  });
+});
+
 test("a finger on the chat holds the rest of the window back until it rests", async () => {
   await onPhone(async () => {
     const t = await mountTimeline({ seed: longChat(35) });
