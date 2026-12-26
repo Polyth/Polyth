@@ -167,6 +167,9 @@ export interface ThreadCandidate {
   key?: string;
   /** That exchange's run is still at work. */
   running?: boolean;
+  /** When the last run that sent a prompt into it started: a compaction
+   *  before that was already answered with the standing instructions. */
+  toldAt?: number;
 }
 
 export interface ThreadInput {
@@ -273,13 +276,17 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   if (limit !== undefined && input.now - candidate.at > limit) {
     return { continue: false, reason: session.mixed && input.now - candidate.at <= FOLLOW_UP_WINDOW_MS ? "topic-changed" : "idle" };
   }
-  // A compaction may have summarised the charter away: repeat it. A rolling
-  // agent also repeats it when the occupancy is unknown.
+  // A compaction may have summarised the charter away: repeat it, once. A
+  // rolling agent also repeats it when the occupancy is unknown. A session that
+  // is only full still holds everything: told to start over, the agent
+  // would take what was said in it for lost.
+  const lost = window?.compaction?.active === true
+    || (compacted && !(candidate.toldAt !== undefined && candidate.toldAt > window!.compaction!.lastAt!));
   const unknown = typeof fraction !== "number" || !Number.isFinite(fraction);
   return {
     continue: true,
     sessionId: candidate.sessionId,
-    resendCharter: compacted || (rolling && (unknown || full)),
+    resendCharter: lost || (rolling && unknown),
     ...(full && compacting ? { compactFirst: true } : {}),
   };
 }

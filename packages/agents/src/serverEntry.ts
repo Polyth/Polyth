@@ -432,6 +432,12 @@ export async function chooseThread(
       };
     }
   }
+  if (candidate) {
+    const { sessionId } = candidate;
+    const told = (task.history ?? []).flatMap((record) =>
+      record.sessionId === sessionId && record.runId !== input.excludeRunId && record.promptBytes !== undefined ? [record.startedAt] : []);
+    if (told.length) candidate.toldAt = Math.max(...told);
+  }
   const session = candidate ? await sessionOf(task, candidate.sessionId) : undefined;
   const thread: ThreadInput = {
     mode,
@@ -1760,12 +1766,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
+  /** Conversations `compactWhenFull` is at work on, by `spaceKey`. */
+  const compacting = new Set<string>();
   /** Compact a conversation set to be compacted when it is full, once a run in
    *  it has ended: the next run then finds room, and none waits for the
    *  summary. A message that comes meanwhile is queued by the session behind
    *  the compaction. Never rejects. */
   const compactWhenFull = async (task: ScheduleTask, sessionId: string): Promise<void> => {
     if (task.whenFull !== "compact" || contextModeOf(task) !== "dedicated-session") return;
+    // Before anything is awaited: a run that starts now must know of it.
+    const mark = spaceKey(task, sessionId);
+    compacting.add(mark);
     try {
       const { decision } = await chooseThread(task, { continuation: "auto", personal: false, now: Date.now() }, threadSessionOf);
       if (!schedule || !decision.continue || !decision.compactFirst || decision.sessionId !== sessionId) return;
@@ -1785,6 +1796,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       }
     } catch (error) {
       console.warn("[schedule] could not compact an agent's session", error instanceof Error ? error.message : error);
+    } finally {
+      compacting.delete(mark);
     }
   };
 
@@ -1859,6 +1872,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // Automatic conversations decide when the run starts, not when a
         // waiting message queued: the person was never shown a promise.
         const automatic = task.conversations === "auto" && mode === "new-session-per-run";
+        // Asked on both sides of the read: the compaction may end during it.
+        const summarised = () => compacting.has(spaceKey(task, task.lastSessionId));
+        const before = summarised();
         const choice = await chooseThread(task, {
           continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
           ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
@@ -1868,7 +1884,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         key = currentKey;
         if (decision.continue) {
           sessionId = decision.sessionId;
-          continuing = !decision.resendCharter;
+          // Queued behind the compaction of a full session, the message
+          // arrives after the standing instructions were summarised away.
+          continuing = !decision.resendCharter && !(decision.compactFirst && (before || summarised()));
           continued = true;
           watched = automatic && personal;
           key = choice.candidate?.key ?? currentKey;

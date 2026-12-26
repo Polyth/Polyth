@@ -72,7 +72,8 @@ test("an agent that compacts keeps its session and repeats the charter", () => {
     mode: "rolling", continuation: "auto", personal: false, now: 0, currentKey: "k",
     candidate: { sessionId: "s", at: 0, key: "k" }, session, ...(whenFull ? { whenFull } : {}),
   });
-  assert.deepEqual(decide(window(0.7), "compact"), { continue: true, sessionId: "s", resendCharter: true, compactFirst: true });
+  assert.deepEqual(decide(window(0.7), "compact"), { continue: true, sessionId: "s", resendCharter: false, compactFirst: true },
+    "full, but nothing in it was summarised away yet");
   assert.deepEqual(decide(window(0.2, 5), "compact"), { continue: true, sessionId: "s", resendCharter: true });
   assert.deepEqual(decide(window(0.2, 5)), { continue: false, reason: "compacted" });
 });
@@ -205,6 +206,7 @@ async function harness(t: { after(fn: () => void): void }, opts: { compact: bool
   const logs = new Map<string, SessionEvent[]>();
   const sent: Array<{ sessionId: string; text: string }> = [];
   const compacted: string[] = [];
+  let compactedAt: number | undefined;
   const append = (sessionId: string, type: string, data: JsonObject): SessionEvent => {
     const log = logs.get(sessionId) ?? [];
     logs.set(sessionId, log);
@@ -222,7 +224,7 @@ async function harness(t: { after(fn: () => void): void }, opts: { compact: bool
       append(sessionId, "turn/stopped", { reason: "completed" });
       return { turnId: "t" };
     },
-    ...(opts.compact ? { async compact(sessionId: string) { compacted.push(sessionId); } } : {}),
+    ...(opts.compact ? { async compact(sessionId: string) { compacted.push(sessionId); compactedAt = Date.now(); } } : {}),
   };
   const services = new Map<string, unknown>(Object.entries(opts.services ?? {}).map(([id, value]) => [serverServiceKey(id).id, value]));
   const host = {
@@ -240,7 +242,7 @@ async function harness(t: { after(fn: () => void): void }, opts: { compact: bool
     store: {
       projection: async (id: string) => logs.has(id) ? {
         id, projectId: "prj", status: "idle", title: "Agent session", model: { providerID: "anthropic", modelID: "claude" },
-        contextWindow: { source: "native", updatedAt: 1, fraction: opts.fraction, usedTokens: opts.fraction * 200_000, limitTokens: 200_000 },
+        contextWindow: { source: "native", updatedAt: 1, fraction: opts.fraction, usedTokens: opts.fraction * 200_000, limitTokens: 200_000, ...(compactedAt ? { compaction: { active: false, lastAt: compactedAt } } : {}) },
       } : undefined,
       events: async (id: string, afterSeq = 0) => (logs.get(id) ?? []).filter((event) => event.seq > afterSeq),
     },

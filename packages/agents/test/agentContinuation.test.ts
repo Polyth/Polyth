@@ -117,7 +117,7 @@ test("a rolling agent has no idle window, repeats the charter when unsure and ma
   assert.deepEqual(threadDecision(base), { continue: true, sessionId: "s", resendCharter: false });
   assert.deepEqual(threadDecision({ ...base, session: {} }), { continue: true, sessionId: "s", resendCharter: true });
   assert.deepEqual(threadDecision({ ...base, whenFull: "compact", session: { contextWindow: { fraction: 0.7 } } }),
-    { continue: true, sessionId: "s", resendCharter: true, compactFirst: true });
+    { continue: true, sessionId: "s", resendCharter: false, compactFirst: true });
   assert.deepEqual(threadDecision({ ...base, continuation: "new" }), { continue: false, reason: "asked" });
   assert.deepEqual(threadDecision({ ...base, candidate: { sessionId: "s", at: 0 } }), { continue: false, reason: "instructions-changed" },
     "a rolling session without a recorded key is started over, as before");
@@ -148,7 +148,7 @@ test("a cell grown by 60 000 tokens rotates even at a low fraction of a large wi
     assert.equal(threadDecision(cellInput(59_999, 0, { mode })).continue, true, mode);
   }
   assert.deepEqual(threadDecision(cellInput(61_000, 0, { mode: "rolling", whenFull: "compact" })),
-    { continue: true, sessionId: "s", resendCharter: true, compactFirst: true });
+    { continue: true, sessionId: "s", resendCharter: false, compactFirst: true });
   const unmeasured = (fraction: number) => cellInput(0, 0, { session: { purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction } } });
   assert.equal(threadDecision(unmeasured(0.5)).continue, true, "without a token count only the fraction counts");
   assert.deepEqual(threadDecision(unmeasured(0.6)), FULL);
@@ -181,6 +181,12 @@ test("a session just compacted is not compacted again until it has grown", () =>
     });
   };
   assert.deepEqual(threadDecision(compacted(2_000)), { continue: true, sessionId: "s", resendCharter: true });
+  const told = compacted(2_000);
+  const after = (toldAt: number) => threadDecision({ ...told, candidate: { ...told.candidate!, toldAt } });
+  assert.deepEqual(after(6), { continue: true, sessionId: "s", resendCharter: false }, "the charter came after it already");
+  assert.deepEqual(after(4), { continue: true, sessionId: "s", resendCharter: true });
+  assert.deepEqual(threadDecision({ ...told, candidate: { ...told.candidate!, toldAt: 6 }, session: { ...told.session!, contextWindow: { ...told.session!.contextWindow!, compaction: { active: true, lastAt: 5 } } } }),
+    { continue: true, sessionId: "s", resendCharter: true }, "one is under way: the message arrives after it");
   assert.deepEqual(threadDecision(compacted(60_000)), { continue: true, sessionId: "s", resendCharter: true, compactFirst: true });
 });
 
@@ -1378,11 +1384,15 @@ test("a fresh agent never compacts on its own; a compacted exchange gets the cha
   await say(agent.id, "Second");
   assert.equal(sent[1]!.sessionId, "ses2", "a full session means a new conversation, not a compaction");
   assert.equal(agents.runsOf(agent.id)[0]!.fresh, "context-full");
-  states.set("ses2", { fraction: 0.2, compactedAt: 5 });
+  states.set("ses2", { fraction: 0.2, compactedAt: Date.now() });
+  await new Promise((resolve) => setTimeout(resolve, 5));
   await say(agent.id, "Third");
   assert.equal(sent[2]!.sessionId, "ses2");
   assert.match(sent[2]!.text, /^You review merged pull requests/, "the charter again after a compaction");
   assert.equal(agents.runsOf(agent.id)[0]!.continued, true);
+  await say(agent.id, "Fourth");
+  assert.equal(sent[3]!.sessionId, "ses2");
+  assert.match(sent[3]!.text, /^Wake:/, "once: the session holds it again");
 });
 
 test("files reach the session with the message; bad ones are refused before anything runs", async (t) => {
@@ -2321,9 +2331,12 @@ test("a full conversation is compacted after its run, and the next message does 
   states.set("ses1", { fraction: 0.9 });
   await say(agent.id, "Second");
   assert.deepEqual(sent.map((item) => item.sessionId), ["ses1", "ses1"], "sent before anything was compacted");
+  assert.match(sent[1]!.text, /^Wake:/, "a full session has forgotten nothing: it is not told to start over");
+  assert.doesNotMatch(sent[1]!.text, /Notes from your previous runs/);
   await until(() => compactions === 1);
   await say(agent.id, "Third");
   assert.equal(sent.length, 3, "the session queues it behind its compaction; the run does not wait");
+  assert.match(sent[2]!.text, /^You review merged pull requests/, "it arrives after the summary, so it brings the charter");
 });
 
 test("journal notes reach a new session's prompt without their secrets", async (t) => {
