@@ -2312,6 +2312,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
     return sessionIds.length;
   };
+  /** A removed account takes its agents with it: none wakes again, and what
+   *  they are doing ends. They are off first, so a stop that fails leaves
+   *  nothing that starts by itself. */
+  const stopForAccount = async (userId: string): Promise<void> => {
+    const theirs = (schedule?.list() ?? []).filter((task) => task.ownerUserId === userId);
+    for (const task of theirs) schedule!.setEnabled(task.id, false);
+    const stopped = await Promise.allSettled(theirs.map((task) => stopRuns(task)));
+    const working = stopped.filter((result) => result.status === "rejected");
+    if (working.length) throw new AggregateError(working.map((result) => result.reason), `${working.length} agent(s) could not be stopped`);
+  };
 
   const agentsTool = createAgentsTool({
     service: facade,
@@ -2328,7 +2338,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
-  let accountRemoval: { dispose(): void } | null = null;
+  let accountRemoval: Disposable[] = [];
   let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
   let stopPresses: (() => void) | null = null;
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
@@ -2447,11 +2457,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       warmTimer = setInterval(() => { void keepWarm().catch((error) => console.error("[schedule] keep-alive failed", error)); }, 30_000);
       warmTimer.unref?.();
       schedule.start();
-      // An account's agents' memory ends with it, like the notes the memory package holds.
-      accountRemoval?.dispose();
-      accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
-        eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
-          (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))) ?? null;
+      // An account's agents stop with it, before its chats go: a run would write
+      // new ones. Their memory ends after, like the notes the memory package holds.
+      for (const subscription of accountRemoval) subscription.dispose();
+      const removal = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS);
+      accountRemoval = removal ? [
+        removal.subscribe(({ userId }) => stopForAccount(userId), { first: true }),
+        removal.subscribe(({ userId }) =>
+          eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
+            (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))),
+      ] : [];
       stopSubscription?.dispose();
       stopSubscription = host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe((event) =>
         onTurnStopped(event).catch((error) => console.error("[schedule] session event failed", error))) ?? null;
@@ -2491,8 +2506,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
     },
     async onDisable() {
-      accountRemoval?.dispose();
-      accountRemoval = null;
+      for (const subscription of accountRemoval) subscription.dispose();
+      accountRemoval = [];
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
       await purposeRegistration?.dispose();

@@ -1002,6 +1002,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
   // While `hold.on`, a sent turn starts and waits for `release`.
   const hold = { on: false };
   const holding: Array<(text: string) => void> = [];
+  const aborted: string[] = [];
   const append = (sessionId: string, type: string, data: JsonObject): SessionEvent => {
     const log = logs.get(sessionId) ?? [];
     logs.set(sessionId, log);
@@ -1035,6 +1036,10 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
       if (hold.on) holding.push(end);
       else end(replies.shift() ?? `Answer ${n}\nReport: update — answer ${n}`);
       return { turnId: `t${n}` };
+    },
+    async abort(sessionId: string) {
+      aborted.push(sessionId);
+      append(sessionId, "turn/stopped", { reason: "aborted" });
     },
   };
   const services = new Map<string, unknown>(Object.entries(provided).map(([name, value]) => [serverServiceKey(name).id, value]));
@@ -1125,7 +1130,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
   const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
   t.after(() => cells.release());
   return {
-    sessions, services, append, agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
+    sessions, services, append, agents, sent, aborted, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
 }
 
 test("what a compaction drops from an agent's session is kept in its memory", async (t) => {
@@ -2343,6 +2348,37 @@ test("a note a forgotten conversation left for the next wake reaches no prompt",
   assert.doesNotMatch(sent[1]!.text, /zorblat/);
   await say(agent.id); // its own wake, which would carry the note
   assert.doesNotMatch(sent[2]!.text, /zorblat/);
+});
+
+test("an account that is being removed stops its agents before anything of theirs is erased", async (t) => {
+  const heard: Array<{ tell: (event: { userId: string }) => unknown; first: boolean }> = [];
+  const { agents, sent, hold, aborted, settled, until } = await host(t, {
+    "server.account-removed": {
+      subscribe: (tell: (event: { userId: string }) => unknown, options?: { first?: boolean }) => {
+        heard.push({ tell, first: options?.first === true });
+        return { dispose() {} };
+      },
+    },
+  });
+  const make = (ownerUserId: string) => fresh(agents, { ownerUserId, manualOnly: false });
+  const [working, waiting, someoneElses] = [make("u"), make("u"), make("v")];
+  hold.on = true;
+  await agents.runNow(working.id, { input: "Find a train" });
+  await until(() => sent.length === 1);
+  await agents.runNow(working.id, { input: "And the return?" }); // waits for the run
+
+  for (const { tell } of heard.filter((listener) => listener.first)) await tell({ userId: "u" });
+  await until(() => agents.runsOf(working.id)[0]!.status !== "running");
+  assert.deepEqual(aborted, ["ses1"]);
+  assert.equal(agents.runsOf(working.id)[0]!.stopped, true);
+  assert.deepEqual([working, waiting, someoneElses].map(({ id }) => agents.get(id)!.enabled), [false, false, true]);
+
+  hold.on = false;
+  for (const task of agents.list()) if (task.nextRunAt !== null) task.nextRunAt = Date.now();
+  assert.equal(await agents.tick(), 1);
+  await settled(someoneElses.id);
+  assert.equal(sent.length, 2, "only the other person's agent woke");
+  assert.equal(agents.runsOf(someoneElses.id)[0]!.status, "ok");
 });
 
 test("an agent whose owner's account was removed keeps no record and reads no memory", async (t) => {

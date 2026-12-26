@@ -203,6 +203,7 @@ import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
+import { createAccountRemoval } from "./accountRemoval.ts";
 import { limitsForUser, projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { setProjectPlacementRoot } from "./projectResourceAuthority.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
@@ -3049,13 +3050,8 @@ export async function boot(opts: BootOptions = {}) {
   // before the silence stop.
   const toolQuiet = createToolQuietBus({ projection: (sessionId) => store.projection(sessionId) });
   services.provide(SERVER_TOOL_QUIET_BUS, toolQuiet.service);
-  const accountRemovedListeners = new Set<(event: { userId: string }) => void | Promise<void>>();
-  services.provide(SERVER_ACCOUNT_REMOVAL_BUS, {
-    subscribe(listener) {
-      accountRemovedListeners.add(listener);
-      return { dispose: () => { accountRemovedListeners.delete(listener); } };
-    },
-  });
+  const accountRemoval = createAccountRemoval();
+  services.provide(SERVER_ACCOUNT_REMOVAL_BUS, accountRemoval.bus);
   const personDataMeasures = new Set<(userId: string) => number | Promise<number>>();
   services.provide(SERVER_PERSON_DATA_VOLUME, {
     contribute(measure) {
@@ -3951,7 +3947,7 @@ export async function boot(opts: BootOptions = {}) {
   /** Everything that was this one person's: nothing is handed to anyone, because
    *  nobody but them could ever open it (Spaces §14.5). Their private chats and
    *  rooms go first, while their ownership can still be read. */
-  const erasePerson = async (userId: string): Promise<{ failed: number }> => {
+  const erasePerson = (userId: string): Promise<{ failed: number }> => accountRemoval.run(userId, async () => {
     const { failed } = await erasePrivateChats(userId, {
       projects,
       deleteChat: async (session) => { await spaceServices(spaceGateway.resolveInternal(session.spaceId)).sessions.delete?.(session.id); },
@@ -3966,16 +3962,9 @@ export async function boot(opts: BootOptions = {}) {
     // The person's connected accounts, secrets and enablement go with them.
     people.removePerson(userId);
     // Package-granted access (paired phones…) and package-held personal data
-    // such as memory notes end with the account.
-    const packages = await Promise.all([...accountRemovedListeners].map((listener) =>
-      Promise.resolve()
-        .then(() => listener({ userId }))
-        .then(() => 0, (error: unknown) => {
-          console.error("[polyth] package account removal listener failed", error);
-          return 1;
-        })));
-    return { failed: failed + packages.reduce<number>((sum, one) => sum + one, 0) };
-  };
+    // such as memory notes end with the account: those packages hear next.
+    return { failed };
+  });
   // A restart interrupts a chat that is working or waiting on its person; a
   // question left unanswered for half a day does not hold updates forever.
   const STALE_WAIT_MS = 12 * 60 * 60_000;

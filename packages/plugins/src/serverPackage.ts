@@ -309,7 +309,9 @@ export interface ServerAccountRemovedEvent {
 }
 
 export interface ServerAccountRemovalBus {
-  subscribe(listener: (event: ServerAccountRemovedEvent) => void | Promise<void>): Disposable;
+  /** `first`: before the person's chats are erased, for what still works in
+   *  their name and would write new ones. The rest hears after. */
+  subscribe(listener: (event: ServerAccountRemovedEvent) => void | Promise<void>, options?: { first?: boolean }): Disposable;
 }
 
 export const SERVER_ACCOUNT_REMOVAL_BUS =
