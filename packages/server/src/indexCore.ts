@@ -84,6 +84,7 @@ import {
   isJoinedSpaceId,
   SERVER_PERSON_DATA_VOLUME,
   type WorkspaceCheckpointService,
+  SERVER_PERSON_NAME,
   SERVER_PERSON_NOTICES,
   SERVER_VOICE_NOTICES,
   SERVER_CALENDAR_SOURCES,
@@ -202,7 +203,7 @@ import { assistRoutes } from "./routes/assist.ts";
 import { launchTimelineRoutes } from "./routes/launchTimelines.ts";
 import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
-import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
+import { createSessionSharingService, personPromptName, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
 import { createAccountLifecycle } from "./accountLifecycle.ts";
@@ -3066,6 +3067,7 @@ export async function boot(opts: BootOptions = {}) {
   const accountLifecycle = createAccountLifecycle();
   services.provide(SERVER_ACCOUNT_ACCESS, accountLifecycle.access);
   services.provide(SERVER_ACCOUNT_REMOVAL_BUS, accountLifecycle.removal);
+  services.provide(SERVER_PERSON_NAME, personPromptName);
   const personDataMeasures = new Set<(userId: string) => number | Promise<number>>();
   services.provide(SERVER_PERSON_DATA_VOLUME, {
     contribute(measure) {

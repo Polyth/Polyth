@@ -521,6 +521,15 @@ test("notifier: a package that claims a session's turns reports them itself", as
   assert.deepEqual([sent[3]!.title, sent[3]!.body, sent[3]!.key], ["Stock", words, "agent:report:run-2"]);
 });
 
+test("a notification with a speaker reads as that one's message: its name, then all its words", () => {
+  const words = `Morning, Ana! For today: ${"find out why the builds drop · ".repeat(3)}done`;
+  const said = buildPushPayload("completed", { sessionId: "s", sessionTitle: "Run 12", title: "Night watch", content: words });
+  assert.equal(said.title, "Night watch");
+  assert.equal(said.body, words, "not cut at the short bound of a status");
+  const secret = buildPushPayload("completed", { sessionId: "s", sessionTitle: "x", title: "Bot token=abc123", content: "password: hunter2" });
+  assert.doesNotMatch(`${secret.title} ${secret.body}`, /abc123|hunter2/);
+});
+
 test("notifier binds pending request identity and quick answers to attention pushes", async () => {
   const sent: PushPayload[] = [];
   const notifier = createPushNotifier({

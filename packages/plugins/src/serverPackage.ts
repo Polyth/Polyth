@@ -333,6 +333,12 @@ export interface ServerAccountRemovalBus {
   subscribe(listener: (event: ServerAccountRemovedEvent) => void | Promise<void>): Disposable;
 }
 
+/** What a person asked to be called (Settings → Users), made safe to stand in
+ *  a prompt. Undefined when the person has no name or accounts are not in use.
+ *  Only for words addressed to that same person. */
+export const SERVER_PERSON_NAME =
+  serverServiceKey<(userId: string) => string | undefined>("server.person-name");
+
 export const SERVER_ACCOUNT_REMOVAL_BUS =
   serverServiceKey<ServerAccountRemovalBus>("server.account-removed");
 

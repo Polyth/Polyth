@@ -137,14 +137,14 @@ test("an alert reaches the agent's owner: the run's session has no owner of its 
   const { agents, settled, provide } = await harness(t, { spc: ["u-ida"] }, "Disk is at 94%.\nReport: alert — disk / at 94%");
   const notified: Array<{ sessionId: string; input: unknown }> = [];
   provide(SESSION_ATTENTION_SERVICE.id, { waitingForPerson() {}, notify: (sessionId: string, input: unknown) => notified.push({ sessionId, input }) });
-  const owned = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", prompt: "Watch the disk.", kind: "every", everyMinutes: 60 });
+  const owned = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", title: "Night watch", prompt: "Watch the disk.", kind: "every", everyMinutes: 60 });
   await agents.runNow(owned.id);
   await settled(owned.id);
   const run = agents.runsOf(owned.id)[0]!;
   assert.equal(run.signal, "alert");
   assert.deepEqual(notified, [{
     sessionId: run.sessionId,
-    input: { kind: "completed", statusText: "Needs you: disk / at 94%", key: run.runId, title: "Agent", recipient: { userId: "u-ida" } },
+    input: { kind: "completed", statusText: "disk / at 94%", key: run.runId, title: "Night watch", recipient: { userId: "u-ida" } },
   }]);
 
   // An ownerless (system) agent names nobody; the host keeps whatever owner the session has.

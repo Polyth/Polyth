@@ -240,8 +240,8 @@ test("an exhausted daily limit says the spend and the limit, never \"4 of 2\"", 
 test("the protocol says the headline shows above the message, so the message does not repeat it", () => {
   // The page shows the headline over the report; a body that opens by saying
   // it again reads twice.
-  assert.match(REPORT_INSTRUCTIONS, /headline is shown above your message, so do not open the message by restating it/);
-  assert.match(REPORT_REMINDER, /do not restate it/);
+  assert.match(REPORT_INSTRUCTIONS, /it opens your message on your page, so never repeat it there/);
+  assert.match(REPORT_REMINDER, /do not repeat it there/);
 });
 
 test("the notebook keeps a person's prose and drops the oldest notes first", () => {

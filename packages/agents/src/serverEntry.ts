@@ -27,6 +27,7 @@ import {
   SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
+  SERVER_PERSON_NAME,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   AGENT_EVENT_SOURCES,
@@ -47,7 +48,8 @@ import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.
 import { createLibrarian, keepsCells, LIBRARIAN_DAILY_CALLS, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
 import type { AgentMemoryOverviewDto, AgentSegmentDto } from "@polyth/session/web-api";
 import { createAgentBook } from "./book.ts";
-import { createAgentMatters, runWords } from "./agentMatters.ts";
+import { createAgentMatters, localeOf } from "./agentMatters.ts";
+import { noticeWords } from "./agentNotice.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
@@ -68,7 +70,6 @@ import {
   spendInLastDay,
   composeAgentPrompt,
   composeResumePrompt,
-  failureWords,
   RUN_RESUMED_EVENT,
   createScheduleService,
   DEFAULT_ROTATE_AT,
@@ -1916,8 +1917,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
       if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
       const recalled = await unlessCancelled(recallFor(task, wake, sessionId, createdSession, handover?.sessionId), cancel);
+      const personName = wake.opensDay && task.ownerUserId ? host.services.get(SERVER_PERSON_NAME)?.(task.ownerUserId) : undefined;
       const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
-        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(personName ? { personName } : {}), ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
       const sender = sessions;
       const target = sessionId;
@@ -2288,25 +2290,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (!attention?.notify || !sessionId) return;
     // The run's session was started by server work, not typed by a person,
     // so it has no notification owner of its own: the agent's owner is told.
-    const from = { title: task.title?.trim() || "Agent", ...(task.ownerUserId ? { recipient: { userId: task.ownerUserId } } : {}) };
-    if (reason === "tripped") {
-      attention.notify(sessionId, {
-        kind: "failed",
-        statusText: `Stopped and will not wake until you resume it: ${failureWords(run)}`,
-        key: `tripped:${run.runId}`,
-        ...from,
-      });
-      return;
-    }
-    if (reason === "failed") {
-      attention.notify(sessionId, { kind: "failed", statusText: `Did not finish: ${failureWords(run)}`, key: `failed:${run.runId}`, ...from });
-      return;
-    }
     attention.notify(sessionId, {
-      kind: "completed",
-      statusText: runWords(task, run),
-      key: run.runId,
-      ...from,
+      kind: reason === "report" ? "completed" : "failed",
+      statusText: noticeWords(run, reason, localeOf(task, run.headline ? [run.headline] : [])),
+      // The agent speaks, so the notification carries its name and no other.
+      title: task.title?.trim() || "Agent",
+      key: reason === "report" ? run.runId : `${reason}:${run.runId}`,
+      ...(task.ownerUserId ? { recipient: { userId: task.ownerUserId } } : {}),
     });
   };
   const abortForAgent = async (sessionId: string): Promise<void> => {
@@ -2436,6 +2426,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
           notify: notifyRun,
+          dayOpened: matters.dayOpened,
         });
       }
       matters.load();

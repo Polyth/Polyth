@@ -24,6 +24,7 @@ import type { LoopFileResult } from "./loops.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "./agentFile.ts";
 import { budgetExceeded, failureStreakReached, pendingFeedback, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
 import { computeNextBeat, validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
+import { opensDay } from "./agentMorning.ts";
 import { addDuty, changeDuty, dropDuty, relayDuties, setDuties, type AgentDuty } from "./agentDuties.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
 import {
@@ -212,6 +213,8 @@ export interface ScheduleRunRecord {
   carried?: AgentWakeNote[];
   /** `Next wake:` lines this run (a conversation with the person) set aside. */
   setAside?: string[];
+  /** It could say the day's hello to its owner (see `opensDay`). */
+  opensDay?: boolean;
   /** The person's verdict on this run's report. */
   feedback?: AgentRunFeedback;
   /** The person stopped this run: not a failure of the agent. */
@@ -1052,6 +1055,8 @@ export interface ScheduleServiceOptions {
    *  agent's notify policy, a failure streak stopped the agent, or the run
    *  did not finish and only the person can clear what stopped it. */
   notify?: (task: ScheduleTask, run: ScheduleRunRecord, reason: "report" | "tripped" | "failed") => void;
+  /** One of this person's agents already sent its morning notice that day. */
+  dayOpened?: (ownerUserId: string, at: number) => boolean;
   /** Waits before a refused start is tried again (see `START_RETRY_CODES`);
    *  empty never retries. */
   startRetryDelaysMs?: readonly number[];
@@ -2271,9 +2276,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       ...(chainDepth ? { chainDepth } : {}),
       ...(closing ? { closing: true } : {}),
     };
+    if (!personal(start) && !closing && opensDay(task, tasks, startedAt) && !opts.dayOpened?.(task.ownerUserId!, startedAt)) rec.opensDay = true;
     const wake: AgentWake = {
       trigger,
       at: rec.startedAt,
+      ...(rec.opensDay ? { opensDay: true } : {}),
       ...(late ? { late: true } : {}),
       ...(input ? { input } : {}),
       ...(note ? { note } : {}),

@@ -16,6 +16,7 @@ import { dayOf } from "@polyth/standing-chat";
 import type { ServerVoiceNotices, TurnContextInput } from "@polyth/plugins";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
 import { openNeeds, sameNeed } from "./agentReport.ts";
+import { saidHello } from "./agentMorning.ts";
 import { AGENT_MATTER_PURPOSE } from "./agentSession.ts";
 import { agentTimeZone } from "./book.ts";
 import { RUN_RESUMED_EVENT } from "./runSettlement.ts";
@@ -56,17 +57,9 @@ type NoticePress = Parameters<Parameters<NonNullable<ServerVoiceNotices["onActio
 type NoticeAnswer = Awaited<ReturnType<Parameters<NonNullable<ServerVoiceNotices["onAction"]>>[1]>>;
 
 /** No language is kept for an agent: its own words and its matters' names tell it. */
-export function localeOf({ title, prompt }: Pick<ScheduleTask, "title" | "prompt">, names: readonly string[]): string {
+export function localeOf({ title, prompt }: Pick<ScheduleTask, "title" | "prompt">, names: readonly string[]): "uk" | "en" {
   const words = [title, prompt, ...names].join(" ");
   return /[іїєґ]/i.test(words) || (/[а-я]/i.test(words) && !/[ыэъё]/i.test(words)) ? "uk" : "en";
-}
-
-/** A finished run as a notification says it, in the agent's language: its headline, and that it waits for the person when it does. */
-export function runWords(task: Pick<ScheduleTask, "title" | "prompt">, { headline, signal }: Pick<ScheduleRunRecord, "headline" | "signal">): string {
-  const uk = localeOf(task, headline ? [headline] : []) === "uk";
-  if (signal !== "alert") return headline ?? (uk ? "Є новини" : "Has an update");
-  if (!headline) return uk ? "Чекає на тебе" : "Needs you";
-  return `${uk ? "Чекає на тебе" : "Needs you"}: ${headline}`;
 }
 
 /** An agent that is paused or stopped has no day ahead, and a scheduled message is no agent. */
@@ -324,7 +317,8 @@ export function createAgentMatters(deps: AgentMattersDeps) {
     if (!account || !notices) return;
     const time = clockOf(task);
     const before = morningOf(task);
-    const morning = sweep && hasMorning(task) && morningDue(before, time);
+    // An agent that wrote its day itself, or is writing it now, sends no list of it too.
+    const morning = sweep && hasMorning(task) && morningDue(before, time) && !saidHello(task, time.now, time.timeZone);
     let notice: RemindNotice | null = null;
     if (matters.list().length) {
       const { sessions } = await deps.sessionsOf(task);
@@ -356,6 +350,12 @@ export function createAgentMatters(deps: AgentMattersDeps) {
   };
 
   return {
+    /** Whether one of the person's agents already sent its morning notice that day. */
+    dayOpened: (userId: string, now: number): boolean => deps.tasks().some((task) => {
+      if (task.ownerUserId !== userId) return false;
+      const told = morningOf(task);
+      return !!told && (told.at !== undefined || told.later !== undefined) && told.day === dayOf(now, agentTimeZone(task));
+    }),
     tools,
     mattersOf,
     /** One look at what waits for the agents' people. Never two at a time. */

@@ -817,10 +817,11 @@ export function sessionPrivacy(spaceId: string, sessionId: string): SessionPriva
  *  the block, quote out of it or start markup (`<>"\`/[]{}` and the like) becomes
  *  a space. Bounded like the account name itself (80 characters). */
 const MODEL_NAME_DROP = /[^\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f .,'\u2019()&+!?_-]/gu;
-const modelName = (who: SessionPerson): string => {
-  const clean = Array.from((who.name ?? "").replace(MODEL_NAME_DROP, " ").replace(/\s+/g, " ").trim()).slice(0, 80).join("").trim();
-  return JSON.stringify(clean || "A member");
-};
+const promptName = (name: string | undefined): string =>
+  Array.from((name ?? "").replace(MODEL_NAME_DROP, " ").replace(/\s+/g, " ").trim()).slice(0, 80).join("").trim();
+const modelName = (who: SessionPerson): string => JSON.stringify(promptName(who.name) || "A member");
+/** The same name for a package that words a prompt addressed to that person. */
+export const personPromptName = (userId: string): string | undefined => promptName(humanName(userId)) || undefined;
 
 /** The block telling the model who is speaking, who reads this chat and what it
  *  remembers here. Persisted before delivery like any model-visible fact. A

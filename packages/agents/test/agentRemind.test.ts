@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { JsonObject, RouteRequest, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { SERVER_TURN_STOPPED_BUS, SERVER_VOICE_NOTICES, SESSION_ATTENTION_SERVICE, serverServiceKey } from "@polyth/plugins";
-import { runWords } from "../src/agentMatters.ts";
 import registerPackage from "../src/serverEntry.ts";
 import type { ScheduleTask, ScheduleTaskInput } from "../src/index.ts";
 
@@ -287,11 +286,16 @@ test("the morning by «Notify me»: what is set aside only on every update and o
   assert.deepEqual(await bodies({}, (task) => { task.tripped = { at: 1, reason: "failures" } as unknown as ScheduleTask["tripped"]; }), []);
 });
 
-test("a finished run in the agent's language", () => {
-  const uk = { title: "Склад", prompt: "Стеж за залишками." };
-  const en = { title: "Stock", prompt: "Watch the stock." };
-  assert.equal(runWords(uk, { headline: "Замовити глину", signal: "alert" }), "Чекає на тебе: Замовити глину");
-  assert.equal(runWords(en, { headline: "Order clay", signal: "alert" }), "Needs you: Order clay");
-  assert.equal(runWords(en, { headline: "Order clay", signal: "update" }), "Order clay");
-  assert.deepEqual([runWords(uk, {}), runWords(en, {}), runWords(en, { signal: "alert" })], ["Є новини", "Has an update", "Needs you"]);
+test("the morning in its own words: an agent whose report opened the day sends no list, a quiet run leaves it the list", async (t) => {
+  const one = await server(t);
+  const run = { runId: "r2", status: "ok", signal: "update", opensDay: true, trigger: "schedule", startedAt: at("2026-12-22T07:30+02:00") };
+  one.task().history = [run, ...asked("Перевірити ключ npm")!] as unknown as ScheduleTask["history"];
+  await one.minute("2026-12-22T08:00+02:00");
+  assert.equal(one.notices.length, 0);
+  one.task().history![0]!.status = "running";
+  await one.minute("2026-12-22T08:01+02:00");
+  assert.equal(one.notices.length, 0, "it is writing it now");
+  Object.assign(one.task().history![0]!, { status: "ok", signal: "quiet" });
+  await one.minute("2026-12-22T08:02+02:00");
+  assert.deepEqual(one.notices.map(({ body }) => body), ["Привіт! На сьогодні: Перевірити ключ npm"]);
 });
