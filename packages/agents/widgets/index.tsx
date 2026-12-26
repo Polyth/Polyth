@@ -15,7 +15,7 @@ import AgentSessionChip, { AgentPageBack } from "./AgentSessionChip.tsx";
 import AgentFutureApproval, { type PolicyEffect } from "./AgentFutureApproval.tsx";
 import { bindAgentsHost } from "./agentsStore.ts";
 import { agentProjectStatusSource } from "./agentProjectStatus.ts";
-import { AGENTS_PAGE_ID, openAgentIntent, openAgentsHome } from "./agentActions.ts";
+import { AGENTS_PAGE_ID, openAgentIntent, openAgentNotice, openAgentsHome } from "./agentActions.ts";
 import { AGENT_MATTER_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
@@ -120,6 +120,7 @@ export default defineWebPackage((host) => () => {
     // ...and their work still shows on the project's icon, in agents' terms.
     ...(host.sessions.contributeProjectStatus ? [host.sessions.contributeProjectStatus(agentProjectStatusSource)] : []),
     bindAgentsHost(host),
+    ...(host.sessions.registerNoticeOpener ? [host.sessions.registerNoticeOpener({ open: (notice) => openAgentNotice(host, notice) })] : []),
     // One pressed while Polyth was closed waits for this.
     onPackageIntent("agents", (intent) => { openAgentIntent(host, intent); }),
   ];

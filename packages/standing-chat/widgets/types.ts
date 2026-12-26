@@ -189,6 +189,8 @@ export interface StandingProps {
   empty?: ReactNode;
   /** Go there now; a new object goes again. */
   target?: (StandingTarget & { back?: StandingReturn }) | null;
+  /** Go to the end of the conversation, from wherever the reader is; a new object goes again. */
+  latest?: object | null;
   /** For the owner's styles: `.standing[data-kind="coach"]`. */
   kind?: string;
   /** One of the palette's names, for the mark. */

@@ -122,13 +122,15 @@ export interface StandingPaneProps extends Pick<StandingProps, "talk" | "thinkin
   expecting: boolean;
   scroll: RefObject<StandingScroll | null>;
   landing: RefObject<Landing | null>;
+  /** Set while the reader is being taken to the end. */
+  ending: RefObject<object | null>;
   onPlace(place: StandingScrollState): void;
   place: StandingScrollState;
   onRetry(): void;
 }
 
 export function StandingPane({
-  state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, onPlace, onAbove, place, onRetry, folds,
+  state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, ending, onPlace, onAbove, place, onRetry, folds,
 }: StandingPaneProps) {
   const { stream, kinds, labels, who, compose, projectId, bubbles } = useStanding();
   const scroller = useRef<HTMLDivElement>(null);
@@ -175,10 +177,12 @@ export function StandingPane({
       present.here = true;
       const { place: was } = stream;
       now.open(!news && was && Date.now() - was.at < SAME_VISIT_MS ? was : null);
+      if (ending.current) now.follow();
     } else if (mine && mine !== last.current.mine) {
       now.follow();
     } else {
-      if (answer && entryKey(answer) !== last.current.answer) now.read(placeOf(column.current!, { id: answer.id, day: today }));
+      // On the way to the end an answer is not stopped at its first line.
+      if (!ending.current && answer && entryKey(answer) !== last.current.answer) now.read(placeOf(column.current!, { id: answer.id, day: today }));
       now.settle();
     }
     last.current = { mine, answer: answer && entryKey(answer) };

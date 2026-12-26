@@ -340,6 +340,31 @@ export function Standing(props: StandingProps) {
   // The owner sends the reader somewhere: a link, a notification, a page beside the stream.
   useEffect(() => { if (target) quietly(jump(target, target.back)); }, [target, jump]);
 
+  // Or to the end: a notification is about the newest. What came with it may
+  // still be on its way, so the end is kept until this reading is here.
+  const ending = useRef<object | null>(props.latest ?? null);
+  const newest = props.latest;
+  useEffect(() => {
+    if (!newest) return;
+    const mine = ending.current = {};
+    toConversation();
+    closeList();
+    at.close();
+    if (!beside) history.setOpen(false);
+    before.current = null;
+    setAway(null);
+    landing.current?.done(false);
+    landing.current = null;
+    stream.place = null;
+    // Not drawn yet: it opens at the end by itself (StandingPane).
+    scroll.current?.follow();
+    draw();
+    void stream.refresh().catch(() => undefined).then(() => {
+      // After the drawing of what this reading brought.
+      setTimeout(() => { if (ending.current === mine) ending.current = null; });
+    });
+  }, [newest]);
+
   // Or to a matter, or to the list of them: a notice. What is over by now is known only after a new reading.
   const show = props.matters?.show;
   const shows = useRef<object | null>(null);
@@ -619,7 +644,7 @@ export function Standing(props: StandingProps) {
                 <div className="standing-under" inert={listed === "open"}>
                 <StandingPane
                   state={state} today={today} shown={shown} talk={talk} thinking={thinking} lead={lead} gist={gist} empty={empty} awaits={awaits}
-                  asked={asked} expecting={expecting} scroll={scroll} landing={landing} onPlace={setPlace} onAbove={setAbove} place={place} onRetry={onRetry} folds={folds}
+                  asked={asked} expecting={expecting} scroll={scroll} landing={landing} ending={ending} onPlace={setPlace} onAbove={setAbove} place={place} onRetry={onRetry} folds={folds}
                 />
                 </div>
                 {listed && (

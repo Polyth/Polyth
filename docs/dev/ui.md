@@ -3728,6 +3728,10 @@ it to the project's chats (`apps/web/src/projectStatusSources.ts`, covered by
 package. Agents reports each agent under its navigator row's state
 (`packages/agents/widgets/agentProjectStatus.ts`): working, waiting on you,
 stopped or an unread alert, an unread report; a quiet check counts nothing.
+`host.sessions.registerNoticeOpener({ open })` shows a pressed notification of a
+session the package started (`origin.source` is its id) on the package's own
+page; `open({ sessionId, projectId })` returns false to leave it to Chat
+(`apps/web/src/noticeLanding.ts`, covered by `apps/web/test/noticeLanding.test.ts`).
 `host.sessions.registerKind({ purpose, label, icon, surface })` gives the chats
 a package starts with that `purpose` (`ConversationSeed.purpose` on
 `host.conversation.startNewSession`, carried in memory on the new-chat intent

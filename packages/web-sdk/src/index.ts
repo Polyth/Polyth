@@ -1889,6 +1889,15 @@ export interface ProjectStatusSource {
   subscribe(listener: () => void): Unregister;
 }
 
+/** Where the notifications of a package's own sessions lead
+ *  (`sessions.registerNoticeOpener`). */
+export interface NoticeOpenerDefinition {
+  /** Shows the page, at its newest; false (or a rejection) opens the session. */
+  open(notice: { sessionId: string; projectId: string }): boolean | Promise<boolean>;
+  /** Host-bound owner package id; package callers omit it. */
+  ownerPackageId?: string;
+}
+
 /** A kind of chat a package starts (`sessions.registerKind`). Its chats list
  *  among ordinary chats with the kind's icon, and opening one presents the
  *  kind's workspace surface over the chat; closing the surface reveals the
@@ -2412,6 +2421,10 @@ export interface WebPackageHost {
      *  own: an icon in the ordinary session lists and a surface they open in
      *  (see `SessionKindDefinition`). Optional for older hosts. */
     registerKind?(kind: SessionKindDefinition): Unregister;
+    /** Show a pressed notification of a session this package started (its
+     *  `origin.source` is the package id) on the package's own page, such as
+     *  an agent's, instead of the bare session. Optional for older hosts. */
+    registerNoticeOpener?(opener: NoticeOpenerDefinition): Unregister;
     /** Offer a way to group the session lists (their "Group by" menu).
      *  Optional for older hosts. */
     registerGrouping?(grouping: SessionGroupingDefinition): Unregister;

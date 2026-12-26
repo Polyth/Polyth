@@ -502,6 +502,16 @@ Where a tap goes depends on the page on screen:
   the way the inbox takes it (`openNotificationRecord`,
   `apps/web/src/notificationTarget.ts`). Boot restoration lands only on a chat
   of the Space it restores; the other Space's chat opens after hydration.
+
+  What a tap opens stands in front (`clearTheWay`,
+  `apps/web/src/noticeLanding.ts`): the navigator drawer, the phone's Workspace
+  menu and a package window close first, whatever was open when the person left.
+  A chat is shown at its newest message even when it is on screen already and
+  was scrolled up (`requestTimelineTail`). A notice whose `origin.source` names
+  a package that registered `host.sessions.registerNoticeOpener` is handed to
+  it: Agents shows the agent's page, at the end of its conversation, instead of
+  the run's bare session, which stays the fallback. The same holds for a row of
+  the inbox, an in-app card and a browser push.
 - **Everything else** (the app was not running, the hub or another server's
   page is on screen) returns to the bundled Connection Hub, which consumes the
   mapping and reconnects that saved server before the authenticated server

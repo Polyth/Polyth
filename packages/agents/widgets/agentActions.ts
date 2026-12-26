@@ -9,7 +9,7 @@ import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { setUiError } from "../../../apps/web/src/store.ts";
 import { deletePlannerTask } from "./plannerTaskActions.ts";
 import { draftFromTask, draftToInput, routeOfTask, sameRoute, type AgentRoute } from "./agentModel.ts";
-import { newestReportAt } from "./agentLive.ts";
+import { agentSessionIds, isScheduledMessage, newestReportAt } from "./agentLive.ts";
 import { agentsSnapshot, dropAgent, optimistic, putAgent, refreshAgents, requestAgentPage, type AgentTab } from "./agentsStore.ts";
 
 /** The page that shows agents in place of Chat. */
@@ -39,6 +39,18 @@ export function openAgentIntent(host: WebPackageHost, { projectId, intent }: Pac
   if (!id) return false;
   requestAgentPage(id, "conversation", matter ? { id: matter } : several ? "list" : undefined);
   return host.navigation.openPage?.(AGENTS_PAGE_ID, id, { projectId }) ?? false;
+}
+
+/** A pressed notification of one of an agent's runs: its conversation, at the
+ *  newest. False when no agent here owns the session. */
+export async function openAgentNotice(host: WebPackageHost, { sessionId }: { sessionId: string }): Promise<boolean> {
+  const owner = () => agentsSnapshot().agents?.find((agent) => !isScheduledMessage(agent) && agentSessionIds(agent).has(sessionId));
+  // A run begun since the list was read is not in it yet.
+  if (!owner()) await refreshAgents();
+  const agent = owner();
+  if (!agent) return false;
+  requestAgentPage(agent.id, "conversation", undefined, true);
+  return openAgent(host, agent);
 }
 
 /** The agents' home: what waits for the person, across projects. */

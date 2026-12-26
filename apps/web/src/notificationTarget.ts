@@ -7,11 +7,21 @@ import { notificationCentre, type NotificationCentre } from "./notificationCentr
 import { formatAppUrl } from "./router.ts";
 import { getSpacesState, switchSpace } from "./spaces.ts";
 import { openNoticeTarget } from "./noticeActions.ts";
+import { clearTheWay, openedByPackage } from "./noticeLanding.ts";
 import { openSettingsPage } from "./store.ts";
+import { requestTimelineTail } from "./timelineTail.ts";
 
-type Target = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings">;
+type Target = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings" | "origin">;
+
+/** Opens a notice's chat in front of everything, at its newest message. */
+export function openNoticeSession(sessionId: string, open: (sessionId: string) => Promise<void>): Promise<void> {
+  clearTheWay();
+  requestTimelineTail(sessionId);
+  return open(sessionId);
+}
 
 export function openNotificationRecord(record: Target, open: (sessionId: string) => Promise<void>): Promise<void> {
+  clearTheWay();
   if (record.settings) {
     const { pageId, itemId } = record.settings;
     openSettingsPage(pageId, itemId ? { itemId } : undefined);
@@ -20,7 +30,11 @@ export function openNotificationRecord(record: Target, open: (sessionId: string)
   const joined = record.joinedSpace;
   // A notice about a project and no chat (a package's reminder) opens the project.
   if (!joined && !record.sessionId && record.projectId) return openNoticeTarget({ projectId: record.projectId });
-  if (!joined || joined.id === getSpacesState().activeSpaceId) return open(record.sessionId);
+  if (!joined || joined.id === getSpacesState().activeSpaceId) {
+    const session = () => openNoticeSession(record.sessionId, open);
+    // An agent's run is read on the agent's page; its bare session is the fallback.
+    return record.origin && !joined ? openedByPackage(record).then((opened) => (opened ? undefined : session())) : session();
+  }
   return switchSpace(joined.id, formatAppUrl(record.projectId, record.sessionId));
 }
 
@@ -32,7 +46,7 @@ export function openNotifiedSession(
   centre: NotificationCentre = notificationCentre,
 ): Promise<void> {
   const record = centre.getState().items.findLast((item) => item.sessionId === sessionId);
-  return record ? openNotificationRecord(record, open) : open(sessionId);
+  return record ? openNotificationRecord(record, open) : openNoticeSession(sessionId, open);
 }
 
 /** "<Space> · <server>" of a joined Space's notice; the server once, when the

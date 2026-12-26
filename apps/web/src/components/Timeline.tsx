@@ -91,6 +91,7 @@ import {
   type PromptRailSide,
   type RailBox,
 } from "../promptRail.ts";
+import { onTimelineTailRequest } from "../timelineTail.ts";
 import { captureTimelineAnchor, loadTimelineAnchor, restoreScrollDelta, saveTimelineAnchor, type TimelineAnchor } from "../timelineAnchor.ts";
 import { noteScroll, signedPx } from "../scrollJournal.ts";
 import { useTimelineCompanion, useTimelineSessionId } from "../timelineSession.ts";
@@ -3111,6 +3112,15 @@ export default function Timeline({
     following.current = true;
     tailHold.current = null;
   }, []);
+
+  // A notification of this chat was pressed: its newest message is shown, even
+  // when the chat is on screen already and was scrolled up.
+  useEffect(() => onTimelineTailRequest((id) => {
+    if (id !== sessionId) return;
+    restoreRef.current = null;
+    takeTail();
+    settleView(true);
+  }), [sessionId, settleView, takeTail]);
 
   // Following goes on after a pause that moved nothing. The view stays where
   // it is; what arrived meanwhile glides in.

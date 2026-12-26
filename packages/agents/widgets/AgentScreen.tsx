@@ -152,6 +152,8 @@ export default function AgentScreen({
   const [tab, setTab] = useState<AgentTab>(asked?.tab ?? "conversation");
   /** Where a reminder leads: the page of a matter, or their list. */
   const [wanted, setWanted] = useState(asked?.matter);
+  /** A notification leads to the newest; a new object goes there again. */
+  const [latest, setLatest] = useState<object | null>(asked?.latest ? {} : null);
   const shown = useRef(agent.id);
   useEffect(() => {
     if (shown.current !== agent.id) {
@@ -159,6 +161,7 @@ export default function AgentScreen({
       const request = takeAgentPageRequest(agent.id);
       setTab(request?.tab ?? "conversation");
       setWanted(request?.matter);
+      setLatest(request?.latest ? {} : null);
       setAsk(null);
       setFeedback({});
       setAnswering(new Map());
@@ -173,6 +176,7 @@ export default function AgentScreen({
       const request = takeAgentPageRequest(agent.id);
       if (request?.tab) setTab(request.tab);
       if (request?.matter) { setMaterialsOpen(false); setWanted(request.matter); }
+      if (request?.latest) { setMaterialsOpen(false); setLatest({}); }
     });
     return () => { off(); };
   }, [agent.id]);
@@ -733,6 +737,7 @@ export default function AgentScreen({
           {...(host ? { matters: { open: openMatter, ...(wanted ? { show: wanted } : {}) } } : {})}
           empty={<AgentEmpty />}
           target={target}
+          latest={latest}
           onOverBack={() => setMaterialsOpen(false)}
           over={materialsOpen ? (
             <div className="agent-materials-over" role="dialog" aria-modal="true" aria-label={tr("agents.artifacts")}>
