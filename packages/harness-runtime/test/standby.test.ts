@@ -18,6 +18,8 @@ function fixture(options: { standby?: StandbyPolicy | false; holdWarm?: boolean 
     signedIn: true,
     cli: "1.0.0",
     revision: "r1",
+    /** Chats that get tools of their own, as an agent's runs do. */
+    kinds: new Map<string, string>(),
     grant: "/grants/a",
     privateSessions: false,
     releaseProven: true,
@@ -104,8 +106,8 @@ function fixture(options: { standby?: StandbyPolicy | false; holdWarm?: boolean 
         ...(actorUserId ? { actorUserId } : {}),
       };
     },
-    beforeCreate: async () => ({
-      launchRevision: state.revision,
+    beforeCreate: async (_provider, context) => ({
+      launchRevision: `${state.revision}${state.kinds.get(context.likeSessionId ?? context.sessionId!) ?? ""}`,
       launchEnv: { env: { GRANT: state.grant }, pathPrepend: [] },
     }),
     ...(options.standby === false ? {} : {
@@ -185,6 +187,26 @@ test("nothing waits until a harness was used, and the next chat that fits exactl
   assert.deepEqual([...f.ledger.keys()].filter((id) => id === "reserved-1"), [], "the chat owns it now");
   assert.equal(f.created[1]!.disposed, false);
   assert.deepEqual(f.pool.liveSessionIds("space-a", "fast").sort(), ["chat-1", "reserved-1"]);
+  await f.pool.dispose();
+});
+
+test("a process is prepared with the tools of the last chat's kind, and only a chat that has them itself takes it", async () => {
+  const f = fixture();
+  f.state.kinds.set("run-1", "agent");
+  await f.start({ id: "run-1", actor: "ann" });
+  await f.ready();
+  assert.equal(f.created[1]!.context.likeSessionId, "run-1");
+  // The next run of that kind: what its own id gets equals what was prepared.
+  f.state.kinds.set("reserved-1", "agent");
+  const run = await f.start({ id: "run-2", actor: "ann" });
+  assert.equal(run.claimed, "reserved-1");
+  assert.equal(run.runtime, f.created[1]);
+  await f.ready();
+  // An ordinary chat has no such tools, whatever the process resembles.
+  const chat = await f.start({ id: "chat-1", actor: "ann" });
+  assert.equal(chat.claimed, undefined);
+  assert.equal(chat.runtime.context.sessionId, "chat-1");
+  assert.equal(chat.runtime.context.likeSessionId, undefined);
   await f.pool.dispose();
 });
 

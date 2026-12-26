@@ -240,14 +240,14 @@ export function createAgentMatters(deps: AgentMattersDeps) {
     },
   })].map((contribution) => Object.assign(contribution, {
     // Offered in an agent's conversation and in its matters, not in every chat there is.
-    resolveCapabilities({ sessionId, projectId }: HarnessContext) {
+    resolveCapabilities({ sessionId, projectId, likeSessionId }: HarnessContext) {
       const forMatter = !/matter-(start|tell)$/.test(contribution.descriptor.id);
       const here = !sessionId
         // A runtime shared by the chats of a project: the call still decides.
         ? deps.tasks().some((task) => task.projectId === projectId)
         : forMatter
-          ? matterChats.has(sessionId) || (making.matter.has(projectId) && !agentOf(sessionId))
-          : agentOf(sessionId) !== undefined || (making.run.has(projectId) && !matterChats.has(sessionId));
+          ? matterChats.has(likeSessionId ?? sessionId) || (making.matter.has(projectId) && !agentOf(sessionId))
+          : agentOf(likeSessionId ?? sessionId) !== undefined || (making.run.has(projectId) && !matterChats.has(sessionId));
       return here ? [contribution.descriptor] : [];
     },
   }));

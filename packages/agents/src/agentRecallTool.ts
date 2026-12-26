@@ -143,7 +143,8 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
 
   return {
     descriptor,
-    resolveCapabilities: ({ sessionId, projectId }) => (deps.offered({ sessionId, projectId }) ? [descriptor] : []),
+    // A process kept ready is prepared for a run like the last one; who may call is decided below, by the chat itself.
+    resolveCapabilities: ({ sessionId, projectId, likeSessionId }) => (deps.offered({ sessionId: likeSessionId ?? sessionId, projectId }) ? [descriptor] : []),
     // It only reads what is this agent's own and partly in its prompt already, and
     // nobody is there to answer a card in a run on a schedule. As memory search does.
     autoApprove: ({ sessionId, projectId }) => sessionId !== undefined && deps.offered({ sessionId, projectId }),

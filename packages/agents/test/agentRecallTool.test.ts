@@ -62,6 +62,10 @@ test("it only reads, and only an agent's own chat is offered it", async (t) => {
     [await tool.autoApprove?.({ ...grant, sessionId: "now" }), await tool.autoApprove?.({ ...grant, sessionId: "a-project-chat" }), await tool.autoApprove?.(grant)],
     [true, false, false],
   );
+  // A process kept ready for a run is given the tool, which opens nothing: its own chat still decides who may call.
+  const waiting = { ...grant, sessionId: "a-project-chat", likeSessionId: "now" };
+  assert.equal(tool.resolveCapabilities(waiting).length, 1);
+  assert.equal(await tool.autoApprove?.(waiting), false);
   assert.equal(tool.answersHarness, true);
   assert.equal(await call({ query: "x" }, { sessionId: "a-project-chat" }), "Your memory is not available now.");
   assert.equal(await call({ query: "x" }, { actorUserId: "someone-else" }), "Your memory is not available now.");

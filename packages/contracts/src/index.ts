@@ -6053,6 +6053,12 @@ export interface HarnessContext {
    * actor later in the chat keeps that list; calls still resolve per actor.
    */
   actorUserId?: string;
+  /** Only while a process is kept ready for a chat that does not exist yet:
+   *  the chat it is prepared to resemble. `resolveCapabilities` may offer what
+   *  it would offer that chat. It grants nothing: the list is computed again
+   *  without it when a new chat asks for the process, which is given only when
+   *  both are equal, and no permission or call may ever be decided by it. */
+  likeSessionId?: string;
   model?: ModelRef;
   remote?: boolean;
   /** A private session (`SessionProjection.privateSession`): the native

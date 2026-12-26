@@ -63,6 +63,16 @@ function rig(tasks: ScheduleTask[] = [agent()], sendFails = false) {
     matters.tools.find(({ descriptor }) => descriptor.id === `agents.matter-${name}`)!.execute!(input, { sessionId, projectId: "p", spaceId: "home", cwd: "/", ...ctx });
   return { dir, tasks, matters, chats, created, sent, levels, archived, offered, call, write, admitted };
 }
+test("a process kept ready for a run like the last one is offered what that run was, and an ordinary chat's is not", () => {
+  const { matters, offered } = rig();
+  const like = (likeSessionId: string) => matters.tools.flatMap((tool) =>
+    (tool as unknown as { resolveCapabilities(context: HarnessContext): Array<{ id: string }> })
+      .resolveCapabilities({ spaceId: "home", projectId: "p", cwd: "/", sessionId: "reserved", likeSessionId } as HarnessContext)).map(({ id }) => id).sort();
+  assert.ok(offered("run-chat").length > 0);
+  assert.deepEqual(like("run-chat"), offered("run-chat"));
+  assert.deepEqual(like("an-ordinary-chat"), []);
+  assert.deepEqual(offered("reserved"), [], "without the hint it is an ordinary chat");
+});
 const task = { title: "Лист майстерні", task: "Напиши лист, не надсилай" };
 
 test("a matter goes on the route, with the origin and the profile of the run that began it, and is nobody's child", async () => {

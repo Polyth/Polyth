@@ -294,7 +294,7 @@ Any difference, a timeout, or a process still being prepared means the create st
 
 `POLYTH_TRACE_STANDBY=1` logs why a waiting process was taken or discarded (no prompt, environment or path contents).
 
-**Limits.** Only Pi on Linux. One process per harness, so two people or two projects alternating new chats each find the other's process and start normally. A chat with a first message (`start`) gains the readiness check and the process boot, not Pi's own `new_session`, which runs once to verify and once to create. Agent runs gain the same way when their run is an ordinary pinned Pi chat.
+**Limits.** Only Pi on Linux. One process per harness, so two people or two projects alternating new chats each find the other's process and start normally. A chat with a first message (`start`) gains the readiness check and the process boot, not Pi's own `new_session`, which runs once to verify and once to create. Agent runs gain the same way when their run is an ordinary pinned Pi chat: the process is prepared to resemble the last new chat (`HarnessContext.likeSessionId`), so tools offered only in an agent's runs are in it, and the launch identity at the claim, computed without that hint, still decides. An agent's run and an ordinary chat therefore do not take each other's process.
 
 ## Safe switch algorithm
 

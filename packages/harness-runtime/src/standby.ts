@@ -100,7 +100,8 @@ type Waiting = {
     discarding?: Promise<void>;
 };
 
-type Use = { provider: HarnessProvider; base: HarnessContext; key: string; at: number };
+/** `like`: the last new chat, which the waiting process is prepared to resemble. */
+type Use = { provider: HarnessProvider; base: HarnessContext; like: string; key: string; at: number };
 
 const DEFAULTS = {
     idleMs: 3 * 60_000,
@@ -284,7 +285,7 @@ export function createStandbyKeeper(host: StandbyHost, policy: StandbyPolicy = {
         let launched!: () => void;
         entry.launched = new Promise<void>((resolve) => { launched = resolve; });
         entry.work = (async () => {
-            const base: HarnessContext = { ...use.base, sessionId: entry.sessionId };
+            const base: HarnessContext = { ...use.base, sessionId: entry.sessionId, likeSessionId: use.like };
             const launch = await host.launchContext(use.provider, base);
             if (gone()) throw new Error("it is no longer wanted");
             if (!standbyEligible(use.provider, launch) || standbyKey(launch, harnessId) !== use.key)
@@ -327,7 +328,7 @@ export function createStandbyKeeper(host: StandbyHost, policy: StandbyPolicy = {
             const harnessId = provider.descriptor.id;
             // Only what identifies the chat's place and person; the pool derives the rest again.
             const { sessionId: _sessionId, model: _model, launchEnv: _launchEnv, withoutAccountConnectors: _bare, nativeContinuity: _continuity, privateSession: _private, privateHistoryDir: _kept, ...base } = context;
-            const use: Use = { provider, base, key: standbyKey(context, harnessId), at: Date.now() };
+            const use: Use = { provider, base, like: context.sessionId, key: standbyKey(context, harnessId), at: Date.now() };
             uses.set(harnessId, use);
             const current = waiting.get(harnessId);
             if (current && current.key === use.key && current.provider === provider) armIdle(current, use.at);
