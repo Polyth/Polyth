@@ -8,7 +8,7 @@ import { createElement, useSyncExternalStore } from "react";
 import { createApiTransport, defineWebPackage, type WebPackageHost } from "@polyth/web-sdk";
 import { BUG_REPORT_CAPABILITY_ID } from "../src/index.ts";
 import { viewportBlurs, type Mark, type Rect } from "../src/annotate.ts";
-import { enabledPackages, recentErrors, startFailureNotice, uiSettings, viewName, viewport, webFacts } from "../src/snapshot.ts";
+import { agentFailureNotice, enabledPackages, recentErrors, startFailureNotice, uiSettings, viewName, viewport, webFacts } from "../src/snapshot.ts";
 import { reportBridge, type ReportBridge, type ReportCapture } from "./bridge.ts";
 import { serverReportBridge } from "./serverBridge.ts";
 import { ReportSheet, type PageReport } from "./ReportSheet.tsx";
@@ -36,14 +36,15 @@ const subscribe = (listener: () => void) => {
 
 const api = createApiTransport({ readRetry: false });
 
-async function serverFacts(): Promise<{ version: unknown; packages: unknown }> {
+async function serverFacts(): Promise<{ version: unknown; packages: unknown; schedule: unknown }> {
   const timeout = <T,>(promise: Promise<T>) =>
     Promise.race([promise, new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000))]);
-  const [health, packages] = await Promise.all([
+  const [health, packages, schedule] = await Promise.all([
     timeout(api.request<{ version?: unknown }>("/api/health")).catch(() => null),
     timeout(api.request<unknown>("/api/packages")).catch(() => null),
+    timeout(api.request<unknown>("/api/schedule")).catch(() => null),
   ]);
-  return { version: health?.version, packages };
+  return { version: health?.version, packages, schedule };
 }
 
 async function pageReport(host: WebPackageHost): Promise<PageReport> {
@@ -63,6 +64,12 @@ async function pageReport(host: WebPackageHost): Promise<PageReport> {
     // A diagnostic must never keep the person from sending feedback.
     startFailure = undefined;
   }
+  let agentFailure: ReturnType<typeof agentFailureNotice>;
+  try {
+    agentFailure = agentFailureNotice(server.schedule, Date.now());
+  } catch {
+    agentFailure = undefined;
+  }
   return {
     web: webFacts({
       build: typeof __POLYTH_WEB_BUILD_ID__ === "string" ? __POLYTH_WEB_BUILD_ID__ : "",
@@ -77,7 +84,7 @@ async function pageReport(host: WebPackageHost): Promise<PageReport> {
       language: typeof navigator === "undefined" ? "" : navigator.language,
     }),
     packages: enabledPackages(server.packages),
-    errors: recentErrors(host.errors.recent?.() ?? [], startFailure),
+    errors: recentErrors(host.errors.recent?.() ?? [], [startFailure, agentFailure]),
   };
 }
 

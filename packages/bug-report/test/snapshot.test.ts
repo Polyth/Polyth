@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseBugReport } from "@polyth/contracts/bug-report";
+import { BUG_REPORT_LIMITS, parseBugReport } from "@polyth/contracts/bug-report";
 
 import { SESSION_START_FAILED_EVENT } from "@polyth/contracts";
 
 import {
-  contactName, enabledPackages, recentErrors, START_FAILED_EVENT, startFailureNotice, uiSettings, viewName, viewport,
+  agentFailureNotice, contactName, enabledPackages, recentErrors, START_FAILED_EVENT, startFailureNotice, uiSettings, viewName, viewport,
   webFacts, withoutHomePaths,
 } from "../src/snapshot.ts";
 import { reportBridge } from "../widgets/bridge.ts";
@@ -157,6 +157,124 @@ test("a start failure keeps its slot among the recent errors, in time order, and
     screenshot: null,
   };
   assert.deepEqual(parseBugReport(payload, now)?.errors, errors);
+});
+
+test("the newest failed agent run travels as a notice, from either response shape", () => {
+  const now = Date.parse("2026-12-26T10:00:00.000Z");
+  const minute = 60_000;
+  const ignored: unknown[] = [
+    { status: "completed", startedAt: now - 2 * minute, finishedAt: now - minute },
+    { status: "failed", startedAt: now - 3 * minute, finishedAt: now - 2 * minute, stopped: true, error: "stopped by the person" },
+    { status: "running", startedAt: now - minute, error: "not finished" },
+    { status: "failed", startedAt: now - 9 * 1440 * minute, error: "too old" },
+    { status: "failed", startedAt: now + 2 * 1440 * minute, error: "from the future" },
+    { status: "failed", startedAt: Number.NaN, error: "no time" },
+    { status: "failed", startedAt: "2026-12-26", error: "text time" },
+    { status: "failed" }, null, "failed", 7,
+  ];
+  const tasks: unknown[] = [
+    { id: "t1", history: [
+      { status: "failed", startedAt: now - 30 * minute, finishedAt: now - 29 * minute, cause: "error", error: "older" },
+      ...ignored,
+    ] },
+    { id: "t2", history: [
+      // Started before the next one but finished after it: the finish decides.
+      { status: "failed", startedAt: now - 20 * minute, finishedAt: now - 5 * minute, cause: "start", error: "spawn failed" },
+      { status: "failed", startedAt: now - 10 * minute, cause: "route", error: "no route" },
+    ] },
+    { id: "t3", history: "none" }, { id: "t4" }, null, 7,
+  ];
+  const wanted = { time: "2026-12-26T09:55:00.000Z", text: "Agent run failed (start): spawn failed" };
+  assert.deepEqual(agentFailureNotice(tasks, now), wanted);
+  assert.deepEqual(agentFailureNotice({ tasks, loopErrors: [] }, now), wanted);
+  // Without a finish time the start time counts.
+  assert.deepEqual(
+    agentFailureNotice([{ history: [{ status: "failed", startedAt: now - 10 * minute, cause: "route", error: "no route" }] }], now),
+    { time: "2026-12-26T09:50:00.000Z", text: "Agent run failed (route): no route" },
+  );
+  // Nothing usable on its own gives no notice.
+  for (const run of ignored) {
+    assert.equal(agentFailureNotice([{ history: [run] }], now), undefined, JSON.stringify(run));
+  }
+  for (const body of [undefined, null, "", 7, {}, [], { tasks: null }, { tasks: {} }, { tasks: [] }]) {
+    assert.equal(agentFailureNotice(body, now), undefined);
+  }
+});
+
+test("an agent failure carries only its cause and masked error", () => {
+  const now = Date.parse("2026-12-26T10:00:00.000Z");
+  const text = (run: Record<string, unknown>) =>
+    agentFailureNotice([{ history: [{ status: "failed", startedAt: now, ...run }] }], now)?.text;
+  assert.equal(text({}), "Agent run failed");
+  assert.equal(text({ cause: "start" }), "Agent run failed (start)");
+  assert.equal(text({ cause: "start", error: " \n " }), "Agent run failed (start)");
+  assert.equal(text({ cause: "bad cause\n", error: "boom" }), "Agent run failed: boom");
+  assert.equal(text({ cause: 7, error: { message: "boom" } }), "Agent run failed");
+  assert.equal(
+    text({ cause: "error", error: "op 3f2b8c1e-5a4d-4e6f-9a1b-2c3d4e5f6a7b\n\tfor ann@example.com in /Users/ann/work and C:\\Users\\ann\\x\u0007" }),
+    "Agent run failed (error): op [id]\n\tfor [email] in ~/work and ~\\x",
+  );
+  // A control character cannot split an id or an address past its mask.
+  assert.equal(
+    text({ error: "3f2b8c1e-5a4d-\u00004e6f-9a1b-2c3d4e5f6a7b ann@exam\u0000ple.com" }),
+    "Agent run failed: [id] [email]",
+  );
+  assert.equal(text({ error: "x".repeat(BUG_REPORT_LIMITS.errorChars * 2) })?.length, BUG_REPORT_LIMITS.errorChars);
+
+  const notice = agentFailureNotice({ tasks: [{
+    id: "private-task", title: "private-title", name: "private-name", prompt: "private-prompt",
+    history: [{
+      runId: "private-run", taskId: "private-task", sessionId: "private-session", status: "failed", startedAt: now,
+      cause: "start", error: "boom", summary: "private-summary", input: "private-input",
+      attachments: [{ name: "private-file.pdf" }],
+    }],
+  }] }, now);
+  assert.deepEqual(notice, { time: "2026-12-26T10:00:00.000Z", text: "Agent run failed (start): boom" });
+});
+
+test("a chat and an agent failure both keep their slots, in time order, and the report still parses", () => {
+  const now = Date.parse("2026-12-26T10:00:00.000Z");
+  const chat = startFailureNotice([{
+    type: SESSION_START_FAILED_EVENT, time: Date.parse("2026-12-26T09:09:30.000Z"), data: { code: "spawn", message: "" },
+  }], now);
+  const agent = agentFailureNotice([{ history: [{
+    status: "failed", startedAt: Date.parse("2026-12-26T09:01:30.000Z"), cause: "start", error: "boom",
+  }] }], now);
+  const toasts = Array.from({ length: 14 }, (_, index) => ({
+    time: `2026-12-26T09:${String(index).padStart(2, "0")}:00.000Z`, text: `e${index}`,
+  }));
+  const errors = recentErrors(toasts, [chat, agent]);
+  // Eight newest notices and both failures, however old those are.
+  assert.deepEqual(errors.map((entry) => entry.text), [
+    "Agent run failed (start): boom", "e6", "e7", "e8", "e9", "Chat start failed (spawn)", "e10", "e11", "e12", "e13",
+  ]);
+  assert.deepEqual(recentErrors(toasts.slice(0, 3), [undefined, agent]).map((entry) => entry.text), [
+    "e0", "e1", "Agent run failed (start): boom", "e2",
+  ]);
+  assert.deepEqual(recentErrors(toasts, [undefined, undefined]), recentErrors(toasts));
+  assert.deepEqual(recentErrors(toasts, agent), recentErrors(toasts, [agent]));
+  // More failures than the report holds: the newest stay.
+  assert.deepEqual(recentErrors([{ time: "2026-12-26T09:59:00.000Z", text: "toast" }], toasts).map((entry) => entry.text),
+    toasts.slice(4).map((entry) => entry.text));
+
+  const report = {
+    version: 1,
+    reportId: "11111111-2222-4333-8444-555555555555",
+    install: "0123456789abcdef0123456789abcdef",
+    createdAt: "2026-12-26T10:00:00.000Z",
+    app: {
+      version: "1.2.426-nightly", channel: "nightly", edition: "standard", platform: "win32", arch: "x64",
+      osVersion: "10.0.26100", electron: "45.6.1", chromium: "156.0.8078.129", packaged: true, locale: "uk",
+    },
+    web: webFacts({ build: "", serverVersion: "1.2.426-nightly", view: "page:agents", viewport: viewport(1280, 800, 1) }),
+    settings: {},
+    packages: [],
+    errors,
+    text: "",
+    contact: "",
+    screenshot: null,
+  };
+  assert.deepEqual(parseBugReport(report, now)?.errors, errors);
 });
 
 test("enabled packages come from the package list, bounded and sorted", () => {

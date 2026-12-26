@@ -167,27 +167,73 @@ export function startFailureNotice(
   return undefined;
 }
 
+type Notice = { time: string; text: string };
+
+/** Lines and tabs survive; other control characters would refuse the report. */
+// eslint-disable-next-line no-control-regex
+const withoutControls = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+
+/** Why an agent's newest failed run failed, as one more error notice, from
+ *  `GET /api/schedule` (a task list, bare or as `tasks`). The Agents page shows
+ *  only that a run failed; the reason stays in the run's record. Only the
+ *  run's cause and error travel, masked like any other notice: the agent's
+ *  name, prompt, summary and chat are never read. A run the person stopped is
+ *  not a failure. */
+export function agentFailureNotice(schedule: unknown, now: number): Notice | undefined {
+  const tasks = Array.isArray(schedule) ? schedule : record(schedule).tasks;
+  if (!Array.isArray(tasks)) return undefined;
+  let newest: { time: number; run: Record<string, unknown> } | undefined;
+  for (const task of tasks) {
+    const history = record(task).history;
+    if (!Array.isArray(history)) continue;
+    for (const entry of history) {
+      const run = record(entry);
+      if (run.status !== "failed" || run.stopped === true) continue;
+      const time = run.finishedAt ?? run.startedAt;
+      if (typeof time !== "number" || !Number.isFinite(time)) continue;
+      if (time < now - BUG_REPORT_MAX_AGE_MS || time > now + DAY) continue;
+      if (!newest || time > newest.time) newest = { time, run };
+    }
+  }
+  if (!newest) return undefined;
+  const { cause, error } = newest.run;
+  const code = typeof cause === "string" && FAILURE_CODE.test(cause) ? ` (${cause})` : "";
+  // Controls go first, so none can split an id or an address past its mask.
+  const reason = typeof error === "string"
+    ? withoutHomePaths(withoutControls(error)).replace(UUID, "[id]").replace(EMAIL, "[email]").trim()
+    : "";
+  return {
+    time: new Date(newest.time).toISOString(),
+    text: `Agent run failed${code}${reason ? `: ${reason}` : ""}`.slice(0, BUG_REPORT_LIMITS.errorChars),
+  };
+}
+
 /** The tab's recent error notices as the wire carries them (newest kept),
- *  with the open chat's start failure, when there is one, in its place in
- *  time. The start failure always keeps its slot. */
+ *  with the failures read elsewhere (the open chat's start, an agent's run),
+ *  when there are any, in their place in time. Those always keep their slots. */
 export function recentErrors(
-  entries: ReadonlyArray<{ time: string; text: string }>,
-  startFailure?: { time: string; text: string },
+  entries: ReadonlyArray<Notice>,
+  failures?: Notice | ReadonlyArray<Notice | undefined>,
 ): BugReportError[] {
-  const valid = (entry: { time: string; text: string }) =>
-    ISO.test(entry.time) && typeof entry.text === "string" && entry.text.trim() !== "";
-  const failure = startFailure && valid(startFailure) ? startFailure : undefined;
-  const notices = entries.filter(valid).slice(-(BUG_REPORT_LIMITS.errors - (failure ? 1 : 0)));
-  if (failure) {
+  const valid = (entry: Notice | undefined): entry is Notice =>
+    entry !== undefined && ISO.test(entry.time) && typeof entry.text === "string" && entry.text.trim() !== "";
+  const kept = [failures].flat()
+    .filter(valid)
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+    .slice(-BUG_REPORT_LIMITS.errors);
+  const room = BUG_REPORT_LIMITS.errors - kept.length;
+  const notices = room > 0 ? entries.filter(valid).slice(-room) : [];
+  for (const failure of kept) {
     const at = Date.parse(failure.time);
     const after = notices.findIndex((entry) => Date.parse(entry.time) > at);
     notices.splice(after < 0 ? notices.length : after, 0, failure);
   }
   return notices.map((entry) => ({
     time: entry.time,
-    // Lines and tabs survive; other control characters would refuse the report.
-    // eslint-disable-next-line no-control-regex
-    text: withoutHomePaths(entry.text).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, BUG_REPORT_LIMITS.errorChars),
+    text: withoutControls(withoutHomePaths(entry.text)).slice(0, BUG_REPORT_LIMITS.errorChars),
   }));
 }
 
