@@ -818,9 +818,17 @@ function personalMemoryRoutes(host: ServerPackageHost, service: MemoryService, w
     return { store, userId, here, aboutMe, scope: { ...scope, layers: [{ layer: "project" } as MemoryLayerGrant, here, aboutMe] }, personalScope: { ...scope, layers: [here, aboutMe] } };
   };
   /** A note this person may take out of the shared memory: it came from a chat
-   * only they could read, so nobody else had a say in it. */
-  const fromMyPrivateChat = (space: SpaceContext, userId: string, record: MemoryRecordDto): boolean =>
-    record.sources.some((source) => source.sessionId && host.sessionPrivacy?.(space.spaceId, source.sessionId)?.privateTo === userId);
+   * only they could read, so nobody else had a say in it. Half the notes share
+   * a chat with another one, so each chat is asked about once. */
+  const fromMyPrivateChats = (space: SpaceContext, userId: string): ((record: MemoryRecordDto) => boolean) => {
+    const mine = new Map<string, boolean>();
+    return (record) => record.sources.some(({ sessionId }) => {
+      if (!sessionId) return false;
+      const known = mine.get(sessionId) ?? host.sessionPrivacy?.(space.spaceId, sessionId)?.privateTo === userId;
+      mine.set(sessionId, known);
+      return known;
+    });
+  };
   return async (rc) => {
     const { path, method } = rc;
     if (path === "/api/memory/personal" && method === "GET") {
@@ -831,7 +839,7 @@ function personalMemoryRoutes(host: ServerPackageHost, service: MemoryService, w
         here: page(here),
         aboutMe: page(aboutMe),
         proposals: store.shareProposals(personalScope),
-        review: store.sessionSourcedRecords({ spaceId: scope.spaceId, projectId: scope.projectId, principalId: scope.principalId }).filter((record) => fromMyPrivateChat(rc.space, userId, record)),
+        review: store.sessionSourcedRecords({ spaceId: scope.spaceId, projectId: scope.projectId, principalId: scope.principalId }).filter(fromMyPrivateChats(rc.space, userId)),
         mode: policy.mode,
       });
       return true;
@@ -921,7 +929,7 @@ function personalMemoryRoutes(host: ServerPackageHost, service: MemoryService, w
     // make-personal: an old shared note goes back to the person whose private
     // chat it came from. Anyone else gets the same answer as a missing note.
     const record = store.get({ spaceId: scope.spaceId, projectId: scope.projectId, principalId: scope.principalId }, id);
-    if (!record || !fromMyPrivateChat(rc.space, userId, record)) throw error("not-found", "memory record not found");
+    if (!record || !fromMyPrivateChats(rc.space, userId)(record)) throw error("not-found", "memory record not found");
     rc.json(200, store.moveToLayer(scope, id, expected, here));
     return true;
   };

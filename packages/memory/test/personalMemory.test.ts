@@ -319,6 +319,19 @@ test("a note from a person's private chat comes up for their review, and only th
   assert.deepEqual((own.body as { here: Array<{ title: string }> }).here.map((note) => note.title), ["Old analysis"]);
 });
 
+test("many notes from one private chat ask about that chat once", async () => {
+  const f = fixture();
+  let asked = 0;
+  Object.defineProperty(PRIVACY, "busyChat", { configurable: true, get: () => { asked += 1; return PRIVACY.oliaChat; } });
+  for (let n = 1; n <= 5; n += 1) {
+    f.store.create(f.shared, { projectId: "wellness", title: `Note ${n}`, body: `Fact ${n}.`, lifecycle: "active", sources: [{ kind: "session", sessionId: "busyChat" }] });
+  }
+  const page = await f.call(person(OLIA), "GET", "/api/memory/personal", undefined, { projectId: "wellness" });
+  delete PRIVACY.busyChat;
+  assert.equal((page.body as { review: unknown[] }).review.length, 5);
+  assert.equal(asked, 1);
+});
+
 test("a harvest from a private chat lands with its owner and names who said what", async () => {
   const f = fixture();
   const policy = f.store.getPolicy(f.shared);

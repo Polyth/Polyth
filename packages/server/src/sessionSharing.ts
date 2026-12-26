@@ -206,31 +206,47 @@ export function projectAudience(spaceId: string, projectId: string): SessionPers
   return out;
 }
 
+type People = Map<string, Set<string>>;
+const addPerson = (people: People, projectId: string | undefined, person: string | null): void => {
+  if (projectId && person) people.set(projectId, (people.get(projectId) ?? new Set<string>()).add(person));
+};
+
+/** What `projectPresence` last read, per control plane, for one version of it:
+ *  asked for chat after chat, while these rows change only with a write. */
+const presence = new WeakMap<object, { version: string; spaceId: string; rows: ReturnType<typeof readPresence> }>();
+
+function readPresence(control: { all<T>(sql: string, ...args: string[]): T[] }, spaceId: string) {
+  const people: People = new Map();
+  for (const { project, person } of control.all<{ project: string; person: string }>(
+    `SELECT parent_id AS project, owner_principal_id AS person FROM resources
+      WHERE space_id=? AND kind='session' AND lifecycle='active' AND parent_id IS NOT NULL
+      GROUP BY parent_id, owner_principal_id`,
+    spaceId,
+  )) addPerson(people, project, person);
+  const projects = control.all<{ id: string; person: string | null }>(
+    "SELECT id, owner_principal_id AS person FROM resources WHERE space_id=? AND kind='project' AND lifecycle='active'",
+    spaceId,
+  );
+  for (const { id, person } of projects) addPerson(people, id, person);
+  return { people, projects };
+}
+
 /** Who really works in each project of a Space: they own it, have an active
  *  chat or a private room in it, or were given it by name. Being able to open
  *  it isn't being in it. */
 export function projectPresence(spaceId: string): (projectId: string) => Set<string> {
   const security = canonicalSecurity();
   if (!security) return () => new Set();
-  const people = new Map<string, Set<string>>();
-  const add = (projectId: string | undefined, person: string | null): void => {
-    if (projectId && person) people.set(projectId, (people.get(projectId) ?? new Set<string>()).add(person));
-  };
-  for (const { project, person } of security.control.all<{ project: string; person: string }>(
-    `SELECT parent_id AS project, owner_principal_id AS person FROM resources
-      WHERE space_id=? AND kind='session' AND lifecycle='active' AND parent_id IS NOT NULL
-      GROUP BY parent_id, owner_principal_id`,
-    spaceId,
-  )) add(project, person);
-  for (const { id, person } of security.control.all<{ id: string; person: string | null }>(
-    "SELECT id, owner_principal_id AS person FROM resources WHERE space_id=? AND kind='project' AND lifecycle='active'",
-    spaceId,
-  )) {
-    add(id, person);
-    add(privateRoomParent(id), person);
-  }
+  const version = security.control.version();
+  const last = presence.get(security.control);
+  const rows = last && last.version === version && last.spaceId === spaceId ? last.rows : readPresence(security.control, spaceId);
+  if (version !== undefined) presence.set(security.control, { version, spaceId, rows });
+  // Which project a room belongs to is the registry's word, and that changes
+  // without a write here, so it is never kept.
+  const rooms: People = new Map();
+  for (const { id, person } of rows.projects) addPerson(rooms, privateRoomParent(id), person);
   return (projectId) => {
-    const here = new Set(people.get(projectId));
+    const here = new Set([...rows.people.get(projectId) ?? [], ...rooms.get(projectId) ?? []]);
     for (const grant of security.sharing.grants(projectId)) here.add(grant.principalId);
     return here;
   };

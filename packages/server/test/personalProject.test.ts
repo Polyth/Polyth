@@ -9,6 +9,7 @@ import { bindCanonicalSecurity } from "../src/runtimeSecurity.ts";
 import { createProjectService } from "../src/projects.ts";
 import { canonicalProjectService } from "../src/projectResourceAuthority.ts";
 import { limitedProjectsForActor, setPrivateRoomParentLookup } from "../src/accountLimits.ts";
+import { projectPresence } from "../src/sessionSharing.ts";
 
 function fixture(t: test.TestContext, opts: { canonical?: boolean; caseInsensitivePaths?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "polyth-personal-project-"));
@@ -253,6 +254,35 @@ test("being able to open a project isn't being in it: only a chat, a room or a g
   const room = await member.ensurePrivateRoom!(shared.id);
   assert.equal((await entry()).othersHere, true);
   assert.ok(!(await owner.listForShell!()).some((project) => project.id === room.id));
+});
+
+test("who is in a project is read again only after a write, and a room's project every time", async (t) => {
+  const { registry, ctx, security } = fixture(t);
+  const owner = canonicalProjectService(ctx("usr_owner", "owner"), registry);
+  const member = canonicalProjectService(ctx("usr_member"), registry);
+  const shared = await owner.create(join(mkdtempSync(join(tmpdir(), "polyth-here-")), "kept"), "Kept");
+  const here = () => [...projectPresence("spc_home")(shared.id)].sort();
+  assert.deepEqual(here(), ["usr_owner"]);
+
+  const control = security!.control;
+  const all = control.all;
+  let reads = 0;
+  control.all = ((sql: string, ...params: Parameters<typeof all> extends [string, ...infer P] ? P : never) => {
+    if (sql.includes("FROM resources")) reads++;
+    return all(sql, ...params);
+  }) as typeof all;
+  t.after(() => { control.all = all; });
+  for (let i = 0; i < 5; i++) here();
+  assert.equal(reads, 0, "nothing was written, so nothing is read again");
+
+  const room = await member.ensurePrivateRoom!(shared.id);
+  assert.deepEqual(here(), ["usr_member", "usr_owner"], "a write shows at once");
+  // The registry lets a room go without a write here (its project was removed).
+  setPrivateRoomParentLookup(() => undefined);
+  assert.deepEqual(here(), ["usr_owner"], "and so does the registry");
+  setPrivateRoomParentLookup((id) => registry.parentOfRoom(id));
+  assert.equal(registry.parentOfRoom(room.id), shared.id);
+  assert.deepEqual(here(), ["usr_member", "usr_owner"]);
 });
 
 test("someone's own chat puts them in a project", async (t) => {

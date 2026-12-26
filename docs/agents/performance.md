@@ -758,6 +758,20 @@ A one-letter word still ranks tens of thousands of matches: about 160 ms, was
 440 ms. `messageSearch.test.ts` takes the text of the other matches away, so a
 search that reads one fails.
 
+## Personal notes: who works in a project is read once (2026-12-26)
+
+Opening "My notes" held the server for 0.5 s. Each of 1,942 notes asked who can
+read the chat it came from, and each answer read every active chat of the Space
+again to say who works in the project.
+
+- The notes route asks once for each chat (`fromMyPrivateChats`).
+- `projectPresence` keeps the rows it read for one `control.version()`. Which
+  project a private room belongs to is the registry's word, which changes
+  without a control-plane write, so that is looked up every time.
+
+A made-up store of the live size (5,100 chats, notes from 975 of them), Node 22:
+2,783 → 299 ms, with the same answer for every chat.
+
 ## Streaming Markdown: finished blocks are not rendered again (2026-11-17)
 
 `MarkdownDoc` re-parses the whole answer on each streamed flush, and used to
