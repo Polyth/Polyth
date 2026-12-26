@@ -6,6 +6,7 @@ import type { AgentWakeNote, ScheduleRunRecord, ScheduleTask } from "./index.ts"
 import type { AgentContinuation, AgentFreshReason, ThreadTarget } from "./agentThread.ts";
 import type { AgentRecalled } from "./agentMemory.ts";
 import { describeEvent, type AgentEvent } from "./agentEvents.ts";
+import { morningLines } from "./agentMorning.ts";
 import { NOTEBOOK_LIMIT, openNeeds, REPORT_INSTRUCTIONS, REPORT_REMINDER } from "./agentReport.ts";
 
 export type AgentTrigger = "schedule" | "manual" | "event" | "heartbeat";
@@ -42,6 +43,8 @@ export interface AgentWake {
   /** What the person wrote to runs that never started, oldest first (see
    *  `unheardRuns`): told here once, so their words are not lost. */
   unheard?: Array<{ text: string; at: number; files?: number }>;
+  /** Nobody has said hello to the person today: this run may (`opensDay`). */
+  opensDay?: boolean;
 }
 
 /** How long the person's words to a run that never started wait for a run
@@ -184,6 +187,8 @@ interface ComposeOptions {
   recalled?: readonly AgentRecalled[];
   /** The session has the `agent_recall` tool and its memory answers. */
   recallTool?: boolean;
+  /** What the agent's owner is called, for the day's hello. */
+  personName?: string;
 }
 
 /** What a run that starts a session is given of the agent's memory: its facts,
@@ -342,7 +347,7 @@ export function composeAgentPrompt(
     lines.push("", "Already set aside for your next wake (not for this run; do not add them again):");
     for (const note of wake.setAside) lines.push(`- ${wakeNoteLine(note, zone)}`);
   }
-  const waiting = wake.trigger === "heartbeat" ? [] : openNeeds(task.history, wake.at);
+  const waiting = wake.trigger === "heartbeat" && !wake.opensDay ? [] : openNeeds(task.history, wake.at);
   if (waiting.length) {
     // What it already asked for: so it neither asks again nor forgets to
     // close what was settled.
@@ -360,6 +365,7 @@ export function composeAgentPrompt(
       for (const note of unfinished.carried) lines.push(`- ${wakeNoteLine(note, zone)}`);
     }
   }
+  if (wake.opensDay) lines.push(...morningLines(opts.personName));
   if (wake.closing) {
     // Closing is a handover, not a turn of the conversation's own work.
     lines.push("", CLOSING_INSTRUCTIONS);

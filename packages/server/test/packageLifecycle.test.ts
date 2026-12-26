@@ -97,6 +97,36 @@ test("startEnabled continues after an enabled package fails", async () => {
   }
 });
 
+test("afterStart runs once the server answers, and right away for a package enabled later", async () => {
+  const lifecycle = createPackageLifecycle(createRouteRegistry());
+  const calls: string[] = [];
+  const warnings: unknown[][] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args); };
+  const hooks = (id: string, afterStart: () => void | Promise<void>) => ({
+    onEnable: () => { calls.push(`${id} enabled`); },
+    afterStart: () => { calls.push(`${id} after`); return afterStart(); },
+  });
+  lifecycle.register("broken", hooks("broken", () => Promise.reject(new Error("upkeep failed"))));
+  lifecycle.register("slow", hooks("slow", () => new Promise(() => undefined)));
+  lifecycle.register("healthy", hooks("healthy", () => undefined));
+  lifecycle.register("later", hooks("later", () => undefined));
+  try {
+    for (const id of ["broken", "slow", "healthy"]) await lifecycle.enable(id);
+    assert.deepEqual(calls.splice(0), ["broken enabled", "slow enabled", "healthy enabled"]);
+
+    lifecycle.serverStarted();
+    assert.deepEqual(calls.splice(0), ["broken after", "slow after", "healthy after"]);
+    await lifecycle.enable("later");
+    assert.deepEqual(calls.splice(0), ["later enabled", "later after"]);
+
+    assert.equal(warnings.length, 1);
+    assert.match(String(warnings[0]![0]), /package "broken" failed after the start/);
+  } finally {
+    console.warn = original;
+  }
+});
+
 test("stopIngress detaches owners without disabling packages", async () => {
   const lifecycle = createPackageLifecycle(createRouteRegistry());
   const calls: string[] = [];

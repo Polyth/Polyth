@@ -28,7 +28,8 @@ import { CONNECTION_RESTORED_EVENT, setConnectionGate } from "@polyth/contracts/
 import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, NotificationRecord, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
 import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessions.ts";
 import { installPushDeepLinks, installPushPresence, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
-import { openNotifiedSession } from "./notificationTarget.ts";
+import { openNoticeSession, openNotifiedSession } from "./notificationTarget.ts";
+import { clearTheWay } from "./noticeLanding.ts";
 import { takeNativePushBootTarget } from "./nativePushOpen.ts";
 import { alertPersonMessage, installNotify, signalledKinds } from "./notify.ts";
 import { notificationCentre } from "./notificationCentre.ts";
@@ -1118,7 +1119,7 @@ export function init(): Promise<void> {
   // already exists (postMessage instead of a second window).
   installPushDeepLinks((sessionId) => openNotifiedSession(sessionId, openSession), {
     action: (notificationId, actionId) => { void performNoticeAction(notificationId, actionId).catch(() => undefined); },
-    openTarget: (projectId) => store.activateProject(projectId),
+    openTarget: (projectId) => { clearTheWay(); store.activateProject(projectId); },
   });
   installNoticeActions({
     post: (notificationId, actionId) => sessionFetch(
@@ -1126,8 +1127,8 @@ export function init(): Promise<void> {
       { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
     ),
     toast: (message) => { showToast({ kind: "info", title: message }); },
-    openSession: (sessionId) => openSession(sessionId),
-    openProject: (projectId) => store.activateProject(projectId),
+    openSession: (sessionId) => openNoticeSession(sessionId, openSession),
+    openProject: (projectId) => { clearTheWay(); store.activateProject(projectId); },
     record: async (notificationId) => notificationCentre.getState().items.find((item) => item.id === notificationId)
       ?? await sessionFetch<NotificationRecord>(`/api/notifications/${encodeURIComponent(notificationId)}`).catch(() => undefined),
     deliverIntent: deliverPackageIntent,

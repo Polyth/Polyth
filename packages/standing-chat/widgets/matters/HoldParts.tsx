@@ -10,6 +10,7 @@ import { secondsLeft, type Leaving } from "../../src/leaving.ts";
 import { actOf, isSent, newFacts, outgoingContent, type OutgoingAct, type OutgoingContent, type OutgoingFact } from "../../src/outgoing.ts";
 import { useStanding } from "../context.ts";
 import { StandingAct } from "../pieces.tsx";
+import { coveredTop } from "../scroll.ts";
 import { useVisible } from "../Stream.tsx";
 import type { MatterItem } from "./groups.ts";
 import { useLeft, type Holds, type OutgoingRead } from "./holds.ts";
@@ -171,11 +172,13 @@ export function HoldStrip({ matters, time, root }: { matters: Matters; time: Mat
       const head = (page?.querySelector(".matter-bar") ?? within.querySelector(".standing-head"))?.getBoundingClientRect();
       setTop(Math.round((head?.bottom ?? place.top) - place.top));
       const list = within.querySelector(".matters:not([data-leaving])");
-      const frame = (list ?? within.querySelector(".standing-scroll"))?.getBoundingClientRect() ?? place;
+      const scroller = list ?? within.querySelector(".standing-scroll");
+      const frame = scroller?.getBoundingClientRect() ?? place;
+      const start = frame.top + (scroller ? coveredTop(scroller) : 0);
       const seen = (id: string): boolean => matters.page === id || (!page && [...within.querySelectorAll<HTMLElement>(".matter")].some((line) => {
         if (line.dataset.of !== id || (list && !list.contains(line))) return false;
         const { top: from, height } = line.getBoundingClientRect();
-        return height > 0 && from >= frame.top - 8 && from + Math.min(height, 40) <= frame.bottom;
+        return height > 0 && from >= start - 8 && from + Math.min(height, 40) <= frame.bottom;
       }));
       const next = ids.split("|").filter((id) => !seen(id));
       setUnseen((was) => (was.size === next.length && next.every((id) => was.has(id)) ? was : new Set(next)));

@@ -80,3 +80,13 @@ test("files go without words; without files an empty field sends nothing", async
   assert.deepEqual(page.sent, [""]);
   await page.done();
 });
+
+test("the owner's controls stand under the field; without them the card has no row for any", async () => {
+  const bare = await mount();
+  assert.equal(bare.container.querySelector(".lean-composer-controls"), null);
+  await bare.done();
+  const page = await mount({ controls: createElement("button", { type: "button", id: "route" }, "Model") });
+  const line = page.container.querySelector(".lean-composer-line")!;
+  assert.ok(line.nextElementSibling?.querySelector("#route"));
+  await page.done();
+});

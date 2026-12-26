@@ -5,6 +5,10 @@ import { isPristineSessionLog } from "@polyth/session";
  *  The window protects a draft the client has not finished syncing. */
 const PRISTINE_SESSION_GRACE_MS = 60 * 60_000;
 
+/** The start does not wait for the first sweep: it reads every chat's row, and
+ *  the clients that come back after a restart need those seconds. */
+export const PRISTINE_SESSION_FIRST_SWEEP_DELAY_MS = 60_000;
+
 /** Background cadence for pristine sessions created after boot. */
 export const PRISTINE_SESSION_SWEEP_INTERVAL_MS = 60 * 60_000;
 

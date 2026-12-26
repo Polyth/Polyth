@@ -772,6 +772,72 @@ again to say who works in the project.
 A made-up store of the live size (5,100 chats, notes from 975 of them), Node 22:
 2,783 → 299 ms, with the same answer for every chat.
 
+## Server start and stop (2026-12-26)
+
+Each restart took the live server (5,110 chats, 93 packages, 45 isolated chats)
+away for 61–90 s: 5–20 s to stop, 1 s of supervisor pause, 9–11 s until the
+packages' code was loaded, 42–66 s to enable the packages, 2–5 s more until the
+first answer.
+
+The log says where the time goes, once per start and stop:
+
+```
+[polyth] started in 5.9 s (6.8 s of processor time): code 1.4, chats 0.2, services 0.7, package code 1.9, routes 0.1, packages 1.5, capabilities 0.0, port 0.0; slowest packages: backend-antigravity 0.3, git 0.3
+[polyth] stopped in 2.1 s (0.4 s of processor time): turns 0.0, requests 0.0, packages 0.4, chats 0.0, runtimes 1.5, data 0.2; slowest packages: ssh 0.2
+```
+
+Much less processor time than wall time means that it waited for the disk or
+for other programs, not that code was slow. `packages/server/src/stageTimeline.ts`
+holds the stages. Work that packages started and did not await runs during the
+next `await`, so a slow package in that line may be paying for an earlier one: a
+processor profile tells them apart.
+
+What the start no longer waits for:
+
+- **Every isolated checkout compared with its branch** (13–22 s of each start).
+  `ServerPackage.onEnable` holds the start, one package after another, so it only
+  registers and finishes what must not be seen half-done; checks and upkeep
+  belong in `afterStart`, which runs while the server answers. Git splits its
+  recovery that way: `recoverInterrupted` before the port, `recoverAll` ten
+  seconds after it, one chat at a time under that chat's lock.
+- **One read per chat for a question about few of them.** Ask the store which
+  chats qualify, then open those: `sessionsWithUnknownOperation` (1,195 of
+  196,722 operation records; 908 → 12 ms), `sessionsWithEventOfType` (goals
+  opened 2,161 chats for ten that ever had one), `sessionsWithOpenRequest`
+  (1,532 chats had once asked for a permission and none had a request open;
+  folding their logs read 247,000 events, 24 s from a cold disk). The tool
+  watchdogs read the end of a log first: nearly every turn is over there.
+- **The TypeScript compiler**, 9 of the 28 MB of code the server read, loaded by
+  the editor's language routes for nobody. Load a large library inside the
+  request that needs it, and with `import()`: a bundle (Desktop, the packaged
+  server) moves every import line to its own start, also from a module that is
+  loaded on request. `startCode.test.ts` in `packages/server` and in
+  `apps/server` refuses any file over 1 MB.
+- **Remote route rules compared pairwise with their paths split each time**:
+  2,040 → 85–177 ms for 279 rules.
+- **The Polyth Link host's connection** (1.3 s). The package starts the host and
+  goes on; the host reports its own state.
+
+What the stop no longer does: each leaving package reports that its instructions
+changed, and the server provisioned every live chat again for each of them (3.7–5
+s of work nobody could read); `ssh -O exit` ran twice for connections that were
+never open. The supervisor starts a server that ended cleanly at once and keeps
+its pause for crashes.
+
+Measure a start on the whole store. In a copy with the old events trimmed the
+port opened after 5.9 s (15.8 s before); the live server then took 32 s, because
+that copy left the permission check nothing to read. A guard preloaded into the
+test server gives it the live file itself: `open` forced to read-only, writes
+refused so that commits stay in a private `-wal`, no locks taken. It also counts
+the first reads of the file and can make each as slow as a cold disk. With 0.3 ms
+for each the port opened after 44.8 s with that check and opens after 8.8 s now.
+
+Node 22 on a 4-CPU ARM host. Loading code is what remains: 4 s of processor time,
+1.6 s of it Node 22 stripping types again at every start, which its compile cache
+does not keep (0.3 s gained). Node 24 keeps it: with `NODE_COMPILE_CACHE` set the
+same start takes 3.3 s. From a cold disk the code adds 0.5–2 s; loading all
+packages at once instead of one by one did not help.
+
 ## Streaming Markdown: finished blocks are not rendered again (2026-11-17)
 
 `MarkdownDoc` re-parses the whole answer on each streamed flush, and used to

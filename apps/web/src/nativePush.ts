@@ -208,7 +208,7 @@ function clearNativePushOpen(): void {
   if (clean !== undefined) history.replaceState(history.state, "", clean);
 }
 
-type InboxRow = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings" | "noticeTap" | "actionsExpireAt" | "acted"> & {
+type InboxRow = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings" | "origin" | "noticeTap" | "actionsExpireAt" | "acted"> & {
   /** The Space of this server whose inbox holds the row, when it is not the
    *  Space open on this page. */
   spaceId?: string;
@@ -237,6 +237,7 @@ async function inboxRecordIn(id: string, spaceId?: string): Promise<InboxRecord>
     projectId: record.projectId,
     ...(record.joinedSpace ? { joinedSpace: record.joinedSpace } : {}),
     ...(record.settings ? { settings: record.settings } : {}),
+    ...(record.origin ? { origin: record.origin } : {}),
     ...(typeof record.noticeTap === "string" ? { noticeTap: record.noticeTap } : {}),
     ...(typeof record.actionsExpireAt === "number" ? { actionsExpireAt: record.actionsExpireAt } : {}),
     ...(record.acted ? { acted: record.acted } : {}),

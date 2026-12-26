@@ -22,7 +22,7 @@ import { OPEN_DAYS, type StandingFoldedDays } from "./folded.ts";
 import { markFound } from "./found.ts";
 import { StandingPast } from "./Past.tsx";
 import { StandingAct, StandingIcon, StandingMishap, StandingWait } from "./pieces.tsx";
-import { createStandingScroll, type StandingScroll, type StandingScrollState } from "./scroll.ts";
+import { coveredTop, createStandingScroll, type StandingScroll, type StandingScrollState } from "./scroll.ts";
 import type { StandingStreamState } from "./stream.ts";
 import type { StandingEnd } from "./talk.ts";
 import type { StandingProps, StandingTarget } from "./types.ts";
@@ -122,13 +122,15 @@ export interface StandingPaneProps extends Pick<StandingProps, "talk" | "thinkin
   expecting: boolean;
   scroll: RefObject<StandingScroll | null>;
   landing: RefObject<Landing | null>;
+  /** Set while the reader is being taken to the end. */
+  ending: RefObject<object | null>;
   onPlace(place: StandingScrollState): void;
   place: StandingScrollState;
   onRetry(): void;
 }
 
 export function StandingPane({
-  state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, onPlace, onAbove, place, onRetry, folds,
+  state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, ending, onPlace, onAbove, place, onRetry, folds,
 }: StandingPaneProps) {
   const { stream, kinds, labels, who, compose, projectId, bubbles } = useStanding();
   const scroller = useRef<HTMLDivElement>(null);
@@ -175,10 +177,12 @@ export function StandingPane({
       present.here = true;
       const { place: was } = stream;
       now.open(!news && was && Date.now() - was.at < SAME_VISIT_MS ? was : null);
+      if (ending.current) now.follow();
     } else if (mine && mine !== last.current.mine) {
       now.follow();
     } else {
-      if (answer && entryKey(answer) !== last.current.answer) now.read(placeOf(column.current!, { id: answer.id, day: today }));
+      // On the way to the end an answer is not stopped at its first line.
+      if (!ending.current && answer && entryKey(answer) !== last.current.answer) now.read(placeOf(column.current!, { id: answer.id, day: today }));
       now.settle();
     }
     last.current = { mine, answer: answer && entryKey(answer) };
@@ -224,7 +228,7 @@ export function StandingPane({
     if (!row || typeof IntersectionObserver !== "function") { onAbove(!!awaited && !row && !!awaits?.day && awaits.day < today); return; }
     const watch = new IntersectionObserver(([seen]) => {
       if (seen) onAbove(!seen.isIntersecting && seen.boundingClientRect.bottom <= (seen.rootBounds?.top ?? 0) + 1);
-    }, { root: scroller.current, rootMargin: "-44px 0px 0px" });
+    }, { root: scroller.current, rootMargin: `-${44 + (scroller.current ? coveredTop(scroller.current) : 0)}px 0px 0px` });
     watch.observe(row);
     return () => watch.disconnect();
   }, [awaited, awaits?.day, today, shown, state.open, state.entries, onAbove]);

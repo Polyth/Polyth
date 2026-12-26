@@ -174,7 +174,7 @@ export function NotificationCentrePanel({
     // A package's notice about a project, with no chat, opens that project.
     const opened = record.joinedSpace || record.settings || (!record.sessionId && record.projectId)
       ? Promise.resolve(marked).catch(() => {}).then(() => openNotificationRecord(record, open))
-      : open(record.sessionId);
+      : openNotificationRecord(record, open);
     void opened.catch(() => {});
   };
 

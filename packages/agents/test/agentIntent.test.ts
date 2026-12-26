@@ -36,8 +36,8 @@ const { setLocale } = await import("../../../apps/web/src/i18n/index.ts");
 const { deliverPackageIntent, onPackageIntent } = await import("@polyth/web-sdk/package-intents");
 const { default: AgentScreen } = await import("../widgets/AgentScreen.tsx");
 const { resetAgentStreams } = await import("../widgets/agentStanding.ts");
-const { openAgentIntent } = await import("../widgets/agentActions.ts");
-const { takeAgentPageRequest } = await import("../widgets/agentsStore.ts");
+const { openAgentIntent, openAgentNotice } = await import("../widgets/agentActions.ts");
+const { putAgent, takeAgentPageRequest } = await import("../widgets/agentsStore.ts");
 const { answerStanding } = await import("./fakeStanding.ts");
 setLocale("en");
 
@@ -61,10 +61,11 @@ test("an intent opens the agent's page, at the matter or not, and anything else 
   const { host, opened } = fakeHost();
   const go = (intent: string) => [openAgentIntent(host, { projectId: "p", intent }), takeAgentPageRequest()];
   assert.deepEqual(go("matter:loop:a:matter_1"), [true, { agentId: "loop:a", tab: "conversation", matter: { id: "matter_1" } }]);
+  assert.deepEqual(go("agent:loop:a"), [true, { agentId: "loop:a", tab: "conversation" }]);
   assert.deepEqual(go("matters:loop:a"), [true, { agentId: "loop:a", tab: "conversation", matter: "list" }]);
-  assert.deepEqual(opened, [["agents", "loop:a", { projectId: "p" }], ["agents", "loop:a", { projectId: "p" }]]);
-  for (const intent of ["", "today", "matter:", "matter:a", "matters:"]) assert.deepEqual(go(intent), [false, null], intent);
-  assert.equal(opened.length, 2);
+  assert.deepEqual(opened, [["agents", "loop:a", { projectId: "p" }], ["agents", "loop:a", { projectId: "p" }], ["agents", "loop:a", { projectId: "p" }]]);
+  for (const intent of ["", "today", "matter:", "matter:a", "matters:", "agent:"]) assert.deepEqual(go(intent), [false, null], intent);
+  assert.equal(opened.length, 3);
 });
 
 test("pressed while Polyth was closed: it waits until the package listens", () => {
@@ -128,4 +129,22 @@ test("a notice opens the page of its matter, or the list; one that is closed or 
   assert.equal(await shown({}, "matters:agent-1"), "list");
   assert.equal(await shown({ closedAt: now }), "conversation");
   assert.equal(await shown(null), "conversation");
+});
+
+test("a notification of a run opens its agent's conversation at the newest; a session of no agent is left to Chat", async () => {
+  const lists: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => { lists.push(String(input)); return new Response("{}", { status: 503 }); }) as typeof fetch;
+  const agent = { id: "a", projectId: "p", title: "Stock keeper", prompt: "", kind: "every", enabled: true, createdAt: 1, updatedAt: 1, target: { mode: "dedicated-session" }, lastSessionId: "s2", history: [{ runId: "r", sessionId: "s1", startedAt: 1, status: "ok" }] } as unknown as ScheduleTaskDto;
+  putAgent(agent);
+  putAgent({ ...agent, id: "message", target: { mode: "existing-session" }, lastSessionId: "chat", history: [] } as unknown as ScheduleTaskDto);
+  const { host, opened } = fakeHost();
+  for (const sessionId of ["s1", "s2"]) {
+    assert.equal(await openAgentNotice(host, { sessionId }), true);
+    assert.deepEqual(takeAgentPageRequest(), { agentId: "a", tab: "conversation", latest: true });
+  }
+  assert.equal(lists.length, 0, "the list is read only for a run it does not have");
+  assert.deepEqual(opened, [["agents", "a", { projectId: "p" }], ["agents", "a", { projectId: "p" }]]);
+  assert.equal(await openAgentNotice(host, { sessionId: "chat" }), false);
+  assert.equal(opened.length, 2);
+  assert.ok(lists.length > 0);
 });

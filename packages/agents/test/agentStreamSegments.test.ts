@@ -224,7 +224,7 @@ async function page(task: ScheduleTaskDto, segments: (url: string) => Response |
     return served(input, init);
   }) as typeof fetch;
   const host = fakeHost().host;
-  const view = await mounted(createElement(AgentScreen, { agent: task, host, busy: false, setBusy: () => {}, onDismissError: () => {} } as never));
+  const view = await mounted(createElement(AgentScreen, { agent: task, host, busy: false, setBusy: () => {}, settings: (slots: { actions?: ReactNode }) => slots.actions, onDismissError: () => {} } as never));
   await act(async () => { await delay(60); });
   return { ...view, asked, writes };
 }
@@ -278,8 +278,10 @@ const controls = async (conversations: "auto" | "manual") => {
   const turn = [...view.container.querySelectorAll<HTMLElement>(".standing-turn")].find((item) => item.textContent?.includes("Stock counted."))!;
   await press(buttons(turn, /^Details$/)[0]!);
   const reply = buttons(document.querySelector(".standing-about")!, /Continue this conversation/).length;
-  await press(view.container.querySelector<HTMLElement>('.standing-actions button[aria-label="More"]')!);
-  const fresh = [...document.querySelectorAll('[role="menuitem"]')].some((item) => item.textContent?.includes("Start with a clean slate"));
+  await press(view.container.querySelector<HTMLElement>(".standing-more-sign")!);
+  const acts = [...view.container.querySelectorAll(".agent-act")].map((button) => button.textContent);
+  assert.ok(acts.includes("Run"), acts.join());
+  const fresh = acts.includes("New conversation");
   await view.unmount();
   document.body.innerHTML = "";
   return { reply, fresh };

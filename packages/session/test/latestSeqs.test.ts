@@ -33,3 +33,27 @@ test("latestSeqs returns every tail of one Space and nothing from another", asyn
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("sessionsWithEventOfType names the chats of one Space that have such an event", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-types-"));
+  const store = createStore(join(dir, "s.db"));
+  try {
+    await store.upsertProjection(proj("a", "sp", "p"));
+    await store.upsertProjection(proj("b", "sp", "q"));
+    await store.upsertProjection(proj("without", "sp", "p"));
+    await store.upsertProjection(proj("foreign", "other", "p"));
+    await store.upsertProjection(proj("legacy", undefined, "p"));
+    for (const id of ["a", "a", "b", "foreign", "legacy"]) await store.append(id, "goal/attached", { objective: id }, { ignorable: true });
+    await store.append("without", "assistant/message", { text: "hi" });
+
+    const found = async (type: string, scope: { spaceId: string; projectId?: string }) => [...await store.sessionsWithEventOfType!(type, scope)].sort();
+    assert.deepEqual(await found("goal/attached", { spaceId: "sp" }), ["a", "b"]);
+    assert.deepEqual(await found("goal/attached", { spaceId: "sp", projectId: "p" }), ["a"]);
+    assert.deepEqual(await found("goal/attached", { spaceId: "other" }), ["foreign"]);
+    assert.deepEqual(await found("goal/attached", { spaceId: "missing" }), []);
+    assert.deepEqual(await found("goal/stopped", { spaceId: "sp" }), []);
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -89,6 +89,7 @@ import { notifyCapabilities, registerCapability, type CapabilityDescriptor } fro
 import { hasPackageWindow, registerSurface, type RailSurface } from "../surfaces.ts";
 import { useWindowBack } from "../components/ui/windowBack.ts";
 import { hostConfirm, hostIconSet, hostTabIds, hostUiComponents } from "./hostUiParts.tsx";
+import { registerNoticeOpener } from "../noticeLanding.ts";
 import { getPage, registerPage } from "../pages.ts";
 import { getProjectTemplate, registerProjectTemplate } from "../projectTemplates.ts";
 import { registerSettingsItems } from "../settings/registry.ts";
@@ -327,6 +328,7 @@ export const webPackageHost: WebPackageHost = {
     claimListing: claimSessionListing,
     contributeProjectStatus: registerProjectStatusSource,
     registerKind: registerSessionKind,
+    registerNoticeOpener: ({ ownerPackageId, open }) => registerNoticeOpener(ownerPackageId ?? "host", open),
     registerGrouping: (grouping) => registerGrouping(grouping),
     registerContainers: (containers) => registerContainers(containers),
     revealContainer: (projectId, containerKey) => revealContainer(projectId, containerKey),

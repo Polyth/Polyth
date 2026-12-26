@@ -12,8 +12,10 @@ import {
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
   Checkbox,
+  ChevronDownIcon,
   CloseIcon,
   DeleteIcon,
+  Icon,
   IconButton,
   PlusIcon,
   RefreshIcon,
@@ -174,8 +176,8 @@ function WebhookAddress({ hookUrl, issued, onRenew }: {
   );
 }
 
-/** One event wake: its sentence, what it waits for, and — with the advanced
- *  settings shown — its conditions, pace, script and a dry run. Nothing folds. */
+/** One event wake: its sentence and how often it would have woken the agent;
+ *  opened, what it waits for, its conditions, pace, script and a dry run. */
 export default function EventTriggerRow({
   trigger,
   projectId,
@@ -183,7 +185,7 @@ export default function EventTriggerRow({
   agents,
   sources = [],
   hookUrl,
-  advanced = false,
+  begun = false,
   onRenewHook,
   onChange,
   onRemove,
@@ -198,8 +200,8 @@ export default function EventTriggerRow({
   sources?: readonly AgentEventSourceDto[];
   /** A webhook URL issued by the last save; shown only in this session. */
   hookUrl?: string;
-  /** Conditions, pace, script and the dry run's events. */
-  advanced?: boolean;
+  /** Just added: it opens. */
+  begun?: boolean;
   /** Issue a new webhook address for this wake now. */
   onRenewHook?: () => Promise<void>;
   onChange: (next: AgentEventTriggerDto) => void;
@@ -254,15 +256,18 @@ export default function EventTriggerRow({
         : [];
   const sentence = triggerSentence(trigger, agentName, sources);
   const invalid = trigger.kind !== "webhook" && (!trigger.on.length || (trigger.kind === "agent" && !trigger.agentId));
+  const [open, setOpen] = useState(begun || invalid || !!hookUrl);
+  useEffect(() => { if (hookUrl) setOpen(true); }, [hookUrl]);
   const hint = trigger.kind === "agent" && !trigger.agentId ? tr("agents.chooseAgentHint") : tr("agents.chooseOutcomeHint");
 
   return (
     <div className="agent-wake agent-event-wake">
       <div className="agent-wake-head">
-        <span className="agent-wake-title">
-          {sentence}
-          {!advanced && filters.length > 0 && <span className="agent-wake-note">{tr("agents.conditionsValue", { count: filters.length })}</span>}
-        </span>
+        <button type="button" className="agent-wake-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span>{sentence}</span>
+          {!open && filters.length > 0 && <span className="agent-wake-note">{tr("agents.conditionsValue", { count: filters.length })}</span>}
+          <Icon icon={ChevronDownIcon} size="sm" className="agent-fold-sign" />
+        </button>
         <IconButton icon={DeleteIcon} size="sm" label={tr("agents.removeWakeValue", { wake: sentence })} onClick={onRemove} />
       </div>
       {preview && (
@@ -272,7 +277,7 @@ export default function EventTriggerRow({
             : tr("agents.wouldNotHaveWoken")}
         </p>
       )}
-      {advanced && preview?.recent?.length ? (
+      {open && preview?.recent?.length ? (
         <details className="agent-dry-run-events">
           <summary>{tr("agents.dryRunTitle")}</summary>
           <ul>
@@ -296,14 +301,14 @@ export default function EventTriggerRow({
       {trigger.kind === "integration" && !source && (
         <p className="agent-field-hint is-warning">{tr("agents.sourceUnavailableValue", { source: trigger.source })}</p>
       )}
-      {trigger.kind === "webhook" && (
+      {open && trigger.kind === "webhook" && (
         <WebhookAddress
           {...(hookUrl ? { hookUrl } : {})}
           issued={!!trigger.hasToken}
           {...(onRenewHook ? { onRenew: onRenewHook } : {})}
         />
       )}
-      <div className="agent-wake-body">
+      {open && <div className="agent-wake-body">
         {trigger.kind === "agent" && (
           <label className="agent-field">
             <span className="agent-field-label">{tr("agents.followAgent")}</span>
@@ -330,8 +335,6 @@ export default function EventTriggerRow({
           </fieldset>
         )}
 
-        {advanced && (
-        <>
         <div className="agent-field">
           <span className="agent-field-label">{tr("agents.onlyIf")}</span>
           {filters.map((filter, index) => (
@@ -409,9 +412,7 @@ export default function EventTriggerRow({
           }}
           onTest={() => api.scheduleScriptTest({ projectId, ...(agentId ? { agentId } : {}), trigger })}
         />
-        </>
-        )}
-      </div>
+      </div>}
     </div>
   );
 }

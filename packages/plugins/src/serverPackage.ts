@@ -75,10 +75,17 @@ export function localOnlyRemoteAccess(routeScopes: readonly string[]): RemoteAcc
 export interface ServerPackage {
   routes?: RouteHandler;
   remoteAccess?: RemoteAccessPolicy;
+  /** The server start waits for this, one package after another: register here,
+   *  and leave checks and upkeep to `afterStart`. */
   onEnable?: () => void | Promise<void>;
+  /** Work that can wait until the server answers. Runs once the port is open,
+   *  or right after `onEnable` for a package enabled later. Nobody waits for
+   *  it, and requests are already served meanwhile: end it in `onDisable`. */
+  afterStart?: () => void | Promise<void>;
   onDisable?: () => void | Promise<void>;
   /** Detach HTTP/WS ingress before the HTTP server drain. Packages that own
-   *  upgraded sockets must implement this so `server.close()` is not pinned. */
+   *  upgraded sockets must implement this so `server.close()` is not pinned.
+   *  A long pass over the data is told to end here too: `onDisable` waits. */
   stopIngress?: () => void | Promise<void>;
 }
 
@@ -300,6 +307,20 @@ export interface ServerToolQuietBus {
 export const SERVER_TOOL_QUIET_BUS =
   serverServiceKey<ServerToolQuietBus>("session.tool-quiet");
 
+/** Whether a person's account can be used, for what works in their name without
+ *  them (an agent, a schedule): it asks before it starts something and stops
+ *  when told. Nothing of the person's goes. */
+export interface ServerAccountAccess {
+  /** False once the account is paused, disabled or removed. */
+  active(userId: string): boolean;
+  /** The account was just paused or disabled, or it is about to be removed:
+   *  a removal waits for the listeners before it erases anything. */
+  onClosed(listener: (userId: string) => void | Promise<void>): Disposable;
+}
+
+export const SERVER_ACCOUNT_ACCESS =
+  serverServiceKey<ServerAccountAccess>("server.account-access");
+
 /** A server account the owner is removing. Listeners run, and are awaited,
  *  before its credential goes, so access a package granted to the account
  *  (a paired phone, a token) ends with it. A failing listener is logged and
@@ -311,6 +332,12 @@ export interface ServerAccountRemovedEvent {
 export interface ServerAccountRemovalBus {
   subscribe(listener: (event: ServerAccountRemovedEvent) => void | Promise<void>): Disposable;
 }
+
+/** What a person asked to be called (Settings → Users), made safe to stand in
+ *  a prompt. Undefined when the person has no name or accounts are not in use.
+ *  Only for words addressed to that same person. */
+export const SERVER_PERSON_NAME =
+  serverServiceKey<(userId: string) => string | undefined>("server.person-name");
 
 export const SERVER_ACCOUNT_REMOVAL_BUS =
   serverServiceKey<ServerAccountRemovalBus>("server.account-removed");
@@ -815,10 +842,13 @@ export interface ServerSessionAttention {
    *  `recipient` names the person a session started by server work (an
    *  agent's run) acts for: it becomes the session's notification owner when
    *  none is recorded yet, only while that person is a member of the
-   *  session's Space. A recorded owner is never replaced. */
+   *  session's Space. A recorded owner is never replaced. `title` names who
+   *  speaks: it stands in place of "Polyth — chat title", and `statusText` is
+   *  then the whole body, without the chat's title before it. */
   notify?(sessionId: string, input: {
     kind: "completed" | "failed";
     statusText: string;
+    title?: string;
     key: string;
     recipient?: { userId: string };
   }): void;
@@ -1956,7 +1986,7 @@ export async function loadServerPackage(
   if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) {
     throw err("invalid-input", `registerPackage for "${discovered.id}" must return a ServerPackage object`);
   }
-  for (const field of ["routes", "onEnable", "onDisable", "stopIngress"] as const) {
+  for (const field of ["routes", "onEnable", "afterStart", "onDisable", "stopIngress"] as const) {
     if (pkg[field] !== undefined && typeof pkg[field] !== "function") {
       throw err(
         "invalid-input",

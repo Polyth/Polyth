@@ -15,7 +15,6 @@ import { createConnection } from "node:net";
 import { relative, resolve, sep } from "node:path";
 import {
   applyRestartPolicy,
-  backoffDelay,
   changedPaths,
   classifyChange,
   collectSweepSignatures,
@@ -28,6 +27,7 @@ import {
   nextLiveness,
   parseSupervisorArgs,
   planForPaths,
+  restartDelay,
   USAGE,
   type ChangeAction,
   type LivenessState,
@@ -148,14 +148,15 @@ function startServer(): void {
     if (stopping || shuttingDown) return;
     const uptime = Date.now() - childStartedAt;
     const how = signal ? `signal ${signal}` : `code ${code ?? 0}`;
-    if (uptime >= STABLE_UPTIME_MS) consecutiveCrashes = 0;
+    const stable = uptime >= STABLE_UPTIME_MS;
+    if (stable) consecutiveCrashes = 0;
     consecutiveCrashes += 1;
     if (consecutiveCrashes > options.maxCrashes) {
       down = true;
       log(`server exited (${how}) — ${consecutiveCrashes} fast exits in a row, staying down until the next change`);
       return;
     }
-    const wait = backoffDelay(consecutiveCrashes);
+    const wait = restartDelay({ clean: code === 0, stable, attempt: consecutiveCrashes });
     log(`server exited (${how}) after ${Math.round(uptime / 1000)}s — restarting in ${wait}ms`);
     restartTimer = setTimeout(() => {
       restartTimer = null;

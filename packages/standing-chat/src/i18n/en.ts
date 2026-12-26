@@ -232,6 +232,7 @@ export const en = {
   "standing.remind.later": "Later",
   "standing.remind.many": "Waiting for you: {titles}",
   "standing.remind.more": "{count} more",
+  "standing.remind.morning": "Hi! For today: {titles}",
   "standing.remind.open": "Open",
   "standing.remind.permission": "{title}: needs your permission",
   "standing.remind.question": "{title}: a question for you",

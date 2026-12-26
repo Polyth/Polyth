@@ -337,6 +337,12 @@ export function createPackageActivation(
           return track(host.sessions.registerKind!({ ...kind, ownerPackageId }));
         },
       } : {}),
+      ...(host.sessions?.registerNoticeOpener ? {
+        registerNoticeOpener: (opener) => {
+          if (disposed) return reject("sessions.registerNoticeOpener");
+          return track(host.sessions.registerNoticeOpener!({ ...opener, ownerPackageId }));
+        },
+      } : {}),
       ...(host.sessions?.registerGrouping ? {
         registerGrouping: (grouping) => {
           if (disposed) return reject("sessions.registerGrouping");

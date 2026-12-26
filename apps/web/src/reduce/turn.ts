@@ -98,6 +98,20 @@ export function reduceTurn(model: RenderModel, ev: SessionEvent, { d }: ReduceCo
         };
       }
       finalizeOrphanedTools(model, status, ev.time);
+      // A person's own Stop needs no words. Work another agent chat cancelled
+      // does: without them it looks like a crash. An interrupt is followed by
+      // the message that caused it, which already says why.
+      const stoppedBy = status === "aborted" ? str(d, "abortedBySessionId") : undefined;
+      if (stoppedBy && !str(d, "interruptQueueId")) {
+        model.messages.push({
+          kind: "notice",
+          id: ev.id,
+          eventSeq: ev.seq,
+          topic: "turn-stopped-by-chat",
+          bySessionId: stoppedBy,
+          time: ev.time,
+        });
+      }
       break;
     }
     case "turn/resume-cancelled": {

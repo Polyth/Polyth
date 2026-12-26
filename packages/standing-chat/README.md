@@ -171,7 +171,7 @@ shape a variant:
 | `kinds` | A view for each kind of the owner's records, and how it stands among the others: `stands` (`part`, `turn`, `apart`), `ownTime`, `gathers`, `quiet` |
 | `today(entries)` | Open matters that belong to today: put them among the entries, or take out what they replace |
 | `awaits` | The entry the page still waits for; told over the field once it has left the view. With `day` it may stand in an earlier day. With `inStatus` the `status` speaks of it: a press on the status leads there, and these words stand for it where the head is narrow. `id` is an entry's, or any `data-holds` inside one |
-| `views` | Other pages of the same counterpart; the first one is the conversation. With an `icon` for each they stand in the name's own line |
+| `views` | Other pages of the same counterpart; the first one is the conversation. With an `icon` for each they stand in the name's own line. `more` names the one behind the three dots (see [Behind the three dots](#behind-the-three-dots)) |
 | `surfaces` | Sheets and popovers of the owner: they may speak to the conversation but have no place in it |
 | `files`, `maxLength` | The field takes files (picked, pasted or dropped on the page); how long the words may be |
 | `field` | More ways for the words to go: `menu` behind the plus, `chip` for the one chosen, `take` to deliver them that way. `aside` in its answer sends words about one thing on the page that are not said in the conversation; when they do not arrive they return to the field |
@@ -221,19 +221,46 @@ this repository takes these from here, never from the web app's private files.
 
 `bubbles` is the look of a messenger (`widgets/messenger.css`):
 
-- The stream and the field are as wide as Settings → Chat → Width says, and a
-  message takes at most 85% of it. Without `bubbles` the column keeps its reading
-  measure of 42rem.
+- The stream and the field are as wide as Settings → Chat → Width says, and the
+  counterpart's message takes all of it, a short one too; the person's own takes
+  at most 85%. Without `bubbles` the column keeps its reading measure of 42rem.
 - A day is one quiet word between messages. A press folds it to a line; the
   device remembers which are folded.
 - The counterpart's message is a bubble, its line under it: time and state in
   words, actions as icons. On the newest message they stand; on the others they
   come with the pointer, a tap or a long press.
+- Under 45rem (`data-islands`) the head floats over the stream as two glass
+  islands, in the place of every chat's islands on a phone. They hold signs
+  alone: the name is kept for a screen reader and the status is not drawn,
+  because the mark and the stream already tell both. No connection, and the
+  name of a view opened from a menu, are said nowhere else, so they stay.
+  `--standing-over` is what the islands cover. Whatever scrolls under them takes
+  it as padding and as scroll padding, which `scroll.ts` reads (`coveredTop`).
+- The open view is a light under its sign. `--standing-at` (0 for the first)
+  places it; a swipe moves it with the pages (`marker` of `useSidePage`), and
+  with `more` it goes on to the three dots.
 - Icons have two sizes and one ink: 20 px in the head, the field and in sheets,
   16 px in and under messages, both `--text-dim`. Only an answer to the
   counterpart is words, and only one of them on the page carries the accent.
 - A run of messages by one side stands closer than a change of sides. Distances
   still come from `src/rhythm.ts`.
+
+### Behind the three dots
+
+By default the three dots open a menu (`menu` and the `tucked` views). With
+`views.more` they open one page instead, and the other `tucked` views are pages
+under it, each opened by a control of the owner with `data-leads="<view id>"`.
+
+- On a narrow page it stands in place of the open view; where there is room it is
+  a third column, and the conversation or the view beside it stays. `render(id,
+  beside)` is told which.
+- The three dots close it again, to the view it was opened from. A page under it
+  has its name and Back in its first line. Escape and the device's own Back take
+  the same steps.
+- The keyboard's place goes with the page: to Back on a page under it, then to
+  the control that opened it, then to the three dots.
+- `marked` on any `tucked` view puts a dot on the three dots.
+- History and a matter's page cover the column; the three dots bring it back.
 
 ## Matters
 

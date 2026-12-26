@@ -133,14 +133,6 @@
   padding: var(--space-3) calc(var(--standing-inset) + var(--space-4)) calc(var(--space-6) + var(--safe-bottom, 0px));
 }
 
-/* ---- settings ------------------------------------------------------------- */
-.standing[data-kind="agent"] :where(.agent-settings-dirty-note) {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-
 @media (hover: hover) {
   .standing[data-kind="agent"] :where(.standing-file):hover:where(:not(:disabled)),
   .standing[data-kind="agent"] :where(.standing-file):focus-visible { color: var(--text); }
@@ -161,8 +153,8 @@
   -webkit-line-clamp: unset;
 }
 
-/* Memory and settings pages keep inside the stream at large text sizes. */
-.standing[data-kind="agent"] :where(.standing-page, .agent-context, .agent-memory, .agent-settings, .agent-context-block) {
+/* Memory and the page behind ⋯ keep inside the stream at large text sizes. */
+.standing[data-kind="agent"] :where(.standing-page, .agent-context, .agent-memory, .agent-editor, .agent-context-block) {
   min-inline-size: 0;
   max-inline-size: 100%;
 }

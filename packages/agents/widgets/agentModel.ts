@@ -48,6 +48,33 @@ const LEVEL_RANK: Readonly<Record<AgentPermissionLevelDto, number>> = { ask: 0, 
 export const agentLevelAtLeast = (current: AgentPermissionLevelDto | undefined, level: AgentPermissionLevelDto): boolean =>
   current !== undefined && LEVEL_RANK[current] >= LEVEL_RANK[level];
 
+/** What an agent runs on: its model and the harness that model belongs to. */
+export interface AgentRoute { model?: ExecutionModel; harness: HarnessSelection }
+
+/** The harness a route runs on, as the server resolves it: the pinned one,
+ *  else the model's own. Undefined = the project's default. */
+export const routeHarnessId = (route: AgentRoute): string | undefined =>
+  route.harness.mode === "pinned" ? route.harness.harnessId : route.model?.harnessId;
+
+/** A model is chosen together with its harness; none = the harness's default. */
+export const routeWithModel = (route: AgentRoute, model: ExecutionModel | undefined): AgentRoute => {
+  const harnessId = model?.harnessId ?? routeHarnessId(route);
+  return { ...(model ? { model } : {}), harness: harnessId ? { mode: "pinned", harnessId } : { mode: "auto" } };
+};
+
+/** Another harness cannot run the model chosen on this one, so it is let go. */
+export const routeWithHarness = (route: AgentRoute, harness: HarnessSelection): AgentRoute => ({
+  ...(route.model && harness.mode === "pinned" && harness.harnessId === routeHarnessId(route) ? { model: route.model } : {}),
+  harness,
+});
+
+export const sameRoute = (a: AgentRoute, b: AgentRoute): boolean =>
+  routeHarnessId(a) === routeHarnessId(b)
+  && a.model?.providerID === b.model?.providerID && a.model?.modelID === b.model?.modelID && a.model?.variant === b.model?.variant;
+
+export const routeOfTask = (task: Pick<ScheduleTaskDto, "model" | "harness">): AgentRoute =>
+  ({ ...(task.model ? { model: task.model } : {}), harness: task.harness ?? { mode: "auto" } });
+
 export interface AgentDraftState {
   name: string;
   description: string;
@@ -56,6 +83,8 @@ export interface AgentDraftState {
   projectId: string;
   model?: ExecutionModel;
   harness: HarnessSelection;
+  /** The same choice of model and harness stands in the agent's composer. */
+  composerRoute: boolean;
   /** Highest priority first. */
   backups: BackupModelDraft[];
   permissions: PermissionChoice;
@@ -106,6 +135,7 @@ export function emptyDraft(projectId: string): AgentDraftState {
     color: "blue",
     projectId,
     harness: { mode: "auto" },
+    composerRoute: false,
     backups: [],
     permissions: "inherit",
     charter: "",
@@ -155,6 +185,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     projectId: task.projectId,
     ...(task.model ? { model: task.model } : {}),
     harness: task.harness ?? { mode: "auto" },
+    composerRoute: task.composerRoute === true,
     backups: backupsOf(task.fallbackModels ?? []),
     permissions: task.permissions ?? "inherit",
     charter: task.prompt,
@@ -275,20 +306,123 @@ export function parseBudget(draft: Pick<AgentDraftState, "runsPerDay" | "tokensP
   return { budget, invalid };
 }
 
+/** One thing a person sets: what it is called in the API, and in the draft. A
+ *  part is saved whole or not at all. */
+interface SettingPart {
+  keys: ReadonlyArray<keyof ScheduleTaskInputDto>;
+  fields: ReadonlyArray<keyof AgentDraftState>;
+  /** Why it cannot be saved as it is, as a visible sentence. */
+  blocker?(draft: AgentDraftState): string | false;
+}
+
+const incompleteTrigger = (trigger: AgentEventTriggerDto): boolean =>
+  trigger.kind !== "webhook" && (!trigger.on.length || (trigger.kind === "agent" && !trigger.agentId));
+
+export const SETTING_PARTS = {
+  name: { keys: ["title"], fields: ["name"], blocker: (draft) => !draft.name.trim() && tr("agents.blockerName") },
+  about: { keys: ["description"], fields: ["description"] },
+  look: { keys: ["icon", "color"], fields: ["icon", "color"] },
+  // Another project has other models and other sessions.
+  route: {
+    keys: ["projectId", "model", "harness"], fields: ["projectId", "model", "harness"],
+    blocker: (draft) => !draft.projectId && tr("agents.blockerProject"),
+  },
+  composerRoute: { keys: ["composerRoute"], fields: ["composerRoute"] },
+  charter: { keys: ["prompt"], fields: ["charter"], blocker: (draft) => !draft.charter.trim() && tr("agents.blockerCharter") },
+  schedule: {
+    keys: ["cadence", "manualOnly"], fields: ["view", "scheduled"],
+    blocker: (draft) => draft.scheduled && !validateCadenceView(draft.view).ok && tr("agents.blockerSchedule"),
+  },
+  memory: {
+    keys: ["target", "rotateAt", "whenFull", "keepWarm", "conversations"],
+    fields: ["context", "sessionId", "rotateAtPercent", "whenFull", "keepWarm", "conversations"],
+    blocker: (draft) => draft.context === "session" && !draft.sessionId && tr("agents.blockerSession"),
+  },
+  limits: {
+    keys: ["budget"], fields: ["runsPerDay", "tokensPerDay", "costPerDay"],
+    blocker: (draft) => parseBudget(draft).invalid.length > 0 && tr("agents.blockerBudget"),
+  },
+  backups: {
+    keys: ["fallbackModels"], fields: ["backups"],
+    blocker: (draft) => backupModelsOf(draft).length !== draft.backups.length && tr("agents.blockerBackup"),
+  },
+  heartbeat: {
+    keys: ["heartbeat"],
+    fields: ["heartbeatOn", "heartbeatEvery", "heartbeatAllDay", "heartbeatFrom", "heartbeatTo", "heartbeatTimeZone", "heartbeatChecklist"],
+    blocker: (draft) => draft.heartbeatOn && !draft.heartbeatAllDay && draft.heartbeatFrom === draft.heartbeatTo % (24 * 60)
+      && tr("agents.blockerHeartbeatHours"),
+  },
+  wakes: {
+    keys: ["eventTriggers"], fields: ["eventTriggers"],
+    blocker: (draft) => {
+      const open = draft.eventTriggers.find(incompleteTrigger);
+      if (open) return tr(open.kind === "agent" && !open.agentId ? "agents.chooseAgentHint" : "agents.chooseOutcomeHint");
+      // "Equals nothing" would keep it asleep.
+      return draft.eventTriggers.some(({ filters }) => filters?.some(({ value }) => !value.trim())) && tr("agents.blockerCondition");
+    },
+  },
+  catchUp: { keys: ["catchUp"], fields: ["catchUp"] },
+  overlap: { keys: ["overlapPolicy"], fields: ["overlap"] },
+  failures: { keys: ["pauseAfterFailures"], fields: ["pauseAfterFailures"] },
+  approvals: { keys: ["approvals"], fields: ["approvalAction", "approvalMinutes"] },
+  permissions: { keys: ["permissions"], fields: ["permissions"] },
+  notify: { keys: ["notify"], fields: ["notify"] },
+} satisfies Record<string, SettingPart>;
+export type SettingPartId = keyof typeof SETTING_PARTS;
+const PART_IDS = Object.keys(SETTING_PARTS) as SettingPartId[];
+const partOf = (id: SettingPartId): SettingPart => SETTING_PARTS[id];
+
 /** Why the agent cannot be saved/activated yet, as visible sentences. */
 export function activationBlockers(draft: AgentDraftState): string[] {
-  const reasons: string[] = [];
-  if (!draft.name.trim()) reasons.push(tr("agents.blockerName"));
-  if (!draft.projectId) reasons.push(tr("agents.blockerProject"));
-  if (!draft.charter.trim()) reasons.push(tr("agents.blockerCharter"));
-  if (draft.scheduled && !validateCadenceView(draft.view).ok) reasons.push(tr("agents.blockerSchedule"));
-  if (draft.context === "session" && !draft.sessionId) reasons.push(tr("agents.blockerSession"));
-  if (parseBudget(draft).invalid.length) reasons.push(tr("agents.blockerBudget"));
-  if (backupModelsOf(draft).length !== draft.backups.length) reasons.push(tr("agents.blockerBackup"));
-  if (draft.heartbeatOn && !draft.heartbeatAllDay && draft.heartbeatFrom === draft.heartbeatTo % (24 * 60)) {
-    reasons.push(tr("agents.blockerHeartbeatHours"));
+  return PART_IDS.flatMap((id) => partOf(id).blocker?.(draft) || []);
+}
+
+// What the server adds to a wake and what the page adds to a row are not the person's words.
+const plain = (key: string, value: unknown): unknown => (key === "hasToken" || key === "key" ? undefined : value);
+const sameValues = <T extends object>(keys: ReadonlyArray<keyof T>, a: T, b: T): boolean =>
+  keys.every((key) => JSON.stringify(a[key], plain) === JSON.stringify(b[key], plain));
+const sameFields = (id: SettingPartId, a: AgentDraftState, b: AgentDraftState): boolean => sameValues(partOf(id).fields, a, b);
+
+/** Whether two drafts say the same, whatever the server and the page keep beside it. */
+export const sameDraft = (a: AgentDraftState, b: AgentDraftState): boolean => PART_IDS.every((id) => sameFields(id, a, b));
+
+/** `to` with these parts as `from` has them. */
+export function withParts(to: AgentDraftState, from: AgentDraftState, parts: readonly SettingPartId[]): AgentDraftState {
+  const next = { ...to } as Record<string, unknown>;
+  for (const id of parts) for (const field of partOf(id).fields) next[field] = from[field];
+  return next as unknown as AgentDraftState;
+}
+
+/** What to send so that `base` becomes `draft`: whole parts that say something
+ *  else now. One that cannot be saved yet is `held`, with why. */
+export function draftPatch(base: AgentDraftState, draft: AgentDraftState): {
+  patch: Partial<ScheduleTaskInputDto>; parts: SettingPartId[]; held: Array<{ part: SettingPartId; reason: string }>;
+} {
+  const [from, to] = [draftToInput(base, true), draftToInput(draft, true)];
+  const patch: Record<string, unknown> = {};
+  const parts: SettingPartId[] = [];
+  const held: Array<{ part: SettingPartId; reason: string }> = [];
+  const sessionLeft = partOf("memory").blocker!(draft);
+  for (const id of PART_IDS) {
+    if (sameFields(id, base, draft)) continue;
+    // The agent cannot move to a project while its one session is still in the other.
+    const reason = partOf(id).blocker?.(draft) || (id === "route" && base.projectId !== draft.projectId && sessionLeft);
+    if (reason) { held.push({ part: id, reason }); continue; }
+    const keys = partOf(id).keys.filter((key) => JSON.stringify(from[key], plain) !== JSON.stringify(to[key], plain));
+    if (!keys.length) continue;
+    parts.push(id);
+    for (const key of keys) patch[key] = to[key];
   }
-  return reasons;
+  return { patch: patch as Partial<ScheduleTaskInputDto>, parts, held };
+}
+
+/** What a person has in the page after the server's answer: its own words for
+ *  everything but what they changed again since `sent`. */
+export function rebaseDraft(answer: AgentDraftState, draft: AgentDraftState, base: AgentDraftState, sent: AgentDraftState, saved: readonly SettingPartId[]): AgentDraftState {
+  const kept = PART_IDS.filter((id) => (saved.includes(id) ? !sameFields(id, draft, sent) : !sameFields(id, draft, base)));
+  const next = withParts(answer, draft, kept);
+  // The same rows keep their place on the page.
+  return kept.includes("backups") || !sameFields("backups", answer, draft) ? next : { ...next, backups: draft.backups };
 }
 
 export function draftToInput(draft: AgentDraftState, enabled: boolean): ScheduleTaskInputDto {
@@ -319,6 +453,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     approvals: draft.approvalAction === "wait" ? null : { timeoutMinutes: draft.approvalMinutes, onTimeout: draft.approvalAction },
     model: draft.model ?? null,
     harness: draft.harness.mode === "pinned" ? draft.harness : null,
+    composerRoute: draft.composerRoute,
     fallbackModels: backupModelsOf(draft),
     permissions: draft.permissions === "inherit" ? null : draft.permissions,
     heartbeat: heartbeat ?? null,

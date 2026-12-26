@@ -3728,6 +3728,10 @@ it to the project's chats (`apps/web/src/projectStatusSources.ts`, covered by
 package. Agents reports each agent under its navigator row's state
 (`packages/agents/widgets/agentProjectStatus.ts`): working, waiting on you,
 stopped or an unread alert, an unread report; a quiet check counts nothing.
+`host.sessions.registerNoticeOpener({ open })` shows a pressed notification of a
+session the package started (`origin.source` is its id) on the package's own
+page; `open({ sessionId, projectId })` returns false to leave it to Chat
+(`apps/web/src/noticeLanding.ts`, covered by `apps/web/test/noticeLanding.test.ts`).
 `host.sessions.registerKind({ purpose, label, icon, surface })` gives the chats
 a package starts with that `purpose` (`ConversationSeed.purpose` on
 `host.conversation.startNewSession`, carried in memory on the new-chat intent
@@ -6421,6 +6425,8 @@ host.surfaces.register({
     pager; an agent's conversation and its planner do. The pair owns its
     direction, edge included, so the shell's swipe comes one step later:
     conversation, planner, Workspace, and back the same way to the Navigator.
+    What shows the open page can go with them: `marker` names an element and a
+    registered number property, which runs from 0 to 1 with the finger.
   - *Tablet drawer* (compact shell, `Sidebar.tsx`): the same grammar as the
     Navigator — pulled in from the inline-start edge, put away toward it,
     released into the drawer's own transition for the rest of the travel. The
@@ -6821,12 +6827,43 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
   `packages/agents/widgets/styles.css`), so the column stays centred like a
   chat's until the lane would cut it.
 
+#### Behind an agent's three dots
+
+One page holds everything that can be done with an agent
+(`packages/agents/widgets/AgentEditor.tsx`): on a phone in place of the
+conversation, on a wide screen beside it. From the top:
+
+1. **What can be done now** (`AgentControl.tsx`): run or stop, pause or resume, a
+   new conversation where the person may begin one, and a run with a note, which
+   is written there.
+2. **What most people change**: what it does, when it works, its model, what it
+   may do, notifications, its name and look. Each is a row that says its value
+   and opens in place (`AgentFold.tsx`); one is open at a time, and the pressed
+   row stays under the finger.
+3. **Its other pages**: memory, files, and on a phone history with its search.
+4. **Fine-tuning**, folded; whether it is open is remembered in the browser. Its
+   rows say only what differs from a new agent, else that they are standard.
+5. Duplicate and delete.
+
+Settings save themselves (`agentSettingsStore.ts`):
+
+- A choice is sent at once, a typed field when it is left; Escape gives the field
+  its words back. Only the changed part goes (`SETTING_PARTS` in `agentModel.ts`),
+  and "Saved" stands with Undo for seven seconds.
+- Instructions are sent only by Done. Until then they wait, also in a closed row,
+  and the three dots carry a dot.
+- Full access is given only after a second press under its explanation.
+- A part that is not complete waits and says why; the others are saved without it.
+  What the server refused stays on the page with the reason, Retry and Discard.
+
+A new agent has the same rows and is saved as a whole by its own buttons.
+
 #### The planner beside an agent's conversation
 
 The head of an agent's page has two signs: the conversation and the planner
-(`packages/agents/widgets/AgentPlan.tsx`). Memory and Settings are views of the
-same page too, opened from the three dots (`tucked` in `StandingViews`): their
-name then stands under the agent's, and unsaved settings put a dot on the menu.
+(`packages/agents/widgets/AgentPlan.tsx`). The three dots open one page in place
+of a menu (`more` in `StandingViews`, see the next section); Memory is a page
+under it.
 The planner is the view `beside` the conversation: it lies over it, so the
 reader's place and a begun message stay, and on a phone a swipe leads there and
 back.
@@ -6868,9 +6905,9 @@ press on the header's words, like one on the pill, leads to the request itself
 and lights it up, not to the report it closes, also in an earlier day. While
 the agent works the header speaks of the work and leads nowhere.
 
-The page is as wide as every chat: Settings → Chat → Width, also under Width in
-the page's menu where the window has room for it. A message takes at most 85% of
-that width.
+The page is as wide as every chat: Settings → Chat → Width, also behind the
+three dots, under Fine-tuning, where the window has room for it. The agent's message takes
+all of that width, a short one too; the person's own takes at most 85% of it.
 
 - **Why it no longer wakes.** A failure streak or the daily limit stopped
   the agent: a message in the place of that run says so, names how it ended, and

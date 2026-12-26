@@ -239,11 +239,12 @@ test("a report stands whole in its bubble, a very long one shows its beginning, 
     assert.equal(buttonNamed(report, "Useful"), undefined, "an earlier one keeps it for a tap or a pointer");
 
     assert.equal(view.container.querySelector(".standing-service"), null, "checks without news are not part of the talk");
-    const openMenu = () => act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-    await openMenu();
-    const toggle = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((item) => /Show checks/.test(item.textContent ?? ""))!;
+    await openSettings(view.container);
+    await openLook(view.container);
+    const toggle = view.container.querySelector<HTMLButtonElement>('[data-part="view"] [role="switch"]')!;
     assert.equal(toggle.getAttribute("aria-checked"), "false");
     await act(async () => { toggle.click(); await delay(20); });
+    await pressIn(view.container, ".standing-more-sign");
     assert.deepEqual([...view.container.querySelectorAll(".standing-service")].map((line) => line.textContent), ["Checks: 3, nothing new"], "neighbours are one pale line");
     assert.equal(localStorage.getItem("polyth.agents.checks"), "1", "and the choice is remembered");
   } finally {
@@ -467,7 +468,7 @@ test("while it works the status speaks of the work and leads to no old request",
   } finally { await view.unmount(); }
 });
 
-test("the menu sets how wide the conversation is, the same setting every chat has", async () => {
+test("the settings set how wide the conversation is, the same setting every chat has", async () => {
   resetRegistry();
   setUiSettings({ chatWidth: "normal" });
   const task = agent({ history: [run({ runId: "r1", ago: 10 * MIN, signal: "update", headline: "Today report", summary: "A quiet day." })] });
@@ -476,12 +477,13 @@ test("the menu sets how wide the conversation is, the same setting every chat ha
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(180); });
   try {
-    await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-    const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /^Width/.test(item.textContent ?? ""))!;
-    assert.match(row?.textContent ?? "", /Normal/, "the row says how it is now");
-    await act(async () => { row.click(); await delay(20); });
-    const choices = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-    assert.deepEqual(choices().map((item) => [item.textContent, item.getAttribute("aria-checked")]), [["Normal", "true"], ["Wide", "false"], ["Ultra wide", "false"]]);
+    await openSettings(view.container);
+    await openLook(view.container);
+    const width = [...view.container.querySelectorAll<HTMLButtonElement>('[data-part="view"] button[aria-haspopup]')].at(-1)!;
+    assert.match(width.textContent ?? "", /Normal/, "the row says how it is now");
+    await act(async () => { width.click(); await delay(20); });
+    const choices = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    assert.deepEqual(choices().map((item) => [item.textContent, item.getAttribute("aria-selected")]), [["Normal", "true"], ["Wide", "false"], ["Ultra wide", "false"]]);
     await act(async () => { choices()[1]!.click(); await delay(20); });
     assert.equal(getUiSettings().chatWidth, "wide");
     assert.equal(document.body.dataset.chatwidth, "wide");
@@ -696,17 +698,54 @@ test("paused, draft and first days show their own end states; an agent of the re
     await act(async () => { replies[0]!.click(); await delay(80); });
     assert.match(String(writes.find((write) => write.url.endsWith("/run"))?.body.input ?? ""), /Check now/);
     assert.equal(box.value, "");
-    await openFromMenu(view.container, "Settings");
-    assert.match(view.container.querySelector(".agent-settings")!.textContent ?? "", /defined by its file in the repository/);
+    await openSettings(view.container);
+    assert.match(view.container.querySelector(".agent-editor")!.textContent ?? "", /defined by its file in the repository/);
   } finally { await view.unmount(); }
 });
 
-/** Memory and Settings stand behind the three dots. */
-async function openFromMenu(container: HTMLElement, name: string): Promise<void> {
-  await act(async () => { container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.startsWith(name))!.click(); await delay(40); });
+/** The page behind the three dots, and what opens from it. */
+const pressIn = async (container: HTMLElement, selector: string): Promise<void> => {
+  const button = container.querySelector<HTMLButtonElement>(selector);
+  assert.ok(button, `${selector} is there to press`);
+  await act(async () => { button.click(); await delay(40); });
+};
+const openSettings = (container: HTMLElement) => pressIn(container, ".standing-more-sign");
+/** "Fine-tuning", and in it how the conversation looks. */
+async function openLook(container: HTMLElement): Promise<void> {
+  if (!container.querySelector('[data-part="view"]')) await pressIn(container, ".agent-fine > .agent-fold-title > button");
+  await pressIn(container, '[data-part="view"] .agent-fold-head');
 }
 const signs = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>(".standing-view")];
+
+test("on a narrow page the head is two islands: the signs of the views share one with the three dots, and the light says which is open", async () => {
+  resetRegistry();
+  const task = agent({ history: [run({ runId: "r1", ago: 1, signal: "update", headline: "Prices fell", summary: "Body." })] });
+  fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    assert.ok(view.container.querySelector(".standing[data-islands]"), "the page knows it is narrow");
+    const islands = [...view.container.querySelectorAll(".standing-head .ui-glass-island")];
+    assert.equal(islands.length, 2);
+    assert.equal(islands[1]!.querySelectorAll(".standing-view, .standing-actions button").length, 3, "two views and the three dots, search is behind them");
+    const at = () => view.container.querySelector<HTMLElement>(".standing-views")!.dataset.at;
+    assert.ok(view.container.querySelector(".standing-views > .standing-flow"));
+    assert.equal(at(), "0");
+    await act(async () => { signs(view.container)[1]!.click(); await delay(60); });
+    assert.equal(at(), "1");
+    await openSettings(view.container);
+    assert.equal(at(), "2", "the light goes on to the three dots");
+    assert.equal(view.container.querySelector(".standing-more-sign")!.getAttribute("aria-expanded"), "true");
+    await pressIn(view.container, '[data-leads="memory"]');
+    assert.equal(at(), "2", "and stays there on a page that opened from it");
+    await pressIn(view.container, ".standing-more-back");
+    assert.ok(view.container.querySelector(".agent-editor"), "Back returns to it");
+    assert.equal(document.activeElement, view.container.querySelector('[data-leads="memory"]'), "to the very row");
+    await openSettings(view.container);
+    assert.equal(at(), "1", "pressed again, it gives back the view it was opened from");
+  } finally { await view.unmount(); }
+});
 
 test("the planner stands beside the conversation: one sign in the head, the conversation kept under it", async () => {
   resetRegistry();
@@ -818,14 +857,13 @@ test("views open Memory and Settings, remember a requested tab, show the dirty m
   await act(async () => { await delay(180); });
   try {
     assert.ok(view.container.querySelector(".agent-memory"), "a request opens the asked view");
-    assert.equal(view.container.querySelector(".standing-status")?.textContent, "Memory", "the head says which view it is");
-    await openFromMenu(view.container, "Settings");
-    assert.equal(view.container.querySelector(".standing-status")?.textContent, "Settings");
-    assert.ok(view.container.querySelector(".agent-settings"));
+    assert.equal(view.container.querySelector(".standing-more-head h2")?.textContent, "Memory", "it says its own name");
+    await pressIn(view.container, ".standing-more-back");
+    assert.ok(view.container.querySelector(".agent-editor"));
     const conversationTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Conversation")!;
     await act(async () => { conversationTab.click(); await delay(30); });
-    await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /History/.test(item.textContent ?? ""))!.click(); await delay(60); });
+    await openSettings(view.container);
+    await pressIn(view.container, '[data-leads="history"]');
     const panel = view.container.querySelector(".standing-history")!;
     assert.match(panel.textContent ?? "", /Reports/);
     assert.doesNotMatch(panel.textContent ?? "", /Checks/, "checks are looked for only by whoever shows them");
@@ -841,21 +879,21 @@ test("views open Memory and Settings, remember a requested tab, show the dirty m
   let cleared = 0;
   view = await mounted(createElement(AgentScreen, {
     host, agent: dirty, error: "Something went wrong", onDismissError: () => { cleared += 1; },
-    onReview: () => undefined, settings: createElement("p", null, "Settings body"), settingsDirty: true,
+    onReview: () => undefined, settings: () => createElement("p", null, "Settings body"), settingsDirty: true,
   }));
   await act(async () => { await delay(150); });
   try {
-    assert.ok(view.container.querySelector(".standing-actions[data-marked]"), "unsaved settings are marked on the menu they stand in");
+    assert.ok(view.container.querySelector(".standing-actions[data-marked]"), "unsaved settings are marked on the sign they stand behind");
     assert.match(view.container.querySelector(".agent-notices")!.textContent ?? "", /Something went wrong/);
     const close = [...view.container.querySelectorAll<HTMLButtonElement>(".agent-notices button")].find((button) => button.getAttribute("aria-label") === "Close")!;
     await act(async () => { close.click(); await delay(10); });
     assert.equal(cleared, 1, "the page error closes");
-    await openFromMenu(view.container, "Settings");
-    assert.match(view.container.querySelector(".agent-settings-dirty-note")?.textContent ?? "", /Unsaved changes/);
+    await openSettings(view.container);
+    assert.match(view.container.querySelector(".standing-page[data-more]")!.textContent ?? "", /Settings body/);
   } finally { await view.unmount(); }
 });
 
-test("materials open from the menu on a phone and an artifact brings the reader to its run", async () => {
+test("materials open from behind the three dots on a phone and an artifact brings the reader to its run", async () => {
   resetRegistry();
   const task = agent({
     history: [
@@ -867,14 +905,10 @@ test("materials open from the menu on a phone and an artifact brings the reader 
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(180); });
   try {
-    const moreButton = view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!;
-    await act(async () => { moreButton.click(); await delay(20); });
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
-    assert.ok(items.some((text) => /Materials/.test(text)), "Materials is offered when the side column has no room");
-    assert.ok(["Memory", "Settings"].every((name) => items.includes(name)), "Memory and Settings are opened from the menu");
-    assert.ok(!items.some((text) => /Conversation|Planner/.test(text)), "the two pages with a sign of their own are not in it");
-    const artifacts = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /Materials/.test(item.textContent ?? ""))!;
-    await act(async () => { artifacts.click(); await delay(60); });
+    await openSettings(view.container);
+    const places = [...view.container.querySelectorAll<HTMLElement>("[data-leads]")].map((row) => row.dataset.leads);
+    assert.deepEqual(places, ["memory", "files", "history"], "what has no sign of its own on a phone is a row here");
+    await pressIn(view.container, '[data-leads="files"]');
     const overlay = view.container.querySelector(".agent-materials-over")!;
     assert.ok(overlay, "the materials list opens");
     assert.match(overlay.textContent ?? "", /Stock table/);
@@ -902,10 +936,8 @@ test("a file is looked at with what the run changed in it, and a question about 
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(180); });
   try {
-    const more = view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!;
-    await act(async () => { more.click(); await delay(20); });
-    const materials = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /Materials/.test(item.textContent ?? ""))!;
-    await act(async () => { materials.click(); await delay(60); });
+    await openSettings(view.container);
+    await pressIn(view.container, '[data-leads="files"]');
     const row = view.container.querySelector(".agent-materials-over .agent-artifact-row")!;
     await act(async () => { row.querySelector<HTMLButtonElement>(".agent-artifact-open")!.click(); });
     assert.deepEqual(opened, [{ scheme: "file", locator: "docs/stock.md", projectId: "pr-home", sessionId: "s1" }], "with a mouse a press opens it in the project");

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { startLinkHost, unpackQrModules } from "../src/host.ts";
 import registerPackage from "../src/serverEntry.ts";
 import type { RouteRequest } from "@polyth/contracts";
@@ -196,10 +197,15 @@ test("the tunnel package restores ingress and trust before a new invitation afte
       return { rc, result: () => ({ code, body }) };
     };
     try {
+      const pairingAvailable = async () => {
+        const status = request("/api/tunnel/status");
+        await pkg.routes!(status.rc);
+        return status.result().body.pairingAvailable;
+      };
       await pkg.onEnable?.();
-      const before = request("/api/tunnel/status");
-      await pkg.routes!(before.rc);
-      assert.equal(before.result().body.pairingAvailable, true);
+      assert.equal(await pairingAvailable(), false, "the server's start does not wait for the host");
+      for (let i = 0; i < 400 && !await pairingAvailable(); i++) await delay(25);
+      assert.equal(await pairingAvailable(), true);
       const crashed = request("/api/tunnel/pairing", "POST");
       await assert.rejects(pkg.routes!(crashed.rc));
       const next = request("/api/tunnel/pairing", "POST");

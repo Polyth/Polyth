@@ -596,6 +596,34 @@ for (const kind of ["isolate", "integration"] as const) {
   });
 }
 
+for (const kind of ["isolate", "integration"] as const) {
+  test(`recovery leaves ${kind === "isolate" ? "an isolate" : "an integration"} checkout alone while it is being made`, async (t) => {
+    // The server start recovers in the background, while chats already get their checkouts.
+    const root = repo(t);
+    const sessionId = randomUUID();
+    const recovered: number[] = [];
+    const fake: GitService = {
+      ...git,
+      // First asked again for the marker: the checkout and its `created` receipt are there, the marker is not.
+      async gitDir(dir) {
+        const found = await git.gitDir(dir);
+        const [name] = receipts(root);
+        if (name && JSON.parse(readFileSync(join(receiptsDir(root), name), "utf8")).phase === "created") {
+          recovered.push(await createManagedWorktrees(git).recoverCreations(root));
+        }
+        return found;
+      },
+    };
+    const managed = createManagedWorktrees(fake);
+    const path = kind === "isolate"
+      ? (await managed.create({ root, sessionId, targetPath: root, targetBranch: "main" })).path
+      : await managed.createIntegrationWorkspace({ root, sessionId, startPoint: "main" });
+    assert.deepEqual(recovered, [0]);
+    assert.equal(existsSync(path), true);
+    assert.deepEqual(receipts(root), []);
+  });
+}
+
 test("a stale planned claim does not block the session's next create", async (t) => {
   const root = repo(t);
   const sessionId = randomUUID();

@@ -197,6 +197,25 @@ test("notice variants: auto-continued says so; otherwise a quiet Continue sends 
   assert.equal((calls[0]![3] as Record<string, unknown>).hiddenUserMessage, undefined);
 });
 
+test("work another chat cancelled says so in the conversation; a person's own Stop and an interrupt stay silent", () => {
+  const stopped = (data: Record<string, unknown>) => buildModel([
+    ev(1, "user/message", { text: "run the suite" }),
+    ev(2, "turn/started", { turnId: "t1" }),
+    ev(3, "tool/started", { callId: "c1", tool: "bash", input: { command: "npm test" } }),
+    ev(4, "turn/stopped", { turnId: "t1", reason: "aborted", ...data }),
+  ]).messages.filter((message) => message.kind === "notice");
+
+  const [notice, ...more] = stopped({ abortedBySessionId: "triage" });
+  assert.equal(more.length, 0);
+  assert.equal(notice?.topic, "turn-stopped-by-chat");
+  assert.equal(notice?.bySessionId, "triage");
+  assert.equal(messageMarkdown(notice!), "Stopped by another chat");
+
+  assert.deepEqual(stopped({}), [], "a person's own Stop");
+  assert.deepEqual(stopped({ abortedBySessionId: "triage", interruptQueueId: "q1" }), [], "its message runs next");
+  assert.deepEqual(stopped({ abortedBySessionId: "triage", reason: "completed" }), [], "nothing was cut");
+});
+
 test("the agent's status line names a running call exactly as its timeline row does", async () => {
   const { liveActionOf } = await import("../src/liveAction.ts");
   const { executionPresentation, executionSummaryWords } = await import("../src/execution.ts");

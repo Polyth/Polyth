@@ -513,6 +513,21 @@ test("notifier: a package that claims a session's turns reports them itself", as
     ["completed", "agent", "agent:report:run-1"],
   ]);
   assert.equal(sent[2]!.body, "Morning digest — needs you: build broken");
+
+  // Who speaks is named: the words stand alone, and a headline is not cut short.
+  const words = `Needs you: ${"order more clay ".repeat(9)}`.trim();
+  notifier.report("agent", "completed", words, "run-2", "Stock");
+  await settle();
+  assert.deepEqual([sent[3]!.title, sent[3]!.body, sent[3]!.key], ["Stock", words, "agent:report:run-2"]);
+});
+
+test("a notification with a speaker reads as that one's message: its name, then all its words", () => {
+  const words = `Morning, Ana! For today: ${"find out why the builds drop · ".repeat(3)}done`;
+  const said = buildPushPayload("completed", { sessionId: "s", sessionTitle: "Run 12", title: "Night watch", content: words });
+  assert.equal(said.title, "Night watch");
+  assert.equal(said.body, words, "not cut at the short bound of a status");
+  const secret = buildPushPayload("completed", { sessionId: "s", sessionTitle: "x", title: "Bot token=abc123", content: "password: hunter2" });
+  assert.doesNotMatch(`${secret.title} ${secret.body}`, /abc123|hunter2/);
 });
 
 test("notifier binds pending request identity and quick answers to attention pushes", async () => {

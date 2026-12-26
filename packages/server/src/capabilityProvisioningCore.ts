@@ -347,6 +347,9 @@ export function createCapabilityProvisioningController(opts: {
   /** Whether the server recorded this chat as a delegated worker. Asked on
    *  every projection, so a restart or a new runtime gets the same answer. */
   delegatedWorker?: (sessionId: string) => Promise<boolean>;
+  /** The packages of a stopping server are leaving, one by one, and each says
+   *  that its instructions changed: nobody is left to read a chat's next set. */
+  packagesLeaving?: () => boolean;
   /** Generic physical-runtime restart hook. Shared code never chooses a harness. */
   onCapabilityRestartRequired?: (input: {
     context: HarnessContext;
@@ -1374,6 +1377,7 @@ export function createCapabilityProvisioningController(opts: {
     const live = new Map(opts.harnesses.providers().map((provider) => [provider.descriptor.id, provider]));
     const out: HarnessCapabilityStatusDto[] = [];
     for (const [key, entry] of [...remembered.entries()]) {
+      if (opts.packagesLeaving?.()) return out;
       if (!filter(entry)) continue;
       const provider = live.get(entry.harnessId);
       if (!provider) {

@@ -170,6 +170,19 @@ test("an agent chat's cancel is recorded on the stop as its own", async (t) => {
   assert.equal(ofType(await h.store.events(paused), "session/pause-ended").at(-1)?.data.bySessionId, "delegator");
 });
 
+test("a command cut by another chat's cancel does not blame the person", async (t) => {
+  const h = harness(t);
+  const cut = async (options?: { source: string; bySessionId: string }) => {
+    const id = await running(h);
+    h.emit(id, { type: "tool/started", callId: "suite", tool: "bash", input: { command: "npm test" } });
+    await until(async () => ofType(await h.store.events(id), "tool/started").length === 1, "the running command");
+    await h.sessions.abort(id, options);
+    return ofType(await h.store.events(id), "tool/error").at(-1)?.data.error;
+  };
+  assert.equal(await cut({ source: "agent", bySessionId: "delegator" }), "Command stopped by another chat.");
+  assert.equal(await cut(), "Command stopped by user.");
+});
+
 test("an agent chat's interrupting send is recorded on the stop as its own", async (t) => {
   const h = harness(t);
   const id = await running(h);

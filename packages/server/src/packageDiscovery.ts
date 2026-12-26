@@ -43,6 +43,7 @@ export function registerServerPackage(
       await pkg.onEnable?.();
       if (pkg.routes) route = deps.routes.add(id, pkg.routes, pkg.remoteAccess);
     },
+    afterStart: () => pkg.afterStart?.(),
     async onDisable() {
       await route?.dispose();
       route = null;

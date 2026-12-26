@@ -289,6 +289,13 @@ export function backoffDelay(attempt: number): number {
   return Number.isFinite(scaled) ? Math.min(scaled, BACKOFF_MAX_MS) : BACKOFF_MAX_MS;
 }
 
+/** How long to wait before a server that ended is started again. One that ran
+ *  for a while and then ended cleanly was asked to: people wait for it now, and
+ *  there is no fault to back off from. */
+export function restartDelay(exit: { clean: boolean; stable: boolean; attempt: number }): number {
+  return exit.clean && exit.stable ? 0 : backoffDelay(exit.attempt);
+}
+
 // ---- liveness watchdog -----------------------------------------------------
 // A crash is visible as a child exit; a server whose event loop is blocked is
 // not. It keeps its PID and its listening socket, the kernel still accepts

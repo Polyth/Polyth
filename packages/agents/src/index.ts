@@ -24,6 +24,7 @@ import type { LoopFileResult } from "./loops.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "./agentFile.ts";
 import { budgetExceeded, failureStreakReached, pendingFeedback, unheardOf, unheardRuns, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
 import { computeNextBeat, validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
+import { opensDay } from "./agentMorning.ts";
 import { addDuty, changeDuty, dropDuty, relayDuties, setDuties, type AgentDuty } from "./agentDuties.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
 import {
@@ -217,6 +218,8 @@ export interface ScheduleRunRecord {
   carried?: AgentWakeNote[];
   /** `Next wake:` lines this run (a conversation with the person) set aside. */
   setAside?: string[];
+  /** It could say the day's hello to its owner (see `opensDay`). */
+  opensDay?: boolean;
   /** The person's verdict on this run's report. */
   feedback?: AgentRunFeedback;
   /** The person stopped this run: not a failure of the agent. */
@@ -574,6 +577,9 @@ export interface ScheduleTask {
   /** `auto`: the person never picks a conversation; Polyth chooses by time,
    *  context and what a small model said of earlier messages' subjects. */
   conversations?: "auto";
+  /** The person chooses the model and harness in the agent's own composer,
+   *  not only in its settings. Absent = off. */
+  composerRoute?: true;
   /** Keep-alives sent, newest last (last 24 h). */
   warmPings?: number[];
   /** Light, frequent checks inside the rolling conversation. */
@@ -654,6 +660,7 @@ export interface ScheduleTaskInput {
   whenFull?: "new-session" | "compact";
   keepWarm?: "off" | "auto";
   conversations?: AgentConversations;
+  composerRoute?: boolean;
   /** `null` turns the heartbeat off. Validated. */
   heartbeat?: unknown | null;
   /** Replaces the notebook (the person edited it). */
@@ -1070,6 +1077,8 @@ export interface ScheduleServiceOptions {
    *  agent's notify policy, a failure streak stopped the agent, or the run
    *  did not finish and only the person can clear what stopped it. */
   notify?: (task: ScheduleTask, run: ScheduleRunRecord, reason: "report" | "tripped" | "failed") => void;
+  /** One of this person's agents already sent its morning notice that day. */
+  dayOpened?: (ownerUserId: string, at: number) => boolean;
   /** Waits before a refused start is tried again (see `START_RETRY_CODES`);
    *  empty never retries. */
   startRetryDelaysMs?: readonly number[];
@@ -1400,6 +1409,11 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
     if (input.conversations !== "manual" && input.conversations !== "auto") throw err("conversations must be manual or auto");
     if (input.conversations === "auto") t.conversations = "auto";
     else delete t.conversations;
+  }
+  if (input.composerRoute !== undefined) {
+    if (typeof input.composerRoute !== "boolean") throw err("composerRoute must be true or false");
+    if (input.composerRoute) t.composerRoute = true;
+    else delete t.composerRoute;
   }
   if (input.approvals !== undefined) {
     if (input.approvals === null) delete t.approvals;
@@ -2293,9 +2307,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       ...(chainDepth ? { chainDepth } : {}),
       ...(closing ? { closing: true } : {}),
     };
+    if (!personal(start) && !closing && opensDay(task, tasks, startedAt) && !opts.dayOpened?.(task.ownerUserId!, startedAt)) rec.opensDay = true;
     const wake: AgentWake = {
       trigger,
       at: rec.startedAt,
+      ...(rec.opensDay ? { opensDay: true } : {}),
       ...(late ? { late: true } : {}),
       ...(input ? { input } : {}),
       ...(note ? { note } : {}),

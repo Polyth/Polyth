@@ -144,9 +144,11 @@ export interface NoticeMsg {
   kind: "notice";
   id: string;
   eventSeq: number;
-  topic: "isolation-merged" | "isolation-discarded" | "isolation-started" | "project-moved" | "turn-incomplete" | "person-left";
+  topic: "isolation-merged" | "isolation-discarded" | "isolation-started" | "project-moved" | "turn-incomplete" | "turn-stopped-by-chat" | "person-left";
   /** Person left: who it was, as the event named them. */
   person?: string;
+  /** Turn stopped by chat: the agent chat that cancelled this turn. */
+  bySessionId?: string;
   /** Turn incomplete: no reply (`empty`) or the output limit (`length`). */
   incompleteKind?: "empty" | "length";
   /** Turn incomplete: Polyth already sent its one hidden continuation. */

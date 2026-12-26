@@ -51,6 +51,16 @@
 .lean-composer-chip > svg { flex: none; }
 .lean-composer-chip > button { flex: none; width: max(var(--control-h-lg), var(--hit-min)); height: max(var(--control-h-lg), var(--hit-min)); }
 .lean-composer-chip > span { flex: 1; min-width: 0; padding-block: var(--space-2); text-wrap: pretty; }
+/* The owner's controls: a quiet row under the words, its first icon under the plus. */
+.lean-composer-controls {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline: var(--space-2);
+  padding-block-end: var(--space-1);
+}
+.lean-composer-controls > * { min-width: 0; }
+.lean-composer-controls .config-chip { max-width: 100%; min-height: var(--hit-min); }
 /* Everything beside the field stands on its last line. */
 .lean-composer-line > :is(.lean-composer-add, .lean-composer-busy, .mic-control) {
   --lean-side: max(var(--control-h-lg), var(--hit-min));

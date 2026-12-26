@@ -7,6 +7,7 @@ import { previewMediaOf } from "./previewMedia.ts";
 import { rmSync } from "node:fs";
 import { basename, posix, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   AgentCapabilityContributionRegistry,
   AgentRuntime,
@@ -102,6 +103,9 @@ const COMMIT_TIMEOUT_MS = 90_000;
  *  fallback: the usual wait, and a longer one when the style wants a body. */
 const COMMIT_WAIT_MS = 12_000;
 const COMMIT_DETAILED_WAIT_MS = 25_000;
+/** The first seconds after a restart belong to the clients that come back and
+ *  to the chats that go on; the recovery reads the same disk. */
+const RECOVERY_DELAY_MS = 10_000;
 
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -1876,6 +1880,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   });
   let registrations: Disposable[] = [];
   let routes: RouteHandler | null = null;
+  let recoverAll: ((signal: AbortSignal) => Promise<void>) | null = null;
+  let recovery: { stop: AbortController; done: Promise<void> } | null = null;
   return {
     remoteAccess: GIT_REMOTE_ACCESS,
     routes: async (request) => routes ? routes(request) : false,
@@ -2005,7 +2011,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         servicePolicy,
       });
       const isolationHandler = isolationRoutes({ isolation, scopedSessions: (space) => host.forSpace(space).sessions });
-      await isolation.recoverAll();
+      recoverAll = isolation.recoverAll;
+      await isolation.recoverInterrupted();
       routes ??= async (request) => {
         if (request.path === "/api/git/commit-settings" && ["GET", "PUT"].includes(request.method)) {
           // `canEdit` lets the page render the right layout first time,
@@ -2057,7 +2064,20 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const waits = waitConditions();
       if (waits) registrations.push(waits.register(ci.waitProvider));
     },
+    /** Every isolated checkout is compared with its branch again. */
+    async afterStart() {
+      const stop = new AbortController();
+      const done = delay(RECOVERY_DELAY_MS, undefined, { signal: stop.signal, ref: false })
+        .then(() => recoverAll?.(stop.signal), () => undefined);
+      recovery = { stop, done };
+      await done;
+    },
+    /** Asked early in a stop, so the checkout compared now is done by then. */
+    stopIngress() { recovery?.stop.abort(); },
     async onDisable() {
+      recovery?.stop.abort();
+      await recovery?.done.catch(() => undefined);
+      recovery = null;
       for (const registration of registrations.toReversed()) await registration.dispose();
       registrations = [];
       ci.dispose();

@@ -24,6 +24,9 @@ export interface SidePageOptions {
   surface(): HTMLElement | null;
   first(): HTMLElement | null;
   side(): HTMLElement | null;
+  /** What tells which page is open, as the pages move: its `property` goes from 0 (the first) to 1 (the one
+   *  beside) with the finger. Registered as a number, it comes to rest with the pages. */
+  marker?: { element(): HTMLElement | null; property: `--${string}` };
   onChange(open: boolean): void;
 }
 
@@ -59,8 +62,12 @@ export function useSidePage(options: SidePageOptions): SidePage {
         const gone = opening ? travel : width - travel;
         return { first: `translate3d(${-sign * gone}px, 0, 0)`, side: `translate3d(${sign * (width - gone)}px, 0, 0)` };
       };
+      const marker = latest.current.marker;
+      const mark = marker?.element() ?? null;
+      const share = (travel: number): string => String(Math.min(1, Math.max(0, (opening ? travel : width - travel) / (width || 1))));
       const paint = (travel: number): void => {
         const at = place(travel);
+        mark?.style.setProperty(marker!.property, share(travel));
         first.style.transform = at.first;
         side.style.transform = at.side;
       };
@@ -68,6 +75,7 @@ export function useSidePage(options: SidePageOptions): SidePage {
         flushSync(() => setMoving(false));
         first.style.removeProperty("transform");
         side.style.removeProperty("transform");
+        mark?.style.removeProperty(marker!.property);
       };
       let springs: Animation[] = [];
       return {
@@ -76,6 +84,7 @@ export function useSidePage(options: SidePageOptions): SidePage {
           springs = [
             animateSettle(first, settle, (travel) => ({ transform: place(travel).first })),
             animateSettle(side, settle, (travel) => ({ transform: place(travel).side })),
+            mark && animateSettle(mark, settle, (travel) => ({ [marker!.property]: share(travel) })),
           ].filter((animation) => animation !== null);
           return springs.length ? springs : null;
         },

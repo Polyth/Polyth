@@ -159,13 +159,13 @@ export function bindAgentsHost(next: WebPackageHost): () => void {
 export type AgentTab = "conversation" | "plan" | "memory" | "settings";
 
 /** `matter`: the one of its matters to go to, or the list of them. */
-export interface AgentPageRequest { agentId: string; tab?: AgentTab; matter?: { id: string } | "list" }
+export interface AgentPageRequest { agentId: string; tab?: AgentTab; matter?: { id: string } | "list"; /** Show the newest, wherever the reader was. */ latest?: boolean }
 let pendingPage: AgentPageRequest | null = null;
 const pageListeners = new Set<() => void>();
 
 /** Ask the agent's page to show one tab; it takes this when it shows the agent. */
-export function requestAgentPage(agentId: string, tab?: AgentTab, matter?: AgentPageRequest["matter"]): void {
-  pendingPage = { agentId, ...(tab ? { tab } : {}), ...(matter ? { matter } : {}) };
+export function requestAgentPage(agentId: string, tab?: AgentTab, matter?: AgentPageRequest["matter"], latest = false): void {
+  pendingPage = { agentId, ...(tab ? { tab } : {}), ...(matter ? { matter } : {}), ...(latest ? { latest } : {}) };
   for (const listener of [...pageListeners]) listener();
 }
 

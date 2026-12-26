@@ -351,6 +351,26 @@ test("package store forwards profile management methods to the underlying store"
   ]);
 });
 
+test("package store finds sessions by event type only in a named Space", async () => {
+  const calls: unknown[] = [];
+  const host = {
+    pluginId: "test-package", deployment: "shared", projects: {}, sessions: {},
+    store: {
+      async sessionsWithEventOfType(...args: unknown[]) { calls.push(args); return new Set(["ses_one"]); },
+    },
+    systemSpaceContext: (spaceId: string) => ({ spaceId: spaceId === "spc_moved" ? "spc_other" : spaceId }),
+    forSpace() { throw new Error("no scoped service is needed for ids"); },
+    events: { async append() { throw new Error("unused"); } },
+  } as unknown as ServerPackageHost;
+  const { store } = governPackageHost(host);
+
+  assert.deepEqual([...await store.sessionsWithEventOfType!("goal/attached", { spaceId: "spc_home", projectId: "prj_one", extra: true } as never)], ["ses_one"]);
+  assert.deepEqual(calls, [["goal/attached", { spaceId: "spc_home", projectId: "prj_one" }]]);
+  assert.throws(() => store.sessionsWithEventOfType!("goal/attached", {} as never), /Space is required/);
+  assert.throws(() => store.sessionsWithEventOfType!("goal/attached", { spaceId: "spc_moved" }), /unavailable/);
+  assert.equal(calls.length, 1);
+});
+
 test("package store reads session tails only for a named Space", async () => {
   const calls: unknown[] = [];
   const host = {

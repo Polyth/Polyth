@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -200,6 +200,23 @@ test("status uses the local mux check and never dials", async () => {
   assert.equal(dialed.length, 0, "status must not run remote commands");
   // every status call was a -O check against the control socket
   assert.ok(calls.every((c) => c.args.includes("-O")));
+});
+
+test("disconnecting everything ends the open masters and starts no ssh for the rest", async () => {
+  const { runner, calls } = fakeRunner({});
+  const service = createSshService({ file: tempFile(), runner, socketDir: mkdtempSync(join(tmpdir(), "sock-")) });
+  const open = service.create({ host: "open.example" });
+  const never = service.create({ host: "never.example" });
+  await service.status(open.id);
+  const control = calls[0]!.args.find((arg) => arg.startsWith("ControlPath="))!;
+  // What ssh leaves there while a master lives.
+  writeFileSync(control.slice("ControlPath=".length), "");
+  calls.length = 0;
+
+  await service.disconnectAll();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]!.args.includes("exit") && calls[0]!.args.includes(control));
+  assert.equal((await service.status(never.id)).state, "disconnected");
 });
 
 test("exec builds safe argv: BatchMode, ControlPath mux, -- before destination", async () => {

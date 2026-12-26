@@ -23,9 +23,11 @@ import {
   localOnlyRemoteAccess,
   packageDataDir,
   serverServiceKey,
+  SERVER_ACCOUNT_ACCESS,
   SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
+  SERVER_PERSON_NAME,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   AGENT_EVENT_SOURCES,
@@ -46,7 +48,8 @@ import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.
 import { createLibrarian, keepsCells, LIBRARIAN_DAILY_CALLS, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
 import type { AgentMemoryOverviewDto, AgentSegmentDto } from "@polyth/session/web-api";
 import { createAgentBook } from "./book.ts";
-import { createAgentMatters } from "./agentMatters.ts";
+import { createAgentMatters, localeOf } from "./agentMatters.ts";
+import { noticeWords } from "./agentNotice.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
@@ -67,7 +70,6 @@ import {
   spendInLastDay,
   composeAgentPrompt,
   composeResumePrompt,
-  failureWords,
   RUN_RESUMED_EVENT,
   createScheduleService,
   DEFAULT_ROTATE_AT,
@@ -632,6 +634,7 @@ export function scheduleRoutes(deps: {
       ...(input.whenFull === "new-session" || input.whenFull === "compact" ? { whenFull: input.whenFull } : {}),
       ...(input.keepWarm === "off" || input.keepWarm === "auto" ? { keepWarm: input.keepWarm } : {}),
       ...(input.conversations === "manual" || input.conversations === "auto" ? { conversations: input.conversations } : {}),
+      ...(typeof input.composerRoute === "boolean" ? { composerRoute: input.composerRoute } : {}),
       ...(input.rotateAt !== undefined ? { rotateAt: Number(input.rotateAt) } : {}),
       ...(input.budget === null ? { budget: null } : budgetOf(input.budget) ? { budget: budgetOf(input.budget)! } : {}),
       ...(Array.isArray(input.eventTriggers) ? { eventTriggers: input.eventTriggers } : {}),
@@ -1437,6 +1440,13 @@ export default function registerPackage(
     return host.forSpace(person).sessions;
   };
 
+  /** Nothing starts for a person whose account is paused, disabled or gone,
+   *  even if someone switches their agent on again. */
+  const assertAccountActive = (task: ScheduleTask): void => {
+    if (!task.ownerUserId || host.services.get(SERVER_ACCOUNT_ACCESS)?.active(task.ownerUserId) !== false) return;
+    throw Object.assign(new Error("The account of the person this agent acts for is paused or disabled"), { code: "forbidden" });
+  };
+
   /** An agent kept in a file runs only as the version the person trusted. */
   const assertTrusted = async (task: ScheduleTask): Promise<void> => {
     if (task.source !== "loop-file") return;
@@ -1869,6 +1879,8 @@ export default function registerPackage(
       const current = schedule?.get(task.id);
       // A run at work ends with its own decision.
       if (!current || current.history?.some((entry) => entry.status === "running")) return;
+      // Nor is a model asked for a person whose account was paused meanwhile.
+      try { assertAccountActive(current); } catch { return; }
       void compactWhenFull(current, sessionId);
     }, compactQuietMs);
     waiting.timer.unref?.();
@@ -1906,6 +1918,7 @@ export default function registerPackage(
       notQuiet(task);
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
+      assertAccountActive(task);
       const asOwner = await ownerSessions(task);
       const mode = contextModeOf(task);
       // Main route first, then each backup; a backup is tried only after the
@@ -2052,8 +2065,9 @@ export default function registerPackage(
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
       if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
       const recalled = await recallFor(task, wake, sessionId, createdSession, handover?.sessionId, opening);
+      const personName = wake.opensDay && task.ownerUserId ? host.services.get(SERVER_PERSON_NAME)?.(task.ownerUserId) : undefined;
       const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
-        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(personName ? { personName } : {}), ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
       const sender = sessions;
       const target = sessionId;
@@ -2443,38 +2457,43 @@ export default function registerPackage(
     if (!attention?.notify || !sessionId) return;
     // The run's session was started by server work, not typed by a person,
     // so it has no notification owner of its own: the agent's owner is told.
-    const recipient = task.ownerUserId ? { recipient: { userId: task.ownerUserId } } : {};
-    if (reason === "tripped") {
-      attention.notify(sessionId, {
-        kind: "failed",
-        statusText: `stopped and will not wake until you resume it: ${failureWords(run)}`,
-        key: `tripped:${run.runId}`,
-        ...recipient,
-      });
-      return;
-    }
-    if (reason === "failed") {
-      attention.notify(sessionId, { kind: "failed", statusText: `did not finish: ${failureWords(run)}`, key: `failed:${run.runId}`, ...recipient });
-      return;
-    }
-    const headline = run.headline ?? "has an update";
     attention.notify(sessionId, {
-      kind: "completed",
-      statusText: run.signal === "alert" ? `needs you: ${headline}` : headline,
-      key: run.runId,
-      ...recipient,
+      kind: reason === "report" ? "completed" : "failed",
+      statusText: noticeWords(run, reason, localeOf(task, run.headline ? [run.headline] : [])),
+      // The agent speaks, so the notification carries its name and no other.
+      title: task.title?.trim() || "Agent",
+      key: reason === "report" ? run.runId : `${reason}:${run.runId}`,
+      ...(task.ownerUserId ? { recipient: { userId: task.ownerUserId } } : {}),
     });
+  };
+  const abortForAgent = async (sessionId: string): Promise<void> => {
+    await (await systemSessionsForSession(host, sessionId)).abort(sessionId, { source: "agent-stop" });
   };
   /** The person stops the agent's runs; they are marked first so the abort
    *  never counts as the agent failing. */
   const stopRuns = async (task: ScheduleTask, sendQueued = false): Promise<number> => {
     const service = current();
     const sessionIds = [...new Set(sendQueued ? service.sendQueued(task.id) : service.requestStop(task.id))];
-    for (const sessionId of sessionIds) {
-      const sessions = await systemSessionsForSession(host, sessionId);
-      await sessions.abort(sessionId, { source: "agent-stop" });
-    }
+    for (const sessionId of sessionIds) await abortForAgent(sessionId);
     return sessionIds.length;
+  };
+  /** Matters go on without the agent's runs. */
+  const stopMatters = async (task: ScheduleTask): Promise<void> => {
+    for (const { sessionId } of matters.mattersOf(task).list()) {
+      const status = (await host.store.projection(sessionId))?.status;
+      if (status === "working" || status === "waiting") await abortForAgent(sessionId);
+    }
+  };
+  /** A person's agents stop with their account: none wakes again, and what
+   *  they are doing ends. They are off first, so a stop that fails leaves
+   *  nothing that starts by itself. An account that comes back finds them
+   *  off: switching one on is the person's decision. */
+  const stopForAccount = async (userId: string): Promise<void> => {
+    const theirs = (schedule?.list() ?? []).filter((task) => task.ownerUserId === userId);
+    for (const task of theirs) schedule!.setEnabled(task.id, false);
+    const stopped = await Promise.allSettled(theirs.flatMap((task) => [stopRuns(task), stopMatters(task)]));
+    const failures = stopped.filter((result) => result.status === "rejected");
+    if (failures.length) throw new AggregateError(failures.map((result) => result.reason), "Not every agent of a closed account could be stopped");
   };
 
   const agentsTool = createAgentsTool({
@@ -2492,7 +2511,7 @@ export default function registerPackage(
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
-  let accountRemoval: { dispose(): void } | null = null;
+  let accountListeners: Disposable[] = [];
   let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
   let stopPresses: (() => void) | null = null;
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
@@ -2575,6 +2594,7 @@ export default function registerPackage(
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
           notify: notifyRun,
+          dayOpened: matters.dayOpened,
         });
       }
       matters.load();
@@ -2612,11 +2632,15 @@ export default function registerPackage(
       warmTimer = setInterval(() => { void keepWarm().catch((error) => console.error("[schedule] keep-alive failed", error)); }, 30_000);
       warmTimer.unref?.();
       schedule.start();
-      // An account's agents' memory ends with it, like the notes the memory package holds.
-      accountRemoval?.dispose();
-      accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
-        eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
-          (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))) ?? null;
+      // Their agents' memory ends only with the account itself, like the notes
+      // the memory package holds.
+      for (const listener of accountListeners) listener.dispose();
+      accountListeners = [
+        host.services.get(SERVER_ACCOUNT_ACCESS)?.onClosed(stopForAccount),
+        host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
+          eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
+            (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))),
+      ].filter((listener) => listener !== undefined);
       stopSubscription?.dispose();
       stopSubscription = host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe((event) =>
         onTurnStopped(event).catch((error) => console.error("[schedule] session event failed", error))) ?? null;
@@ -2656,8 +2680,8 @@ export default function registerPackage(
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
     },
     async onDisable() {
-      accountRemoval?.dispose();
-      accountRemoval = null;
+      for (const listener of accountListeners) listener.dispose();
+      accountListeners = [];
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
       await purposeRegistration?.dispose();

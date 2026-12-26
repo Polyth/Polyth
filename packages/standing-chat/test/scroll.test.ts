@@ -92,6 +92,20 @@ test("the last line of the past is shown whole or not at all", () => {
   assert.equal(tall.top("e1"), DATE);
 });
 
+test("what floats over the top of the stream is not a part of the view", () => {
+  const view = page([{ key: "f1", h: 44 }, { key: "f2", h: 44 }, { key: "f3", h: 300 }], [{ day: "2026-12-14", rows: day(12, 80, "a") }, { day: "2026-12-15", rows: day(3), today: true }]);
+  view.scroller.style.setProperty("scroll-padding-top", "100px");
+  const scroll = createStandingScroll(view.scroller);
+  scroll.open();
+  scroll.land(view.row("a2"));
+  const third = (VIEW - 100) / 3;
+  assert.ok(Math.abs(view.top("a2") - 100 - third) < 1, `landed a third below the islands, at ${view.top("a2")}px`);
+  // Laid out anew without them, the row stays where the reader sees it.
+  const spot = scroll.spot();
+  assert.equal(spot?.key, "a2");
+  assert.ok(Math.abs(spot!.offset - third) < 1, "a place is told from their lower edge");
+});
+
 test("a stream that got shorter by itself is not a reader who went up", () => {
   const view = page([{ key: "f1", h: 60 }, { key: "f2", h: 44 }], [{ day: "2026-12-15", rows: day(3), today: true }]);
   const scroll = createStandingScroll(view.scroller);

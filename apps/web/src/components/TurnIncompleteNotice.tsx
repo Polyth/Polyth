@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { SessionChatChip } from "../markdown.tsx";
 import type { NoticeMsg } from "../reduce.ts";
 import "./TurnIncompleteNotice.css";
 
@@ -15,7 +16,8 @@ export function continueIncompleteTurn(send: Send, sessionId: string): Promise<b
 
 /**
  * A completed turn whose answer is not whole: it hit the model's output limit,
- * or the agent stopped without replying. When Polyth already asked it to
+ * or the agent stopped without replying. Also a turn another agent chat
+ * cancelled, naming that chat, so it never reads as a crash. When Polyth already asked it to
  * continue, the notice says so; otherwise, while it is the chat's newest row,
  * it offers Continue as a text action right after the fact.
  */
@@ -37,7 +39,9 @@ export default function TurnIncompleteNotice({ notice, onContinue, entering = fa
       data-msg-id={notice.id}
       role="note"
     >
-      <span className="turn-incomplete-fact">{tr(length ? "timeline.incompleteLength" : "timeline.incompleteEmpty")}</span>
+      <span className="turn-incomplete-fact">{tr(notice.topic === "turn-stopped-by-chat" ? "timeline.stoppedByChat"
+        : length ? "timeline.incompleteLength" : "timeline.incompleteEmpty")}</span>
+      {notice.bySessionId && <SessionChatChip sessionId={notice.bySessionId} />}
       {notice.autoContinued
         ? <span className="turn-incomplete-note">{tr("timeline.incompleteAutoContinued")}</span>
         : onContinue

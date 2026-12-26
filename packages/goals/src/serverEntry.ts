@@ -116,8 +116,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const entries = [];
       for (const project of await host.projects.list()) {
         if (!project.spaceId) continue;
+        // Asked once for the project: a goal is rare, and one chat's own answer
+        // opens that chat first, which the start did for every chat there is.
+        const attached = await host.store.sessionsWithEventOfType?.("goal/attached", { spaceId: project.spaceId, projectId: project.id });
+        if (!attached?.size) continue;
         for (const row of await host.store.projections(project.id, { spaceId: project.spaceId })) {
-          if (row.status === "archived" || !(await host.store.hasEventOfType?.(row.id, "goal/attached"))) continue;
+          if (row.status === "archived" || !attached.has(row.id)) continue;
           const events = await host.store.events(row.id);
           const last = events.findLast((event) => event.type.startsWith("goal/") && event.type !== "goal/context-restored" && event.type !== "goal/continuation-admitted");
           if ((Array.isArray(last?.data.waitingFor) && last.data.waitingFor.length > 0) || last?.data.pendingContinuation) entries.push({ sessionId: row.id, events });

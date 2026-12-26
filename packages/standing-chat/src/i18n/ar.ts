@@ -228,6 +228,7 @@ export const ar: StandingChatMessages = {
   "standing.remind.later": "لاحقًا",
   "standing.remind.many": "بانتظارك: {titles}",
   "standing.remind.more": "{count} أخرى",
+  "standing.remind.morning": "مرحبًا! لليوم: {titles}",
   "standing.remind.open": "فتح",
   "standing.remind.permission": "{title}: يحتاج إلى إذنك",
   "standing.remind.question": "{title}: سؤال لك",

@@ -1009,6 +1009,7 @@ async function host(
   // While `hold.on`, a sent turn starts and waits for `release`.
   const hold = { on: false };
   const holding: Array<(text: string) => void> = [];
+  const aborted: string[] = [];
   const append = (sessionId: string, type: string, data: JsonObject): SessionEvent => {
     const log = logs.get(sessionId) ?? [];
     logs.set(sessionId, log);
@@ -1042,6 +1043,10 @@ async function host(
       if (hold.on) holding.push(end);
       else end(replies.shift() ?? `Answer ${n}\nReport: update — answer ${n}`);
       return { turnId: `t${n}` };
+    },
+    async abort(sessionId: string) {
+      aborted.push(sessionId);
+      append(sessionId, "turn/stopped", { reason: "aborted" });
     },
   };
   const services = new Map<string, unknown>(Object.entries(provided).map(([name, value]) => [serverServiceKey(name).id, value]));
@@ -1102,8 +1107,9 @@ async function host(
   const call = async (path: string, method: string, body?: Record<string, unknown>) => {
     let payload: Record<string, unknown> = {};
     let status = 0;
+    const url = new URL(`http://x${path}`);
     await pkg.routes!({
-      path, method, url: new URL(`http://x${path}`), body: async () => body ?? {},
+      path: url.pathname, method, url, body: async () => body ?? {},
       json: (code: number, value: Record<string, unknown>) => { status = code; payload = value; },
       space: { spaceId: "spc", userId: "u", role: "owner" },
     } as never);
@@ -1132,7 +1138,7 @@ async function host(
   const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
   t.after(() => cells.release());
   return {
-    sessions, services, append, agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
+    sessions, services, append, agents, sent, aborted, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
 }
 
 test("what a compaction drops from an agent's session is kept in its memory", async (t) => {
@@ -2510,6 +2516,70 @@ test("a note a forgotten conversation left for the next wake reaches no prompt",
   assert.doesNotMatch(sent[2]!.text, /zorblat/);
 });
 
+/** The host's word on accounts: `close` is what it does when an owner pauses or disables one. */
+function accountAccess() {
+  const closed = new Set<string>();
+  const listeners = new Set<(userId: string) => unknown>();
+  return {
+    service: {
+      active: (userId: string) => !closed.has(userId),
+      onClosed: (listener: (userId: string) => unknown) => { listeners.add(listener); return { dispose: () => { listeners.delete(listener); } }; },
+    },
+    close: async (userId: string) => { closed.add(userId); for (const listener of listeners) await listener(userId); },
+    open: (userId: string) => { closed.delete(userId); },
+  };
+}
+
+test("a closed account stops its agents, what they were doing and what they had begun", async (t) => {
+  const accounts = accountAccess();
+  const { agents, sent, states, hold, aborted, call, settled, until } = await host(t, { "server.account-access": accounts.service });
+  const make = (ownerUserId: string) => fresh(agents, { ownerUserId, manualOnly: false });
+  const [working, waiting, someoneElses] = [make("u"), make("u"), make("v")];
+  hold.on = true;
+  assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Watch the prices" })).status, 201);
+  assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Ask the hotel" })).status, 201);
+  const [atWork, atRest] = sent.map(({ sessionId }) => sessionId);
+  states.set(atWork!, { status: "working" });
+  states.set(atRest!, { status: "idle" });
+  await agents.runNow(working.id, { input: "Find a train" });
+  await until(() => sent.length === 3);
+  await agents.runNow(working.id, { input: "And the return?" }); // waits for the run
+
+  await accounts.close("u");
+  await until(() => agents.runsOf(working.id)[0]!.status !== "running");
+  assert.deepEqual(aborted.toSorted(), [atWork, sent[2]!.sessionId].toSorted());
+  assert.equal(agents.runsOf(working.id)[0]!.stopped, true);
+  assert.deepEqual([working, waiting, someoneElses].map(({ id }) => agents.get(id)!.enabled), [false, false, true]);
+
+  hold.on = false;
+  for (const task of agents.list()) if (task.nextRunAt !== null) task.nextRunAt = Date.now();
+  assert.equal(await agents.tick(), 1);
+  await settled(someoneElses.id);
+  assert.equal(sent.length, 4, "only the other person's agent woke");
+  assert.equal(agents.runsOf(someoneElses.id)[0]!.status, "ok");
+});
+
+test("an agent someone switches on while its owner's account is closed still does nothing", async (t) => {
+  const accounts = accountAccess();
+  const { agents, sent, settled } = await host(t, { "server.account-access": accounts.service });
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false });
+  const wake = async () => {
+    agents.setEnabled(agent.id, true).nextRunAt = Date.now();
+    await agents.tick();
+    await settled(agent.id);
+    return agents.runsOf(agent.id)[0]!;
+  };
+  await accounts.close("u");
+  const refused = await wake();
+  assert.equal(refused.status, "failed");
+  assert.match(refused.error!, /paused or disabled/);
+  assert.equal(sent.length, 0);
+
+  accounts.open("u");
+  assert.equal((await wake()).status, "ok", "it works again once the account is back and someone switches it on");
+  assert.equal(sent.length, 1);
+});
+
 test("an agent whose owner's account was removed keeps no record and reads no memory", async (t) => {
   const memory = fakeMemory();
   let removed: ((event: { userId: string }) => unknown) | undefined;
@@ -2596,6 +2666,21 @@ test("a full conversation is not compacted while the person may still be writing
   states.set("ses1", { fraction: 0.9 });
   await say(agent.id, "Sixth");
   await until(() => compactions === 2);
+});
+
+test("a compaction that waits for quiet does not happen for an account paused meanwhile", async (t) => {
+  let active = true;
+  const access = { active: () => active, onClosed: () => ({ dispose() {} }) };
+  const { agents, states, sessions, say } = await host(t, { "server.account-access": access }, { compactQuietMs: 40 });
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" }, whenFull: "compact" });
+  let compactions = 0;
+  Object.assign(sessions, { compact: async () => { compactions += 1; } });
+  await say(agent.id, "First");
+  states.set("ses1", { fraction: 0.7 });
+  await say(agent.id, "Second");
+  active = false;
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(compactions, 0);
 });
 
 test("a full conversation is compacted at once after a wake nobody wrote to", async (t) => {

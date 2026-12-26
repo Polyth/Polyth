@@ -20,6 +20,7 @@ import {
   nextLiveness,
   parseSupervisorArgs,
   planForPaths,
+  restartDelay,
   type ProbeOutcome,
 } from "../supervisorPlan.ts";
 
@@ -94,6 +95,13 @@ test("restart policies control change-triggered restarts", () => {
   assert.equal(applyRestartPolicy("build", "always"), "build+restart");
   assert.equal(applyRestartPolicy("restart", "always"), "restart");
   assert.equal(applyRestartPolicy("ignore", "always"), "ignore");
+});
+
+test("a server that was asked to stop starts again at once; a crash waits", () => {
+  assert.equal(restartDelay({ clean: true, stable: true, attempt: 1 }), 0);
+  assert.equal(restartDelay({ clean: false, stable: true, attempt: 1 }), BACKOFF_BASE_MS);
+  // Ending cleanly right after the start, over and over, is a loop too.
+  assert.equal(restartDelay({ clean: true, stable: false, attempt: 3 }), BACKOFF_BASE_MS * 4);
 });
 
 test("backoff grows and is capped", () => {

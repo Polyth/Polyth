@@ -149,13 +149,20 @@ export function canonicalizeRemotePath(path: string): string | null {
 }
 
 export function remotePathPatternsOverlap(left: string, right: string): boolean {
-  if (!isRemotePathPattern(left) || !isRemotePathPattern(right)) return false;
-  const leftParts = left.split("/").slice(1);
-  const rightParts = right.split("/").slice(1);
-  if (leftParts.length !== rightParts.length) return false;
-  for (let i = 0; i < leftParts.length; i++) {
-    const a = leftParts[i]!;
-    const b = rightParts[i]!;
+  return remotePathPartsOverlap(remotePathParts(left), remotePathParts(right));
+}
+
+/** What a declared pattern is compared by; null when it is no pattern. Whoever
+ *  compares many patterns takes each apart once. */
+export function remotePathParts(pattern: string): string[] | null {
+  return isRemotePathPattern(pattern) ? pattern.split("/").slice(1) : null;
+}
+
+export function remotePathPartsOverlap(left: readonly string[] | null, right: readonly string[] | null): boolean {
+  if (!left || !right || left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    const a = left[i]!;
+    const b = right[i]!;
     if (a.startsWith(":") || b.startsWith(":")) continue;
     if (a !== b) return false;
   }
@@ -4565,6 +4572,17 @@ export interface SessionPersistence {
    * Optional so fakes stay valid.
    */
   latestSeqs?(scope: { spaceId: string; projectId?: string }): Promise<Map<string, number>>;
+  /**
+   * The sessions of one Space (optionally one project) whose log has an event
+   * of this type, in a single indexed read. For a rare type: it reads every
+   * such event. The Space fence is part of the query, as in `latestSeqs`.
+   * Optional so fakes stay valid.
+   */
+  sessionsWithEventOfType?(type: string, scope: { spaceId: string; projectId?: string }): Promise<ReadonlySet<string>>;
+  /** The sessions, of every Space, that have a request of this kind open: one
+   *  small table instead of each session's log. Packages do not get it.
+   *  Optional so fakes stay valid. */
+  sessionsWithOpenRequest?(kind: "permission" | "question"): Promise<ReadonlySet<string>>;
   /** Bytes of this chat's stored history. Optional so fakes stay valid. */
   eventBytes?(sessionId: string): Promise<number>;
   copyTo(srcSessionId: string, dstSessionId: string, upToSeq?: number): Promise<void>;

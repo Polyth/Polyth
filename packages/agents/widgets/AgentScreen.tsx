@@ -14,13 +14,13 @@ import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
 import { setUiSettings, useUiSettings } from "../../../apps/web/src/uiPrefs.ts";
 import {
-  CalendarIcon, ChatIcon, ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, EditIcon, ExternalLinkIcon, FileIcon, IconButton, MailIcon,
-  NewChatIcon, NotebookIcon, Notice, ScheduleIcon, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, ViewOptionsIcon, promptAlert, type LucideIcon, type MenuEntry,
+  Button, CalendarIcon, ChatIcon, ClockIcon, CloseIcon, EditIcon, ExternalLinkIcon, IconButton, MailIcon,
+  NewChatIcon, NotebookIcon, Notice, ScheduleIcon, ReplyIcon, SettingsIcon, ThumbsDownIcon, ThumbsUpIcon, type LucideIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { optimistic, onAgentPageRequest, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
-  agentName, deliverAgentMessage, deleteAgent, duplicateAgent, markAgentRead, openAgent, pauseAgent, runAgent,
-  changeQueuedMessage, sendQueuedMessages, setAsideForNextWake, stopAgent,
+  agentName, deliverAgentMessage, deleteAgent, duplicateAgent, openAgent,
+  agentRouteSaved, changeQueuedMessage, sendQueuedMessages, setAgentRoute, setAsideForNextWake, stopAgent,
 } from "./agentActions.ts";
 import { agentLive } from "./agentLive.ts";
 import { agentAttention } from "./agentFailure.ts";
@@ -31,10 +31,14 @@ import { useStore, setUiError } from "../../../apps/web/src/store.ts";
 import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
 import { AgentStandingMark } from "./AgentGlyph.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
+import { AgentRoutePicker } from "./AgentEditor.tsx";
+import { routeOfTask } from "./agentModel.ts";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
 import AgentMemoryTab from "./AgentMemoryTab.tsx";
 import AgentPlan from "./AgentPlan.tsx";
 import { NavigatorButton } from "./PageBar.tsx";
+import { AgentActions, AgentEnd, AgentPlaces, AgentTalkLook } from "./AgentControl.tsx";
+import type { EditorSlots } from "./AgentEditor.tsx";
 import { AgentDetails } from "./AgentDetails.tsx";
 import { agentKinds, type QueuedData } from "./AgentStandingEntries.tsx";
 import { continuesInto, segmentBreaks, type SegmentBreak } from "./agentThreads.ts";
@@ -109,7 +113,8 @@ function breakEntries(agent: ScheduleTaskDto, read: ReadonlyMap<string, readonly
 }
 
 /** The agent's page: one standing conversation with the planner beside it.
- *  Its memory and settings are views of the same page, opened from the menu. */
+ *  Behind the three dots is one page: what can be done with it, its settings,
+ *  and its memory as a page under it. */
 export default function AgentScreen({
   host,
   agent,
@@ -129,7 +134,8 @@ export default function AgentScreen({
   onReview: (action: "trust-current" | "run-once" | "reject") => void;
   onExport?: () => void;
   onConvert?: () => void;
-  settings: ReactNode;
+  /** Its settings, with what this page puts among them. */
+  settings: (slots: EditorSlots) => ReactNode;
   settingsDirty: boolean;
   /** What integrations can wake it, for their names. */
   eventSources?: readonly AgentEventSourceDto[];
@@ -150,6 +156,8 @@ export default function AgentScreen({
   const [tab, setTab] = useState<AgentTab>(asked?.tab ?? "conversation");
   /** Where a reminder leads: the page of a matter, or their list. */
   const [wanted, setWanted] = useState(asked?.matter);
+  /** A notification leads to the newest; a new object goes there again. */
+  const [latest, setLatest] = useState<object | null>(asked?.latest ? {} : null);
   const shown = useRef(agent.id);
   useEffect(() => {
     if (shown.current !== agent.id) {
@@ -157,6 +165,7 @@ export default function AgentScreen({
       const request = takeAgentPageRequest(agent.id);
       setTab(request?.tab ?? "conversation");
       setWanted(request?.matter);
+      setLatest(request?.latest ? {} : null);
       setAsk(null);
       setFeedback({});
       setAnswering(new Map());
@@ -171,6 +180,7 @@ export default function AgentScreen({
       const request = takeAgentPageRequest(agent.id);
       if (request?.tab) setTab(request.tab);
       if (request?.matter) { setMaterialsOpen(false); setWanted(request.matter); }
+      if (request?.latest) { setMaterialsOpen(false); setLatest({}); }
     });
     return () => { off(); };
   }, [agent.id]);
@@ -213,7 +223,7 @@ export default function AgentScreen({
   const openMaterials = () => {
     setTab("conversation");
     if (artifactCount === 0) return;
-    if (artifactsHidden && beside) { hideArtifacts(false); return; }
+    if (beside) { hideArtifacts(false); return; }
     setMaterialsOpen(true);
   };
 
@@ -243,15 +253,6 @@ export default function AgentScreen({
     setBusy(true);
     try { await work(); } finally { setBusy(false); }
   };
-  const runWithNote = async () => {
-    const note = await promptAlert(tr("agents.runWithNoteMessage"), {
-      title: tr("agents.runWithNote"),
-      confirmLabel: tr("scheduleview.runNow"),
-      placeholder: tr("agents.runWithNotePlaceholder"),
-    });
-    if (note !== null) await guard(() => runAgent(agent, note.trim() || undefined));
-  };
-
   const toggleChecks = () => {
     setChecks(!checks);
     try { globalThis.localStorage?.setItem(CHECKS_KEY, checks ? "0" : "1"); } catch { /* a preference only */ }
@@ -262,39 +263,6 @@ export default function AgentScreen({
   const widths = [
     { id: "normal", label: tr("settings.pages.normal") }, { id: "wide", label: tr("settings.pages.wide") }, { id: "ultrawide", label: tr("settings.pages.ultraWide") },
   ] as const;
-  const menu: MenuEntry[] = [
-    ...(artifactCount > 0 && !sideShown ? [{
-      id: "artifacts", label: tr("agents.artifacts"), icon: FileIcon, onSelect: openMaterials,
-    } satisfies MenuEntry] : []),
-    ...(live.phase !== "review" && live.phase !== "draft" && !paused && !running ? [{ id: "run", label: tr("scheduleview.runNow"), icon: PlayIcon, onSelect: () => void guard(() => runAgent(agent)) } satisfies MenuEntry] : []),
-    ...(live.phase !== "review" && !running ? [{ id: "run-note", label: tr("agents.runWithNote"), icon: EditIcon, onSelect: () => void runWithNote() } satisfies MenuEntry] : []),
-    ...(paused && live.phase !== "review" && !running ? [{ id: "run", label: tr("scheduleview.runNow"), icon: PlayIcon, onSelect: () => void guard(() => runAgent(agent)) } satisfies MenuEntry] : []),
-    ...(live.phase !== "review" && live.phase !== "draft" && !paused
-      ? [{ id: "pause", label: tr("agents.pauseWakes"), icon: PauseIcon, onSelect: () => void pauseAgent(agent, true) } satisfies MenuEntry]
-      : []),
-    ...(agent.target?.mode !== "existing-session" && agent.conversations !== "auto" && !blocked ? [{
-      id: "fresh", label: tr("agents.way.freshAction"), icon: NewChatIcon, onSelect: () => { setTab("conversation"); setWay({ to: "fresh" }); },
-    } satisfies MenuEntry] : []),
-    { id: "checks", label: tr("agents.menu.checks"), icon: ClockIcon, kind: "switch", checked: checks, onSelect: toggleChecks } satisfies MenuEntry,
-    ...(!phone ? [{
-      id: "width", label: tr("settings.chatPage.width"), icon: ViewOptionsIcon, value: widths.find(({ id }) => id === chatWidth)?.label, onSelect: () => {},
-      entries: widths.map(({ id, label }): MenuEntry => ({ id, label, kind: "radio", checked: id === chatWidth, onSelect: () => setUiSettings({ chatWidth: id }) })),
-    } satisfies MenuEntry] : []),
-    ...(live.unread > 0 ? [{ id: "read", label: tr("agents.markRead"), icon: SuccessIcon, onSelect: () => void markAgentRead(agent) } satisfies MenuEntry] : []),
-    ...(onExport ? [{ id: "export", label: tr("agents.exportToRepo"), icon: DownloadIcon, onSelect: onExport } satisfies MenuEntry] : []),
-    ...(onConvert ? [{ id: "convert", label: tr("agents.convertLoop"), onSelect: onConvert } satisfies MenuEntry] : []),
-    ...(!repository ? [
-      {
-        id: "duplicate",
-        label: tr("scheduleview.duplicate"),
-        icon: CopyIcon,
-        onSelect: () => void duplicateAgent(agent).then((copy) => { if (copy && host) openAgent(host, copy, "settings"); }),
-      } satisfies MenuEntry,
-      "separator" as const,
-      { id: "delete", label: tr("agents.deleteAgent"), icon: DeleteIcon, danger: true, onSelect: () => void deleteAgent(agent) } satisfies MenuEntry,
-    ] : []),
-  ];
-
   const signIn = useAgentSignInNotice(host, agent);
   const attention = useMemo(() => agentAttention(agent), [agent]);
   const needs = useMemo(() => attention.flatMap((item) => (item.kind === "need" ? [item.need] : [])).sort((a, b) => b.since - a.since), [attention]);
@@ -343,6 +311,8 @@ export default function AgentScreen({
   /** The person's words to the agent, and whether they wait behind the run at work. */
   const post = useCallback(async (text: string, options: Parameters<typeof deliverAgentMessage>[2]) => {
     const atWork = !!liveRef.current.running;
+    // A model chosen a moment ago is what these words are for.
+    if (!(await agentRouteSaved(agentRef.current.id))) throw new Error("route not saved");
     const result = await deliverAgentMessage(agentRef.current, text || undefined, options);
     return atWork ? { queued: true } : result;
   }, []);
@@ -463,21 +433,22 @@ export default function AgentScreen({
     return [...rows, ...waiting];
   }, [agent, answered, attention, blocked, live, stream]);
 
-  const views = useMemo(() => ({
+  const views: NonNullable<StandingProps["views"]> = {
     label: tr("agents.tabs"),
     items: [
       { id: "conversation", label: tr("agents.conversation"), icon: ChatIcon },
       { id: "plan", label: tr("agents.plan"), icon: ScheduleIcon },
       { id: "memory", label: tr("agents.memory"), icon: NotebookIcon, tucked: true },
-      { id: "settings", label: tr("agents.settings"), icon: SettingsIcon, tucked: true, ...(settingsDirty ? { marked: true, detail: tr("agents.unsavedChanges") } : {}) },
+      { id: "settings", label: tr("agents.settings"), icon: SettingsIcon, tucked: true, ...(settingsDirty ? { marked: true } : {}) },
     ],
     current: tab,
     beside: "plan",
+    more: "settings",
     onChange: (id: string) => {
       setTab(id as AgentTab);
       if (id !== "conversation") setMaterialsOpen(false);
     },
-    render: (id: string) => {
+    render: (id: string, column: boolean) => {
       if (id === "plan") {
         return (
           <AgentPlan
@@ -490,16 +461,48 @@ export default function AgentScreen({
         return <AgentMemoryTab key={agent.id} agent={agent} {...(host ? { host } : {})} />;
       }
       if (id === "settings") {
-        return (
-          <div className="agent-settings">
-            {settingsDirty && <p className="agent-settings-dirty-note" role="status">{tr("agents.unsavedChanges")}</p>}
-            {settings}
-          </div>
-        );
+        const width = widths.find(({ id: width }) => width === chatWidth);
+        return settings({
+          ...(column ? {} : { who: { status: agentStatusLine(agent, needs), working: !!running } }),
+          actions: (
+            <AgentActions
+              agent={agent} live={live} busy={busy} guard={guard} onReview={() => setTab("conversation")}
+              {...(agent.target?.mode !== "existing-session" && agent.conversations !== "auto"
+                ? { onFresh: () => { setTab("conversation"); setWay({ to: "fresh" }); } } : {})}
+            />
+          ),
+          places: (
+            <AgentPlaces agent={agent} unread={live.unread} files={artifactCount} narrow={!column} onMemory={() => setTab("memory")} onFiles={openMaterials} />
+          ),
+          view: {
+            value: [checks && tr("agents.menu.checks"), !phone && chatWidth !== "normal" && width?.label].filter(Boolean).join(" · "),
+            content: (
+              <AgentTalkLook
+                checks={checks} onChecks={toggleChecks}
+                {...(!phone ? { width: {
+                  value: chatWidth, options: widths.map(({ id: value, label }) => ({ value, label })),
+                  onChange: (value: string) => setUiSettings({ chatWidth: value as typeof chatWidth }),
+                } } : {})}
+              />
+            ),
+          },
+          file: (
+            <>
+              {onExport && <Button size="sm" onClick={onExport}>{tr("agents.exportToRepo")}</Button>}
+              {onConvert && <Button size="sm" onClick={onConvert}>{tr("agents.convertLoop")}</Button>}
+            </>
+          ),
+          ...(repository ? {} : { end: (
+            <AgentEnd
+              onDuplicate={() => void duplicateAgent(agent).then((copy) => { if (copy && host) openAgent(host, copy, "settings"); })}
+              onDelete={() => void deleteAgent(agent)}
+            />
+          ) }),
+        });
       }
       return null;
     },
-  }), [agent, blocked, host, jumpTo, settings, settingsDirty, eventSources, tab]);
+  };
 
   const side = sideShown ? {
     title: tr("agents.artifacts"),
@@ -618,8 +621,24 @@ export default function AgentScreen({
     fresh: { icon: NewChatIcon, label: tr("agents.way.fresh") },
     older: { icon: ReplyIcon, label: tr("agents.way.olderValue", { name: way?.to === "older" ? way.label : "" }) },
   };
+  const project = useStore((state) => state.projectRegistry.projects.find((item) => item.id === agent.projectId));
+  const projectRoot = project?.path ?? null;
   const field: StandingField = {
     disabled: blocked,
+    // Asked for in the agent's settings. A repository agent's route is written in its file.
+    ...(agent.composerRoute && !repository ? {
+      controls: (
+        <AgentRoutePicker
+          key={agent.id}
+          projectId={agent.projectId}
+          {...(project?.spaceId ? { spaceId: project.spaceId } : {})}
+          route={routeOfTask(agent)}
+          {...(host ? { host } : {})}
+          direction="up"
+          onChange={(route) => void setAgentRoute(agent, route)}
+        />
+      ),
+    } : {}),
     menu: { label: tr("agents.way.menu"), entries: [{
       id: "later", icon: ClockIcon, label: tr("agents.way.laterAction"), detail: tr("agents.way.laterDetail"),
       onSelect: () => { setWay({ to: "later" }); },
@@ -641,7 +660,6 @@ export default function AgentScreen({
     },
   };
 
-  const projectRoot = useStore((state) => state.projectRegistry.projects.find((project) => project.id === agent.projectId)?.path ?? null);
   const doing = running ? stepDoing(running, projectRoot) : "";
   const openMatter = useCallback((sessionId: string) => { void host?.conversation.openSession(sessionId, { back: true }); }, [host]);
   const talk = useMemo<StandingProps["talk"]>(() => ({
@@ -698,7 +716,6 @@ export default function AgentScreen({
           status={statusText}
           waits={waits}
           views={views}
-          menu={menu}
           history={{
             chips: [
               { id: "reports", label: tr("agents.historyReports"), kinds: ["report", "failed"] },
@@ -714,6 +731,7 @@ export default function AgentScreen({
           {...(host ? { matters: { open: openMatter, ...(wanted ? { show: wanted } : {}) } } : {})}
           empty={<AgentEmpty />}
           target={target}
+          latest={latest}
           onOverBack={() => setMaterialsOpen(false)}
           over={materialsOpen ? (
             <div className="agent-materials-over" role="dialog" aria-modal="true" aria-label={tr("agents.artifacts")}>
