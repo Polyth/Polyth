@@ -943,7 +943,7 @@ test("a step keeps its id and the time it began while its words grow", async () 
 
 // ---- the runner and routes -----------------------------------------------------
 
-interface SessionState { status?: string; fraction?: number; usedTokens?: number; compactedAt?: number }
+interface SessionState { status?: string; fraction?: number; usedTokens?: number; compactedAt?: number; spaceId?: string }
 
 test("send now leaves a run that is still being admitted alone: its events are delivered", async (t) => {
   let admit!: () => void;
@@ -1063,7 +1063,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
         if (!logs.has(id)) return undefined;
         const state = states.get(id) ?? {};
         return {
-          id, projectId: "prj", spaceId: "spc", status: state.status ?? "idle",
+          id, projectId: "prj", spaceId: state.spaceId ?? "spc", status: state.status ?? "idle",
           ...(purposes.has(id) ? { purpose: purposes.get(id) } : {}),
           contextWindow: {
             source: "native", updatedAt: 1, fraction: state.fraction ?? 0.2,
@@ -2229,6 +2229,23 @@ test("an automatic conversation's message is sent while its subject is still bei
   model.resolve();
   await flush();
   assert.deepEqual(await followUp(agent.id), { reason: "topic-changed" });
+});
+
+test("what is remembered of a session's subject is not read from another Space", async (t) => {
+  const { agents, sent, states, topic, say, followUp, settled } = await host(t);
+  const agent = fresh(agents, { conversations: "auto" });
+  await say(agent.id, "Book the train");
+  topic.answer = '{"same": false}';
+  await say(agent.id, "Plan the team offsite");
+  await flush();
+  age(agents.runsOf(agent.id)[0]!, 2);
+  assert.deepEqual(await followUp(agent.id), { reason: "topic-changed" });
+  // The same agent and session ids, in another Space.
+  agents.get(agent.id)!.spaceId = "other";
+  states.set("ses1", { spaceId: "other" });
+  await agents.runNow(agent.id, { input: "For ten people" });
+  await settled(agent.id);
+  assert.equal(sent[2]!.sessionId, "ses1");
 });
 
 test("a run does not wait for a memory that hangs, and the session's next run is given what it missed", async (t) => {

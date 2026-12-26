@@ -527,8 +527,8 @@ const atOnce = <T>(work: Promise<T>): Promise<{ value: T } | undefined> => Promi
 
 /** Sessions remembered for their next run; the oldest are let go of past this many. */
 const NOTED_SESSIONS = 500;
-const noteSession = (noted: Set<string>, sessionId: string): void => {
-  noted.add(sessionId);
+const noteSession = (noted: Set<string>, key: string): void => {
+  noted.add(key);
   if (noted.size > NOTED_SESSIONS) noted.delete(noted.values().next().value!);
 };
 
@@ -1430,6 +1430,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     assertLoopExecutionTrusted(task, current, owningSpaceId);
   };
 
+  /** What is remembered in memory of an agent, or of one of its sessions, is
+   *  kept under its Space too, so no Space reads what another left. */
+  const spaceKey = (task: ScheduleTask, sessionId = ""): string =>
+    JSON.stringify([task.spaceId ?? projectSpaces.get(task.projectId) ?? "", task.id, sessionId]);
   const documentOf = (task: ScheduleTask): string => (task.spaceId ? spaceFile(task.spaceId) : join(dataDir, "schedule.json"));
   /** What branched off the agents' conversations. */
   const matters = createAgentMatters({
@@ -1470,7 +1474,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       ...projection,
       ...(baseTokens !== undefined ? { baseTokens } : {}),
       ...(forgotten ? { forgotten } : {}),
-      ...(task.conversations === "auto" && mixed.has(sessionId) ? { mixed: true } : {}),
+      ...(task.conversations === "auto" && mixed.has(spaceKey(task, sessionId)) ? { mixed: true } : {}),
     };
   };
 
@@ -1647,7 +1651,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
-  /** Automatic conversations that went over to another subject (see `ThreadSession.mixed`). */
+  /** Automatic conversations that went over to another subject (see `ThreadSession.mixed`), by `spaceKey`. */
   const mixed = new Set<string>();
   /** Automatic conversations: did the person's message stay on the subject of
    *  `sessionId`, where it was just sent? One direct small-model completion
@@ -1655,7 +1659,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
    *  for: the answer is for where the next message goes, and without a clear
    *  one the time rules stand alone. Never rejects. */
   const noteTopic = async (task: ScheduleTask, sessionId: string, message: string, runId: string): Promise<void> => {
-    if (mixed.has(sessionId)) return;
+    if (mixed.has(spaceKey(task, sessionId))) return;
     try {
       const prompt = topicPrompt(message, (task.history ?? []).filter((record) => record.sessionId === sessionId && record.runId !== runId));
       if (!prompt) return;
@@ -1667,7 +1671,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
         purpose: "agent-conversation-topic",
       }));
-      if (verdict === "new") noteSession(mixed, sessionId);
+      if (verdict === "new") noteSession(mixed, spaceKey(task, sessionId));
     } catch (error) {
       console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
     }
@@ -1684,9 +1688,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
-  /** Sessions whose first run started before the memory was open. */
+  /** Sessions whose first run started before the memory was open, by `spaceKey`. */
   const unrecalled = new Set<string>();
-  /** Agents whose memory is slow to open, told of once until it is. */
+  /** Agents whose memory is slow to open, told of once until it is, by `spaceKey`. */
   const slowMemory = new Set<string>();
   /** What the agent's memory gives this run, and the note to make once it was
    *  sent. A session is shown a record once; one that is new, or was compacted
@@ -1699,14 +1703,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   ): Promise<{ records: AgentRecalled[]; answered: boolean; sent(): void }> => {
     const nothing = { records: [], answered: false, sent: () => {} };
     if (!opening) return nothing;
+    const agentKey = spaceKey(task);
+    const sessionKey = spaceKey(task, sessionId);
     try {
       const opened = await atOnce(opening);
       if (!opened) {
-        if (created) noteSession(unrecalled, sessionId);
-        if (!slowMemory.has(task.id)) {
+        if (created) noteSession(unrecalled, sessionKey);
+        if (!slowMemory.has(agentKey)) {
           console.warn("[schedule] an agent's memory was not open in time; its run started without it");
-          slowMemory.add(task.id);
-          void opening.then(() => slowMemory.delete(task.id));
+          slowMemory.add(agentKey);
+          void opening.then(() => slowMemory.delete(agentKey));
         }
         return nothing;
       }
@@ -1714,7 +1720,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const { cells } = librarianEntry(task);
       const shown = cells.shown(task.id, sessionId);
       const compactedAt = created ? undefined : (await host.store.projection(sessionId))?.contextWindow?.compaction?.lastAt;
-      const anew = created || unrecalled.has(sessionId) || (compactedAt !== undefined && compactedAt > shown.at);
+      const anew = created || unrecalled.has(sessionKey) || (compactedAt !== undefined && compactedAt > shown.at);
       const records = opened.value.recall(recallQuery(task, wake), {
         records: RECALL_NEW_RECORDS,
         bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
@@ -1723,12 +1729,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(anew ? { factChars: RECALL_FACT_CHARS } : { sessionId, shown: new Set(shown.keys) }),
       });
       if (!records) return nothing;
-      if (!records.length) return { ...nothing, answered: true, sent: () => { unrecalled.delete(sessionId); } };
+      if (!records.length) return { ...nothing, answered: true, sent: () => { unrecalled.delete(sessionKey); } };
       return {
         records,
         answered: true,
         sent: () => {
-          unrecalled.delete(sessionId);
+          unrecalled.delete(sessionKey);
           cells.markShown(task.id, sessionId, records.map(recallKey), Date.now(), anew);
         },
       };
