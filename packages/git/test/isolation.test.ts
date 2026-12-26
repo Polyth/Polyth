@@ -3042,6 +3042,74 @@ test("startup recovery waits on a live merge instead of pruning its integration"
   assert.equal(existsSync(integration), false);
 });
 
+test("the server start finishes only what a restart cut, and asks Git nothing about other chats", async () => {
+  const root = repo();
+  const asked: string[] = [];
+  const watched = (target: object): GitService => new Proxy(target, {
+    get(of, key) {
+      const value = Reflect.get(of, key) as unknown;
+      if (typeof value === "function") {
+        return (...args: unknown[]) => { asked.push(String(key)); return Reflect.apply(value, of, args) as unknown; };
+      }
+      return value && typeof value === "object" ? watched(value) : value;
+    },
+  }) as GitService;
+  const { isolation, sessions } = harness(root, { git: watched(git) });
+  const isolated = async (file: string) => {
+    const { id } = await isolation.createIsolatedSession({ projectId: "p1" });
+    writeFileSync(join((await sessions.snapshot(id)).isolation!.worktreePath, file), "work\n");
+    return id;
+  };
+  const finished = await isolated("finished.txt");
+  const other = await isolated("other.txt");
+  sessions.events.push(completedTurn(finished));
+  const state = async (id: string) => (await sessions.snapshot(id)).isolation?.state;
+
+  asked.length = 0;
+  await isolation.recoverInterrupted();
+  assert.deepEqual(asked, []);
+
+  const current = await sessions.snapshot(other);
+  sessions.projections.set(other, { ...current, isolation: isolationState(current.isolation!, "merging") });
+  await isolation.recoverInterrupted();
+  assert.equal(await state(other), "merge-ready", "a merge cut before it published is open again");
+  assert.equal(await state(finished), "active", "an ordinary chat waits for the full recovery");
+
+  await isolation.recoverAll();
+  assert.equal(await state(finished), "merge-ready");
+});
+
+test("a chat whose next runtime would start in a vanished checkout is released before the server answers", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const { id } = await isolation.createIsolatedSession({ projectId: "p1" });
+  const { worktreePath, worktreeBranch } = (await sessions.snapshot(id)).isolation!;
+  sessions.projections.set(id, { ...await sessions.snapshot(id), status: "epoch-pending" });
+  await isolation.recoverInterrupted();
+  assert.equal((await sessions.snapshot(id)).isolation?.state, "active", "its checkout is still there");
+  runGit(root, "worktree", "remove", "--force", worktreePath);
+  runGit(root, "branch", "-D", worktreeBranch);
+  await isolation.recoverInterrupted();
+  assert.equal((await sessions.snapshot(id)).isolation, undefined);
+});
+
+test("the full recovery ends between two chats when it is told to", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const ids: string[] = [];
+  for (const file of ["one.txt", "two.txt"]) {
+    const { id } = await isolation.createIsolatedSession({ projectId: "p1" });
+    writeFileSync(join((await sessions.snapshot(id)).isolation!.worktreePath, file), "work\n");
+    ids.push(id);
+  }
+  sessions.events.push(completedTurn(ids[0]!));
+  const stop = new AbortController();
+  const patch = sessions.patchIsolation!;
+  sessions.patchIsolation = async (id, next) => { stop.abort(); return patch(id, next); };
+  await isolation.recoverAll(stop.signal);
+  assert.deepEqual(await Promise.all(ids.map(async (id) => (await sessions.snapshot(id)).isolation?.state)), ["merge-ready", "active"]);
+});
+
 test("GET status during merge does not mutate refs or worktrees", async () => {
   const root = repo();
   let resume!: () => void;

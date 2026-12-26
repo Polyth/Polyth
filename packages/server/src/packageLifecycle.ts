@@ -3,6 +3,7 @@ import type { RouteRegistry } from "./routeRegistry.ts";
 
 interface PackageLifecycleHooks {
   onEnable?: () => void | Promise<void>;
+  afterStart?: () => void | Promise<void>;
   onDisable?: () => void | Promise<void>;
   stopIngress?: () => void | Promise<void>;
 }
@@ -12,13 +13,16 @@ export interface PackageLifecycle {
   enable(id: string): Promise<void>;
   disable(id: string): Promise<void>;
   stopIngress(): Promise<void>;
-  startEnabled(registry: PackageRegistry): Promise<void>;
+  startEnabled(registry: PackageRegistry, started?: (id: string, ms: number) => void): Promise<void>;
+  /** The server answers now: run what the enabled packages left for later. */
+  serverStarted(): void;
 }
 
 export function createPackageLifecycle(routeRegistry: RouteRegistry): PackageLifecycle {
   const hooksById = new Map<string, PackageLifecycleHooks>();
   const enabled = new Set<string>();
   const locks = new Map<string, Promise<void>>();
+  let serverUp = false;
 
   // Route ownership is implemented by registered hooks. Retaining this
   // dependency in the lifecycle constructor keeps one composition seam for
@@ -40,10 +44,19 @@ export function createPackageLifecycle(routeRegistry: RouteRegistry): PackageLif
     }
   };
 
+  const afterStart = async (id: string): Promise<void> => {
+    try {
+      await hooksById.get(id)?.afterStart?.();
+    } catch (error) {
+      console.warn(`[polyth] package "${id}" failed after the start`, error);
+    }
+  };
+
   const enable = (id: string): Promise<void> => withLock(id, async () => {
     if (enabled.has(id)) return;
     await hooksById.get(id)?.onEnable?.();
     enabled.add(id);
+    if (serverUp) void afterStart(id);
   });
 
   const disable = (id: string): Promise<void> => withLock(id, async () => {
@@ -70,9 +83,10 @@ export function createPackageLifecycle(routeRegistry: RouteRegistry): PackageLif
         }
       }
     },
-    async startEnabled(registry) {
+    async startEnabled(registry, started) {
       for (const descriptor of registry.list()) {
         if (!registry.isEnabled(descriptor.id)) continue;
+        const at = performance.now();
         try {
           await enable(descriptor.id);
         } catch (error) {
@@ -81,7 +95,12 @@ export function createPackageLifecycle(routeRegistry: RouteRegistry): PackageLif
           // otherwise the catalog says "ready" while every owned route is 404.
           console.warn(`[polyth] package "${descriptor.id}" failed to start`, error);
         }
+        started?.(descriptor.id, performance.now() - at);
       }
+    },
+    serverStarted() {
+      serverUp = true;
+      for (const id of enabled) void afterStart(id);
     },
   };
 }

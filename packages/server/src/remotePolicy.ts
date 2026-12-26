@@ -6,7 +6,8 @@ import {
   principalAccountGrants,
   principalAllowsRemoteCapability,
   REMOTE_CAPABILITY,
-  remotePathPatternsOverlap,
+  remotePathParts,
+  remotePathPartsOverlap,
   type AuthPrincipal,
   type HttpMethod,
   type RemoteAccessPolicy,
@@ -354,14 +355,16 @@ export function assertPairedHttpAllowed(
 
 export function findRemotePolicyOverlaps(policies: readonly OwnedRemotePolicy[]): string[] {
   const overlaps: string[] = [];
+  // Every package that starts compares all rules again.
+  const rules = policies.map(({ policy }) => policy.http.map((rule) => ({ rule, parts: remotePathParts(rule.path) })));
   for (let i = 0; i < policies.length; i++) {
     const left = policies[i]!;
-    for (const leftRule of left.policy.http) {
+    for (const { rule: leftRule, parts: leftParts } of rules[i]!) {
       for (let j = i; j < policies.length; j++) {
         const right = policies[j]!;
-        for (const rightRule of right.policy.http) {
+        for (const { rule: rightRule, parts: rightParts } of rules[j]!) {
           if (left.owner === right.owner && leftRule === rightRule) continue;
-          if (!remotePathPatternsOverlap(leftRule.path, rightRule.path)) continue;
+          if (!remotePathPartsOverlap(leftParts, rightParts)) continue;
           const methods = leftRule.methods.filter((method) => rightRule.methods.includes(method));
           if (methods.length === 0) continue;
           const ambiguous = left.owner !== right.owner

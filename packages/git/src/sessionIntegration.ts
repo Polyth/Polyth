@@ -2189,6 +2189,22 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     return session;
   };
 
+  const recoverChat = async (sessionId: string): Promise<void> => {
+    const current = await deps.sessions.snapshot(sessionId);
+    // Archived since it was listed: read-only now.
+    if (current.status === "archived") return;
+    if (isolationWorkspaceRows(current).length <= 1 && isolationOf(current)) {
+      await service.recoverSession(current);
+      return;
+    }
+    // Scalar recovery deliberately declines multi-row sessions. Route
+    // each durable row phase through its repository-scoped state
+    // machine so one uncertain row cannot block or mutate siblings.
+    for (const row of isolationWorkspaceRows(current)) {
+      if (isolationNeedsRecovery(row.isolation.state)) await service.recoverRepository(sessionId, row.repositoryId);
+    }
+  };
+
   const materializeRepositories = async (
     sessionId: string,
     repositoryIds?: readonly string[],
@@ -4197,10 +4213,40 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       });
     },
 
-    async recoverAll(): Promise<void> {
+    /** What a restart must finish before anything else acts on these chats: a
+     *  merge, publication or move that was cut half-way, and a chat whose next
+     *  runtime would start in a checkout that is gone. Usually there is none,
+     *  and then nothing is read from Git: the server start waits for this. */
+    async recoverInterrupted(): Promise<void> {
+      for (const session of await deps.sessions.list()) {
+        // An archived chat runs nothing.
+        if (session.status === "archived") continue;
+        const isolation = isolationOf(session);
+        const rows = isolationWorkspaceRows(session);
+        const cut = [isolation, ...rows.map((row) => row.isolation)].some((item) => item && isolationNeedsRecovery(item.state));
+        if (!cut && !(isolation && session.status === "epoch-pending")) continue;
+        try {
+          if (session.status === "epoch-pending"
+            && await withSession(session.id, () => releaseVanished(session.id))) continue;
+          if (cut) await recoverChat(session.id);
+        } catch (error) {
+          isolationLog("recovery-failed", {
+            sessionId: session.id,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    },
+
+    /** The whole recovery: every isolated chat's checkout as it is now, then
+     *  what interrupted work left behind in the repositories. It reads much
+     *  from Git, so the server runs it while it already answers: one chat at a
+     *  time, under that chat's lock. `signal` ends it between two of them. */
+    async recoverAll(signal?: AbortSignal): Promise<void> {
       const sessions = await deps.sessions.list();
       const repos = new Set<string>();
       for (const session of sessions) {
+        if (signal?.aborted) return;
         const isolation = isolationOf(session);
         if (isolation) repos.add(isolation.targetPath);
         const rows = isolationWorkspaceRows(session);
@@ -4216,19 +4262,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           }
           if (session.status === "epoch-pending"
             && await withSession(session.id, () => releaseVanished(session.id))) continue;
-          const current = await deps.sessions.snapshot(session.id);
-          if (rows.length > 1 || !isolationOf(current)) {
-            // Scalar recovery deliberately declines multi-row sessions. Route
-            // each durable row phase through its repository-scoped state
-            // machine so one uncertain row cannot block or mutate siblings.
-            for (const row of isolationWorkspaceRows(current)) {
-              if (isolationNeedsRecovery(row.isolation.state)) {
-                await service.recoverRepository(session.id, row.repositoryId);
-              }
-            }
-          } else {
-            await service.recoverSession(current);
-          }
+          await recoverChat(session.id);
         } catch (error) {
           isolationLog("recovery-failed", {
             sessionId: session.id,
@@ -4242,6 +4276,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
         }
       }
       for (const root of repos) {
+        if (signal?.aborted) return;
         await managed.recoverCreations(root).catch((error: unknown) => {
           isolationLog("creation-recovery-failed", {
             repository: root,

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFile, opendir, realpath, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import * as ts from "typescript";
+import type {
+  CompilerOptions, Diagnostic, LanguageService, LanguageServiceHost, MapLike, ScriptElementKind,
+} from "typescript";
 import type {
   EditorCompletionItem,
   EditorCompletionKind,
@@ -19,6 +21,10 @@ import type {
   EditorRenamePreview,
   EditorRenameTarget,
 } from "./languageTypes.ts";
+
+// Not an import line: a bundled server moves those to its own start, and would
+// read the whole compiler there.
+const ts = await import("typescript");
 
 const SOURCE_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"]);
 const MAX_SOURCE_BYTES = 512 * 1024;
@@ -53,10 +59,10 @@ interface SourceFile {
   accessedAt?: number;
 }
 
-interface LanguageHost extends ts.LanguageServiceHost {
+interface LanguageHost extends LanguageServiceHost {
   files: Map<string, SourceFile>;
   root: string;
-  compilerOptions: ts.CompilerOptions;
+  compilerOptions: CompilerOptions;
   refresh(force?: boolean): Promise<void>;
 }
 
@@ -120,8 +126,8 @@ async function readWorkspaceFiles(root: string): Promise<Map<string, SourceFile>
   return files;
 }
 
-async function projectCompilerOptions(root: string): Promise<ts.CompilerOptions> {
-  const defaults: ts.CompilerOptions = {
+async function projectCompilerOptions(root: string): Promise<CompilerOptions> {
+  const defaults: CompilerOptions = {
     allowJs: true,
     checkJs: false,
     jsx: ts.JsxEmit.Preserve,
@@ -142,7 +148,7 @@ async function projectCompilerOptions(root: string): Promise<ts.CompilerOptions>
     const options = { ...defaults, ...converted.options };
     if (options.baseUrl && !inside(root, options.baseUrl)) delete options.baseUrl;
     if (options.paths) {
-      const safePaths: ts.MapLike<string[]> = {};
+      const safePaths: MapLike<string[]> = {};
       for (const [alias, targets] of Object.entries(options.paths)) {
         const safeTargets = targets.filter((target) => inside(root, resolve(options.baseUrl ?? root, target)));
         if (safeTargets.length) safePaths[alias] = safeTargets;
@@ -155,7 +161,7 @@ async function projectCompilerOptions(root: string): Promise<ts.CompilerOptions>
   }
 }
 
-function makeHost(root: string, files: Map<string, SourceFile>, compilerOptions: ts.CompilerOptions): LanguageHost {
+function makeHost(root: string, files: Map<string, SourceFile>, compilerOptions: CompilerOptions): LanguageHost {
   const canonicalRoot = resolve(root);
   const versions = new Map<string, string>();
   let lastFullScanAt = Date.now();
@@ -299,7 +305,7 @@ export function capabilityFor(path: string): boolean {
   return SOURCE_EXTENSIONS.has(extname(path).toLowerCase());
 }
 
-function mapScriptElementKind(kind: ts.ScriptElementKind | string): EditorCompletionKind {
+function mapScriptElementKind(kind: ScriptElementKind | string): EditorCompletionKind {
   switch (kind) {
     case ts.ScriptElementKind.keyword:
       return "keyword";
@@ -363,7 +369,7 @@ const DECLARATION_ARTIFACT_CODES = new Set<number>([
   7016, // Could not find a declaration file for module '...'
 ]);
 
-function isDeclarationArtifact(d: ts.Diagnostic): boolean {
+function isDeclarationArtifact(d: Diagnostic): boolean {
   if (DECLARATION_ARTIFACT_CODES.has(d.code)) return true;
   if (d.code === 2339) {
     const text = typeof d.messageText === "string" ? d.messageText : d.messageText.messageText;
@@ -375,7 +381,7 @@ function isDeclarationArtifact(d: ts.Diagnostic): boolean {
 export class EditorLanguageWorkspace {
   readonly scope: LanguageWorkspaceScope;
   private readonly host: LanguageHost;
-  private readonly service: ts.LanguageService;
+  private readonly service: LanguageService;
   private operation: Promise<unknown> = Promise.resolve();
   private activeOperations = 0;
   private lastUsedAt = Date.now();

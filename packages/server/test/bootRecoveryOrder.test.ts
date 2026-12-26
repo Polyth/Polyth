@@ -12,7 +12,7 @@ const source = readFileSync(new URL("../src/indexCore.ts", import.meta.url), "ut
 test("startup recovery of durable session work runs after the enabled packages start", () => {
   const recoveries = [...source.matchAll(/sessions\.recoverPendingWork\(\)/g)];
   assert.equal(recoveries.length, 1, "one startup owner schedules the recovery");
-  const packagesStarted = source.indexOf("await packageLifecycle.startEnabled(packageRegistry)");
+  const packagesStarted = source.search(/await packageLifecycle\.startEnabled\(packageRegistry\b/);
   assert.ok(packagesStarted > 0, "the server starts its enabled packages");
   assert.ok(recoveries[0]!.index! > packagesStarted, "recovery is scheduled after the packages (and their harnesses) started");
 });

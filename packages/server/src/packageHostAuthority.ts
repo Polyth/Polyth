@@ -177,6 +177,15 @@ function packageSessions(host: ServerPackageHost): SessionService {
 function packageStore(host: ServerPackageHost): ServerPackageHost["store"] {
   const raw = host.store;
   const guard = async (sessionId: string) => (await systemSessionsForSession(host, sessionId)).snapshot(sessionId);
+  // For reads that answer with ids or numbers only, fenced to the named Space
+  // inside the query. The caller takes that Space from a context the gateway
+  // validated, and nothing else it passed reaches the store.
+  const fence = (scope: { spaceId: string; projectId?: string }) => {
+    if (typeof scope?.spaceId !== "string" || !scope.spaceId) throw unavailable("a Space is required to read across sessions");
+    const ctx = host.systemSpaceContext(scope.spaceId);
+    if (ctx.spaceId !== scope.spaceId) throw unavailable("canonical system Space context is unavailable");
+    return { spaceId: scope.spaceId, ...(typeof scope.projectId === "string" ? { projectId: scope.projectId } : {}) };
+  };
   return new Proxy(raw, {
     get(target, property, receiver) {
       if (property === "projection") {
@@ -222,20 +231,14 @@ function packageStore(host: ServerPackageHost): ServerPackageHost["store"] {
         return async (sessionId: string) => await Reflect.apply(method, target, [sessionId]) === true;
       }
       if (property === "latestSeqs") {
-        // Seq numbers only, fenced to the named Space inside the query. The
-        // caller takes that Space from a context the gateway validated.
         const value = Reflect.get(target, property, receiver);
         if (typeof value !== "function") return value;
-        const method = value as (...args: unknown[]) => unknown;
-        return (scope: { spaceId: string; projectId?: string }) => {
-          if (typeof scope?.spaceId !== "string" || !scope.spaceId) throw unavailable("a Space is required to read session tails");
-          const ctx = host.systemSpaceContext(scope.spaceId);
-          if (ctx.spaceId !== scope.spaceId) throw unavailable("canonical system Space context is unavailable");
-          return Reflect.apply(method, target, [{
-            spaceId: scope.spaceId,
-            ...(typeof scope.projectId === "string" ? { projectId: scope.projectId } : {}),
-          }]);
-        };
+        return (scope: Parameters<typeof fence>[0]) => Reflect.apply(value, target, [fence(scope)]);
+      }
+      if (property === "sessionsWithEventOfType") {
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        return (type: string, scope: Parameters<typeof fence>[0]) => Reflect.apply(value, target, [type, fence(scope)]);
       }
       if (property === "patchProjection") {
         const value = Reflect.get(target, property, receiver);

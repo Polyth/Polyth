@@ -14416,7 +14416,10 @@ export function createSessionService(deps: {
     recoverPendingWork() {
       return recoveryWork ??= (async () => {
         // Startup-owned and sequential: a list/history request never runs this.
+        let asked = 0;
         for (const projection of await store.projections()) {
+          // The server answers people by now, and there are thousands of chats.
+          if (++asked % 100 === 0) await new Promise<void>((resume) => setImmediate(resume));
           if (serviceDisposed || deps.isShuttingDown?.()) break;
           if (isConversation(projection)) continue;
           const queued = deps.queue ? await deps.queue.queueList(projection.id) : [];
@@ -19289,25 +19292,35 @@ export function createSessionService(deps: {
     });
 
   const rehydrateAutoAcceptPermissions = async (): Promise<void> => {
-    const projections = await store.projections();
-    for (const projection of projections) {
+    const legacySetting = (projection: SessionProjection | undefined) => projection?.autoAcceptSetting === undefined
+      ? explicitAutoAcceptSetting(projection && deps.autoAccept?.get(projection.id))
+      : undefined;
+    for (const projection of await store.projections()) {
+      // The start asks this about every chat; almost none has anything to move.
+      if (!legacySetting(projection)) continue;
       await withSessionLock(projection.id, async () => {
-        const current = await store.projection(projection.id);
-        const legacy = current?.autoAcceptSetting === undefined
-          ? explicitAutoAcceptSetting(deps.autoAccept?.get(projection.id))
-          : undefined;
+        const legacy = legacySetting(await store.projection(projection.id));
         if (!legacy) return;
         await applyProjection(projection.id, (latest) => ({ ...latest, autoAcceptSetting: legacy }));
         deps.autoAccept?.set(projection.id, "inherit");
       });
     }
-    for (const projection of await store.projections()) {
-      const flags = autoAcceptFlags(await effectiveAutoAcceptLevel(projection.id));
-      // Boot-time flag repair is not activity (see refreshAutoAcceptFlagsOf).
-      if ((projection.autoAccept ?? false) !== flags.autoAccept || (projection.autoAcceptAll ?? false) !== flags.autoAcceptAll) {
-        await updateProjectionQuietly(projection.id, flags);
+    const projections = await store.projections();
+    const effective = await effectiveListSettings(projections);
+    for (const [index, projection] of projections.entries()) {
+      const stale = (flags: Pick<SessionProjection, "autoAccept" | "autoAcceptAll">): boolean =>
+        (projection.autoAccept ?? false) !== flags.autoAccept || (projection.autoAcceptAll ?? false) !== flags.autoAcceptAll;
+      let flags: Pick<SessionProjection, "autoAccept" | "autoAcceptAll"> = effective[index]!;
+      if (stale(flags)) {
+        // The rows were read a moment ago: the chat's own answer is written.
+        flags = autoAcceptFlags(await effectiveAutoAcceptLevel(projection.id));
+        // Boot-time flag repair is not activity (see refreshAutoAcceptFlagsOf).
+        if (stale(flags)) await updateProjectionQuietly(projection.id, flags);
       }
       if (projection.status === "archived" || !flags.autoAccept) continue;
+      // Nothing is open in a chat that never asked, and that is nearly all of
+      // them: folding every chat's log to learn it held the server for seconds.
+      if (!await sessionEventExists(projection.id, "permission/requested")) continue;
       const facts = await logFacts(projection.id);
       if (facts.openPermissions.size === 0) continue;
       await reconcilePendingPermissions(projection.id).catch((error: unknown) => {

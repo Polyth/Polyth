@@ -887,6 +887,37 @@ test("setting survives a server reload and resumed job uses it", async () => {
   await resumed.store.close();
 });
 
+test("a start answers the request a chat left open and reads no log of a chat that never asked", async (t) => {
+  const first = harness();
+  let current = first;
+  t.after(async () => {
+    await current.sessions.dispose();
+    await current.store.close();
+    rmSync(first.dir, { recursive: true, force: true });
+  });
+  const { id: quiet } = await first.sessions.create({ projectId: "p1", title: "Quiet" });
+  const { id: asked } = await first.sessions.create({ projectId: "p1", title: "Asked" });
+  for (const id of [quiet, asked]) await first.sessions.autoAcceptSet!(id, "on");
+  await first.sessions.dispose();
+  await first.store.append(asked, "permission/requested", {
+    requestId: "per_left", permission: "bash", patterns: ["npm test"],
+  }, { ignorable: true });
+  await first.store.close();
+
+  current = harness({ dir: first.dir });
+  const read: string[] = [];
+  const { eventsOfTypes } = current.store;
+  current.store.eventsOfTypes = (sessionId, ...rest) => {
+    read.push(sessionId);
+    return eventsOfTypes(sessionId, ...rest);
+  };
+  await waitFor(async () => current.fake.permissionReplies.length > 0);
+
+  assert.deepEqual(current.fake.permissionReplies, [{ requestId: "per_left", reply: "once" }]);
+  assert.ok(read.includes(asked));
+  assert.equal(read.includes(quiet), false);
+});
+
 test("legacy JSON setting migrates once into canonical session persistence", async () => {
   const dir = mkdtempSync(join(tmpdir(), "polyth-aa-migrate-"));
   const original = harness({ dir });

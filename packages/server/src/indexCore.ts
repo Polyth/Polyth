@@ -130,6 +130,7 @@ import { createSessionCleanup, type SessionIsolationCleanup } from "./sessionCle
 import { resolveSessionRuntimeBinding } from "./sessionRuntime.ts";
 import { sessionStatusAfterBoot, type BootTurnState } from "./resourceStartupReconciliation.ts";
 import {
+  PRISTINE_SESSION_FIRST_SWEEP_DELAY_MS,
   PRISTINE_SESSION_SWEEP_INTERVAL_MS,
   sweepPristineSessions,
 } from "./sessionSweep.ts";
@@ -204,6 +205,7 @@ import { createSessionSharingService, privateSessionOwner, rowForReader, session
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
 import { createAccountRemoval } from "./accountRemoval.ts";
+import { createStartTimeline, createStopTimeline } from "./stageTimeline.ts";
 import { limitsForUser, projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { setProjectPlacementRoot } from "./projectResourceAuthority.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
@@ -830,16 +832,23 @@ export async function boot(opts: BootOptions = {}) {
     },
   });
 
+  const startTimeline = createStartTimeline();
+  startTimeline.mark("code");
   // --- kernel composition root
   const root = createContext("root");
   const store = createStore(`${dataDir}/sessions.db`);
   await store.recoverExecutingOperations();
+  // Only these chats are asked about their operations: a large store holds
+  // hundreds of thousands, and the start would read them all.
+  const uncertain = await store.sessionsWithUnknownOperation();
   for (const projection of await store.projections()) {
+    // An archived chat keeps its status.
+    if (projection.status === "archived") continue;
     // The same gate as send admission and idle release: an `unknown` outcome
     // that a later confirmed epoch reset or restart recovery superseded is
     // audit history, not a reason to publish the session as uncertain again.
-    const interrupted = (await admissionBlockingOperations(store, projection.id))
-      .some((operation) => operation.state === "unknown");
+    const interrupted = uncertain.has(projection.id)
+      && (await admissionBlockingOperations(store, projection.id)).some((operation) => operation.state === "unknown");
     // Durable turn closure is only consulted for uncertain statuses, and never
     // when an operation outcome is still unknown. `lastTurnEventType` is an
     // indexed lookup; a store without it simply keeps the conservative path.
@@ -861,6 +870,7 @@ export async function boot(opts: BootOptions = {}) {
     });
   }
   root.provide(CAP.sessionPersistence, store);
+  startTimeline.mark("chats");
   // Windows: what is started from here on also gets the folders added to PATH
   // after this server started (`withFreshPath`).
   const stopWatchingWindowsPath = watchWindowsPath();
@@ -3228,6 +3238,7 @@ export async function boot(opts: BootOptions = {}) {
     closePairedDevice: (deviceId: string) => pairedSockets.closeDevice(deviceId),
     pairedSockets,
   };
+  startTimeline.mark("services");
   const discoveredPackages = await (bundledServerPackages
     ? registerBundledPackages({
       packages: bundledServerPackages,
@@ -3245,6 +3256,7 @@ export async function boot(opts: BootOptions = {}) {
       routes: routeRegistry,
       onError: (id, error) => console.error(`[polyth] server package "${id}" failed to load`, error),
     }));
+  startTimeline.mark("package code");
   if (discoveredPackages.length > 0) {
     console.log(`[polyth] discovered server packages: ${discoveredPackages.join(", ")}`);
   }
@@ -3895,8 +3907,8 @@ export async function boot(opts: BootOptions = {}) {
 
   // Pristine sessions (never prompted, no draft/queue/child) are disposable
   // garbage left by abandoned or failed startups. Reclaim the accumulated ones
-  // at boot and keep sweeping so a long-lived server never grows a sidebar of
-  // empty `unknown` rows.
+  // soon after boot and keep sweeping so a long-lived server never grows a
+  // sidebar of empty `unknown` rows.
   let pristineSweepFlight: Promise<void> | undefined;
   const runPristineSweep = (): Promise<void> => {
     if (isShuttingDown()) return Promise.resolve();
@@ -3929,7 +3941,8 @@ export async function boot(opts: BootOptions = {}) {
     });
     return pristineSweepFlight;
   };
-  await runPristineSweep();
+  const firstPristineSweep = setTimeout(() => { void runPristineSweep(); }, PRISTINE_SESSION_FIRST_SWEEP_DELAY_MS);
+  firstPristineSweep.unref();
   const pristineSweepTimer = setInterval(() => {
     void runPristineSweep();
   }, PRISTINE_SESSION_SWEEP_INTERVAL_MS);
@@ -4200,7 +4213,9 @@ export async function boot(opts: BootOptions = {}) {
     pairedSockets,
   };
   attachHttpChannels(httpServerContext);
-  await packageLifecycle.startEnabled(packageRegistry);
+  startTimeline.mark("routes");
+  await packageLifecycle.startEnabled(packageRegistry, startTimeline.packageDone);
+  startTimeline.mark("packages");
   // One startup owner resumes durable work; persisted GETs remain read-only.
   // Only once the packages have started: harnesses are packages, and a turn
   // the restart cut is recovered on its own harness's runtime. Run before
@@ -4216,6 +4231,7 @@ export async function boot(opts: BootOptions = {}) {
   // action. Boot reconciliation above wrote immediately so a no-op MCP apply
   // cannot enqueue a spurious pending restart.
   configApplier.enableStaging();
+  startTimeline.mark("capabilities");
   // Providers register in package lifecycle hooks; warm only after discovery.
   void runtimeCatalog.models().catch(() => {});
 
@@ -4236,6 +4252,9 @@ export async function boot(opts: BootOptions = {}) {
   if (process.platform !== "win32") chmodSync(controlSocketPath, 0o600);
   console.log(`[polyth] server on http://${opts.hostname ?? "127.0.0.1"}:${publicListeningPort}  data=${dataDir}`);
   console.log(`[polyth] agent control on ${controlSocketPath}`);
+  startTimeline.mark("port");
+  console.log(`[polyth] ${startTimeline.summary()}`);
+  packageLifecycle.serverStarted();
   const stopStallWatch = watchEventLoopStalls({
     report: (stall) => { defaultStallReport(stall); opts.onEventLoopStall?.(stall); },
     // An operator's switch: create the file and the next stall names its cause.
@@ -4251,6 +4270,7 @@ export async function boot(opts: BootOptions = {}) {
   const shutdown = (): Promise<void> => {
     if (shutdownPromise) return shutdownPromise;
     beginShutdown();
+    const stopTimeline = createStopTimeline();
     serverAutoUpdate.stop();
     // Long-poll readers return their (empty) page now instead of holding the
     // HTTP drain open for their full wait.
@@ -4258,6 +4278,7 @@ export async function boot(opts: BootOptions = {}) {
     warmPolicySubscription?.dispose();
     warmPolicy.dispose();
     stopWatchingWindowsPath();
+    clearTimeout(firstPristineSweep);
     clearInterval(pristineSweepTimer);
     // Revoke Browser's self-origin exception before the listener can release
     // its port to another local process. The service also checks
@@ -4268,6 +4289,7 @@ export async function boot(opts: BootOptions = {}) {
     // finish before disposing its OpenCode process. This keeps watcher-driven
     // source reloads from truncating unrelated agent sessions.
     shutdownPromise = admissionBarrier.drain(async () => {
+      stopTimeline.mark("turns");
       // Ingress owners first, then HTTP drain, then package/store disposal.
       // Destroying a TCP socket is not handler completion: admission tracks
       // request JS and fences leftovers before services go away.
@@ -4287,14 +4309,17 @@ export async function boot(opts: BootOptions = {}) {
         }),
       ]);
       httpAdmission.fence();
+      stopTimeline.mark("requests");
       // Leave the control socket path for the next boot to remove. An older
       // graceful shutdown can finish after a replacement server has already
       // claimed this path; unlinking here would silently disable the new
       // control socket.
       for (const descriptor of packageRegistry.list().toReversed()) {
+        const at = performance.now();
         await packageLifecycle.disable(descriptor.id).catch((error: unknown) => {
           console.error(`[polyth] package "${descriptor.id}" failed to disable during shutdown`, error);
         });
+        stopTimeline.packageDone(descriptor.id, performance.now() - at);
       }
       // Package services hold OS resources even while their routes are disabled
       // (a disabled package's onDisable never ran), so shutdown closes them
@@ -4304,11 +4329,13 @@ export async function boot(opts: BootOptions = {}) {
       svc<{ close(): void }>("knowledge")?.close();
       await svc<{ closeAll(): Promise<void> }>("browser")?.closeAll().catch(() => {});
       await svc<{ closeAll(): Promise<void> }>("terminal")?.closeAll().catch(() => {});
+      stopTimeline.mark("packages");
       await pristineSweepFlight;
       await expiredSessionCleanup.stop();
       await sessionWatches.close();
       await sessions.flushPendingStreams().catch((error) => console.error("[polyth] stream flush failed", error));
       sessions.dispose();
+      stopTimeline.mark("chats");
       personalMcpReprovision?.dispose();
       const physicalErrors = await openCodeRuntimes.disposeAll({ force: true }).then(
         () => undefined,
@@ -4324,12 +4351,15 @@ export async function boot(opts: BootOptions = {}) {
       if (harnessErrors) {
         console.error("[polyth] harness runtime disposal failed during shutdown", harnessErrors);
       }
+      stopTimeline.mark("runtimes");
       capabilityController?.dispose();
       await svc<SshTransportService>("ssh")?.disconnectAll().catch(() => {});
       await root.dispose();
       await store.close();
       await writerLease.release();
       stopStallWatch();
+      stopTimeline.mark("data");
+      console.log(`[polyth] ${stopTimeline.summary()}`);
     });
     return shutdownPromise;
   };

@@ -75,10 +75,17 @@ export function localOnlyRemoteAccess(routeScopes: readonly string[]): RemoteAcc
 export interface ServerPackage {
   routes?: RouteHandler;
   remoteAccess?: RemoteAccessPolicy;
+  /** The server start waits for this, one package after another: register here,
+   *  and leave checks and upkeep to `afterStart`. */
   onEnable?: () => void | Promise<void>;
+  /** Work that can wait until the server answers. Runs once the port is open,
+   *  or right after `onEnable` for a package enabled later. Nobody waits for
+   *  it, and requests are already served meanwhile: end it in `onDisable`. */
+  afterStart?: () => void | Promise<void>;
   onDisable?: () => void | Promise<void>;
   /** Detach HTTP/WS ingress before the HTTP server drain. Packages that own
-   *  upgraded sockets must implement this so `server.close()` is not pinned. */
+   *  upgraded sockets must implement this so `server.close()` is not pinned.
+   *  A long pass over the data is told to end here too: `onDisable` waits. */
   stopIngress?: () => void | Promise<void>;
 }
 
@@ -1958,7 +1965,7 @@ export async function loadServerPackage(
   if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) {
     throw err("invalid-input", `registerPackage for "${discovered.id}" must return a ServerPackage object`);
   }
-  for (const field of ["routes", "onEnable", "onDisable", "stopIngress"] as const) {
+  for (const field of ["routes", "onEnable", "afterStart", "onDisable", "stopIngress"] as const) {
     if (pkg[field] !== undefined && typeof pkg[field] !== "function") {
       throw err(
         "invalid-input",

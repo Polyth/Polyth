@@ -521,6 +521,8 @@ export interface Store extends SessionPersistence {
   /** Startup runs this automatically; the explicit API is useful before
    * handing an already-open database to a recovered scheduler. */
   recoverExecutingOperations(sessionId?: string): Promise<DurableOperation[]>;
+  /** The chats with at least one operation whose outcome nobody knows. */
+  sessionsWithUnknownOperation(): Promise<ReadonlySet<string>>;
   /** Warm-restart recovery: after reconciliation re-verifies the SAME owned
    *  backend session, lift restart-stranded (`code = 'process-restarted'`)
    *  `turn-submit` / `turn-steer` unknowns out of the send-admission barrier
@@ -2755,6 +2757,12 @@ export function createStore(dbPath: string): Store {
     return transaction(() => recoverExecutingInTransaction(sessionId));
   }
 
+  async function sessionsWithUnknownOperation(): Promise<ReadonlySet<string>> {
+    const rows = prep("SELECT DISTINCT session_id AS id FROM runtime_operations WHERE state = 'unknown'")
+      .all() as Array<{ id: string }>;
+    return new Set(rows.map((row) => row.id));
+  }
+
   function recoverRestartInterruptedTurns(
     input: RuntimeRestartRecoveryInput,
   ): Promise<RuntimeRestartRecoveryResult | undefined> {
@@ -3042,6 +3050,16 @@ export function createStore(dbPath: string): Store {
     const tails = new Map<string, number>();
     for (const row of rows) tails.set(row.id, Number(row.s));
     return Promise.resolve(tails);
+  }
+
+  function sessionsWithEventOfType(type: string, scope: { spaceId: string; projectId?: string }): Promise<ReadonlySet<string>> {
+    // The rare type first, then the chat it belongs to.
+    const found = `SELECT DISTINCT e.session_id AS id FROM events e INDEXED BY idx_events_type_time
+      CROSS JOIN projections p ON p.session_id = e.session_id WHERE e.type = ? AND p.space_id = ?`;
+    const rows = (scope.projectId === undefined
+      ? prep(found).all(type, scope.spaceId)
+      : prep(`${found} AND p.project_id = ?`).all(type, scope.spaceId, scope.projectId)) as unknown as Array<{ id: string }>;
+    return Promise.resolve(new Set(rows.map((row) => row.id)));
   }
 
   function eventBytes(sessionId: string): Promise<number> {
@@ -6018,6 +6036,7 @@ export function createStore(dbPath: string): Store {
     lastTurnEventType,
     latestSeq,
     latestSeqs,
+    sessionsWithEventOfType,
     eventBytes,
     eventsOfTypes,
     eventAt,
@@ -6054,6 +6073,7 @@ export function createStore(dbPath: string): Store {
     settleOperation,
     transitionRuntimeEpoch,
     recoverExecutingOperations,
+    sessionsWithUnknownOperation,
     recoverRestartInterruptedTurns,
     enqueue,
     queueList,

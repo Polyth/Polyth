@@ -2,7 +2,7 @@ import { roleAtLeast, type RouteHandler } from "@polyth/contracts";
 import { readFile, realpath } from "node:fs/promises";
 import { resolveWorkspaceContext, workspaceRepository } from "@polyth/contracts/workspace";
 import { localOnlyRemoteAccess, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
-import { capabilityFor, contentRevision, EditorLanguageWorkspace, unavailable, validateRelativeSource } from "./languageService.ts";
+import type { EditorLanguageWorkspace } from "./languageService.ts";
 import type { EditorLanguageCapability, EditorLanguageRequest, EditorRenameApplyRequest, EditorRenameTarget } from "./languageTypes.ts";
 
 type EditorRoute = RouteHandler & { dispose(): Promise<void> };
@@ -32,6 +32,10 @@ function workspaceKey(scope: { spaceId: string; projectId: string; sessionId: st
 }
 
 const MAX_WORKSPACES = 2;
+
+/** Loaded by the first request, not by the server start: the compiler behind it
+ *  is a third of all the code the server would read, and few people need it. */
+const languageService = () => import("./languageService.ts");
 
 function registerRoutes(host: ServerPackageHost): EditorRoute {
   const workspaces = new Map<string, EditorLanguageWorkspace>();
@@ -92,6 +96,7 @@ function registerRoutes(host: ServerPackageHost): EditorRoute {
       return existing;
     }
     try {
+      const { EditorLanguageWorkspace } = await languageService();
       const workspace = await EditorLanguageWorkspace.open(scope);
       if (workspaces.size >= MAX_WORKSPACES) {
         const evictable = [...workspaces.entries()]
@@ -145,6 +150,7 @@ function registerRoutes(host: ServerPackageHost): EditorRoute {
 
   const execute: RouteHandler = async (request) => {
     if (!request.path.startsWith("/api/editor/language")) return false;
+    const { capabilityFor, contentRevision, unavailable, validateRelativeSource } = await languageService();
     if (request.method === "POST" && request.path === "/api/editor/language") {
       const input = await requestInput(request);
       if (!input) return true;

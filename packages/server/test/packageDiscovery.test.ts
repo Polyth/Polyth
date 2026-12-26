@@ -53,6 +53,7 @@ test("discovered packages register lifecycle-owned routes; a broken one is isola
       routes: async (rc) => rc.path === "/api/gadget/" + host.pluginId,
       onEnable() { enabled += 1; },
       onDisable() { if (enabled <= 0) throw new Error("disable before enable"); enabled -= 1; },
+      afterStart() { globalThis.gadgetAfterStart = enabled; },
     });
   `);
   writePackage(packagesDir, "broken", "export default () => { throw new Error('boom'); };");
@@ -75,6 +76,8 @@ test("discovered packages register lifecycle-owned routes; a broken one is isola
   assert.equal(await routes.handler(request("/api/gadget/gadget")), false);
   await lifecycle.enable("gadget");
   assert.equal(await routes.handler(request("/api/gadget/gadget")), true);
+  lifecycle.serverStarted();
+  assert.equal((globalThis as { gadgetAfterStart?: number }).gadgetAfterStart, 1);
   await lifecycle.disable("gadget");
   assert.equal(await routes.handler(request("/api/gadget/gadget")), false);
 

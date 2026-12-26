@@ -22,6 +22,10 @@ const CREATION_TOKEN = "polyth-creation-token";
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const COMMIT_ID = /^[0-9a-f]{40,64}$/i;
 const STALE_PLANNED_RECEIPT_MS = 60 * 60_000;
+/** Nonces of the checkouts this process is making right now. The start's
+ * recovery runs while chats are already being created, and a `created` receipt
+ * waiting for its marker reads like one a crash left behind. */
+const making = new Set<string>();
 
 type CreationReceipt = {
   version: 1;
@@ -376,13 +380,20 @@ export function createManagedWorktrees(git: GitService) {
     await rmdir(folder).catch(() => undefined);
   };
   const removeEmptyParent = (path: string): Promise<void> => removeEmptyFolder(dirname(resolve(path)));
-  const prepareParent = async (path: string) => {
+  const prepareParent = async (path: string, again = true): Promise<void> => {
     const parent = dirname(path);
-    await mkdir(parent, { recursive: true });
-    if (!samePath(await realpath(parent), parent)) {
-      throw invalid("managed workspace parent must use its canonical filesystem path; reopen the project through its real path");
+    try {
+      await mkdir(parent, { recursive: true });
+      if (!samePath(await realpath(parent), parent)) {
+        throw invalid("managed workspace parent must use its canonical filesystem path; reopen the project through its real path");
+      }
+      await access(parent, constants.W_OK);
+    } catch (error) {
+      // Dropping the empty folder with its last checkout can fall between two
+      // of these steps.
+      if (again && (error as { code?: unknown })?.code === "ENOENT") return prepareParent(path, false);
+      throw error;
     }
-    await access(parent, constants.W_OK);
   };
   const unwritable = (error: unknown): boolean => {
     const code = (error as { code?: unknown })?.code;
@@ -692,6 +703,7 @@ export function createManagedWorktrees(git: GitService) {
         throw conflict();
       }
       let createdResource = false;
+      making.add(planned.nonce);
       try {
         const created = await git.worktrees.create(input.root, { branch, path, base: expectedHead, newBranchOnly: true });
         createdResource = true;
@@ -774,6 +786,8 @@ export function createManagedWorktrees(git: GitService) {
           throw new AggregateError([error, rollbackError], `managed worktree creation and rollback failed: ${error instanceof Error ? error.message : String(error)}`);
         }
         throw error;
+      } finally {
+        making.delete(planned.nonce);
       }
     },
 
@@ -807,6 +821,7 @@ export function createManagedWorktrees(git: GitService) {
       };
       const receipt = await claimPlanned(planned);
       let createdResource = false;
+      making.add(planned.nonce);
       try {
         await git.worktrees.addDetached(input.root, path, input.startPoint);
         createdResource = true;
@@ -848,6 +863,8 @@ export function createManagedWorktrees(git: GitService) {
           throw new AggregateError([error, rollbackError], "integration worktree creation and rollback failed");
         }
         throw error;
+      } finally {
+        making.delete(planned.nonce);
       }
     },
 
@@ -1027,6 +1044,7 @@ export function createManagedWorktrees(git: GitService) {
           if (!validReceipt(parsed, root, anchor)) continue;
           receipt = parsed;
           if (name !== creationReceiptName(receipt)) continue;
+          if (receipt.phase === "created" && making.has(receipt.nonce)) continue;
         } catch {
           continue;
         }
