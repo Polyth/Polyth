@@ -4615,62 +4615,85 @@ editing) never moves another launcher; a launcher put beside Send stays beside
 Send. The measured lane count (`mobileRailColumns`) only picks the resting
 launcher and the drop zone beside Send.
 
-Editing works like the iOS Home Screen. There is no edit control: a 500 ms
-touch hold on any launcher (`MOBILE_RAIL_HOLD_MS`; not on Send) starts it, and
-the release does not also press the launcher. While the hold counts down the
-held button sinks a little (`data-holding`), and entering plays a firmer `press` haptic (medium impact on iPhone)
-on every way in, so the switch of mode is felt. A mouse press never holds (the
-mic uses it for push-to-talk); a right click arranges straight away. The hold
-arranges the look it was made on: the resting row (`compact`) or the engaged
-card (`full`); keyboard and assistive users get a visually hidden "Edit
-composer buttons" button on the model line that appears on focus and arranges
-the look on screen, as does the new chat's Customize panel through
-`requestMobileRailEdit`. A two-segment switch (`.seg`, "Compact · Full") in
-the editor's bar arranges the other look. Arranging leaves the editor as it
-was: an open software keyboard stays open (nothing blurs the editor, and the
-card is a `data-keep-keyboard` surface, so taps on the tiles, the tray and
-the bar leave it focused), a closed one stays closed. Live launchers and Send
-are inert. Each button stands on a quiet inset tile and wiggles, after a
-short settle-in pop (all still under any reduce-motion source: the OS
-preference, `data-reduce-animations`, desktop low-resource). Each carries a
-neutral minus disc on its tile's corner (none for package-required controls
-on the engaged card; the resting row can drop any button) whose enlarged tap
-box grows only outward, so the middle of a button is always the drag handle.
-The badges overhang the row, so the phone rail never clips (`overflow:
-visible`, overriding the narrow desktop rail's scroll) and, while editing,
-gains top padding and stacks above the editor so a badge is never under the
-text field; a launcher with nothing to show is drawn with its quiet catalog
-glyph. Dragging lifts the launcher under the finger and reflows the others
-live. On the engaged card, reaching the last lane or Send drops it into the
-run beside Send, anywhere else places it by reading order in the leading run,
-which wraps while editing; on the resting row, the side of the editor's middle
-the finger is on decides before the editor or beside Send. Arrow keys move the
-focused launcher along the row and across the gap (or the editor). Only the
-drop persists; cancellation, window blur and unmount do not. Below, as in the
-iOS Control Center editor, a tray lists every button the arranged look does
-not carry (the engaged rail's own defaults first, so one just removed is in
-sight; for the resting row, the engaged rail's buttons first) as the same
-tiles, with the launcher's mark (`widgetIconFor`; `capability:<id>`
-launchers wear that capability's mark), a two-line name under it and a green
-plus disc. The tray is one row that scrolls sideways behind a fading edge,
-its first tile on the card's text gutter; two buttons with the same name get
-a wider tile whose second line is their widget description. Tapping a tile
-adds the button to the end of the leading run (the engaged card) or beside
-Send (the resting row), where it settles in like an arriving one. The resting
-row holds what fits beside a legible one-line editor
-(`mobileRailCompactCapacity`: at least two, at most four); when it is full the
-tray dims and says so. One quiet line above the tray speaks only when it
-helps: how arranging works, until the person has arranged once
-(`polyth.composer.rail-tip.v1`, this device), and that the resting row is
-full. The bar holds the look switch, Reset (an icon, only when there is
-something to reset: the catalog defaults for the engaged card, the derived
-row for the resting one, saved for this scope) and Done as accent text;
-Escape or a tap anywhere outside the rail also ends editing. Reflow and the
-drop settle on the shared motion duration and skip animation for
-reduced-motion and low-resource modes. Holding and dragging in one gesture is
-attempted (a non-passive `touchmove` keeps the touch once a launcher is
-lifted), but Chromium's touch emulation still cancels it; releasing and
-dragging again always works.
+Arranging works like the iOS Home Screen, but nobody lands in it by accident. A
+500 ms touch hold on a launcher (`MOBILE_RAIL_HOLD_MS`; not on Send, not on
+empty rail, not with a second finger down) opens a small menu that names the
+button, says what it does and offers **Edit buttons**; only the tap on that row
+changes the mode. The tap matters twice: a finger that merely rested there
+changes nothing, and an iPhone web app can play a haptic for a finger's own tap
+but not for a timer (see `TapHaptic` in
+[haptics](../mobile/platform-behavior.md#downloads-sharing-clipboard-and-haptics)).
+The release of a hold never presses the launcher. While the hold counts down
+the held button sinks a little (`data-holding`); entering plays the `press`
+haptic on every way in. A launcher with a hold of its own says so with
+`data-own-hold` (a custom action's shortcuts) and keeps it. A mouse press never
+holds (the mic uses it for push-to-talk); a right click opens the same menu.
+Settings → Chat → Composer → **Hold a composer button** (`composerHold`,
+phones) turns the menu into arranging at once, where the same finger goes on to
+carry the button, or switches the hold off. Other ways in: **Edit buttons** in
+the "+" menu on phones, the new chat's Customize panel
+(`requestMobileRailEdit`), and, for keyboards and assistive tech, a visually
+hidden "Edit composer buttons" button on the model line that appears on focus.
+A hold arranges the look it was made on: the resting row (`compact`) or the
+engaged card (`full`).
+
+While arranging, `ComposerEditBar` stands in the model line's place and
+`ComposerEditTray` under the rail (`MobileComposerEditor.tsx`). Everything hangs
+on two lines: the look switch, the message, the first tile, the note and the
+tray start on the 16px text gutter; Done and Reset end on Send's edge. The bar
+holds the Compact · Full switch (one neutral thumb), Undo and Done, the only
+accent of the mode. Undo appears once something changed, in a place kept for
+it, and steps back through the last 20 changes of this arranging, Reset
+included. The note over the tray says how arranging works until the person has
+arranged once (`polyth.composer.rail-tip.v1`, this device), then "More buttons",
+or that the resting row is full; Reset beside it shows only when there is
+something to reset (the catalog defaults for the engaged card, the derived row
+for the resting one, saved for this scope).
+
+Arranging leaves the editor as it was: an open software keyboard stays open
+(nothing blurs the editor, and the card is a `data-keep-keyboard` surface), a
+closed one stays closed. Writing (`beforeinput`), Escape, Done or a tap
+anywhere outside ends it. Live launchers and Send are inert. A new chat's
+greeting fades out so it does not slide under the top buttons as the card
+grows. On a short band (`body[data-band="short"]`: a small phone with its
+keyboard open) the message folds to nothing, still focused, and the floating
+top buttons leave, because they would cover Done.
+
+Every button is the same quiet tile on the rail, in the tray and under the
+finger; it settles in with a pop and sways slightly (still under any
+reduce-motion source: the OS preference, `data-reduce-animations`, desktop
+low-resource). Each carries a neutral minus disc on its tile's corner (none for
+package-required controls on the engaged card; the resting row can drop any
+button) whose larger tap box grows only outward, so the middle of a button is
+always the drag handle. The badges overhang the row, so the phone rail never
+clips and, while editing, gains top padding and stacks above the editor; a
+launcher with nothing to show is drawn with its quiet catalog glyph.
+
+A carried button is a ghost above the card (`.mobile-composer-ghost`); its place
+stays on the rail, empty and outlined, and the others reflow live. On the
+engaged card, reaching the last lane or Send puts it into the run beside Send,
+anywhere else places it by reading order in the leading run, which wraps while
+editing; on the resting row, the side of the editor's middle the finger is on
+decides. The tray lists every button the arranged look does not carry (the
+engaged rail's own defaults first, so one just removed is in sight; for the
+resting row, the engaged rail's buttons first) in one row that scrolls sideways
+behind a fading edge. A tap sends a button to the end of the leading run (the
+engaged card) or beside Send (the resting row), gliding from its tile. Pulled
+**up**, a tile comes along and lands exactly where it is let go; sideways the
+tray scrolls. A rail button carried **down** into the tray leaves the rail. Only
+a button that was over the rail can leave this way: the card grows as arranging
+starts, so a hold that began it may find the tray under a finger that never
+moved. Arrow keys move the focused launcher along the row and across the gap
+(or the editor); Delete removes it. Only the drop persists; cancellation,
+window blur and unmount do not.
+
+A launcher that crosses between the runs is remounted, and the browser keeps
+sending the finger's touch to the node that left the page. The hold therefore
+listens for `touchmove` on that node itself, or the browser would pan and cancel
+the drag. Two buttons with the same name get a wider tile whose second line is
+their widget description. The resting row holds what fits beside a legible
+one-line editor (`mobileRailCompactCapacity`: at least two, at most four); when
+it is full the tray dims and the note says so.
 
 The arrangement is one account-owned UI preference (`core.mobile-composer-rail`
 in `composer/mobileRail.ts`), a map of Space + project key to arrangement that
@@ -4703,13 +4726,13 @@ Unknown launcher ids survive package disable/re-enable; a malformed id or
 unknown key from another client is dropped at the parse boundary (never read
 as an empty lane). Resize changes only the presentation.
 If browser storage rejects a write, editing remains usable in memory for the
-current page lifetime. The editing grid scrolls vertically after three rows,
-so a large arrangement stays bounded on short phone viewports. Widget
+current page lifetime. Widget
 configuration continues through the existing widget service and slot renderers
 retain their individual error boundaries. `MobileComposerRail.css` loads after
 `composerAdaptive.css`; `mobileComposerRail.test.ts` covers the layout record,
 Space/project isolation, the synced map and its hostile values, the legacy
-migration, the hold gesture, mounted add/remove and pointer cancellation, and
+migration, the hold menu and its setting, tray and rail drags, undo, mounted
+add/remove and pointer cancellation, and
 `settingsSyncBehavior.test.ts` covers the cross-client round trip.
 
 **Phone composer glass:** the dock is a large surface sitting directly on the

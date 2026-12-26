@@ -170,7 +170,7 @@ export const ar: CustomActionMessages = {
   "customaction.when.failure": "عند الفشل",
   "customaction.when.success": "عند النجاح",
   "customaction.widget.barDescription": "إجراءاتك المخصّصة في صف واحد من الأيقونات.",
-  "customaction.widget.barTitle": "الإجراءات المخصّصة",
+  "customaction.widget.barTitle": "شريط الإجراءات",
   "customaction.widget.panelDescription": "إجراءاتك المخصّصة كبلاطات كبيرة مع حالتها المباشرة.",
   "customaction.widget.panelTitle": "لوحة الإجراءات المخصّصة",
   "customaction.widget.singleDescription": "إجراء مخصّص واحد كزر منفرد.",

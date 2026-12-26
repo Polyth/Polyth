@@ -21,16 +21,30 @@ import {
 import { surfaceMotionDurationMs } from "../../motionPresence.ts";
 import { pressFeedback, selectionFeedback, tapFeedback } from "../../haptics.ts";
 import { tr } from "../../i18n/index.ts";
+import { useUiSettings } from "../../uiPrefs.ts";
 import { announce } from "../a11y/live.tsx";
 import { SlotBoundary, useSlotVersion, type SlotContext } from "../slots/SlotHost.ts";
 import WidgetGlyph from "../WidgetGlyph.tsx";
-import { AddIcon, Button, Icon, IconButton, MinusIcon, UndoIcon } from "../ui/index.ts";
+import { AddIcon, Icon, Menu, MinusIcon, ViewOptionsIcon } from "../ui/index.ts";
+import TapHaptic from "../ui/TapHaptic.tsx";
+import { ComposerEditBar, ComposerEditTray, type TrayEntry } from "./MobileComposerEditor.tsx";
 
-/** As on an iPhone Home Screen: holding any composer button starts arranging. */
+/** A finger resting on a composer button this long opens the button's menu
+ *  (or, when the person chose so in Settings, starts arranging). */
 export const MOBILE_RAIL_HOLD_MS = 500;
+/** A hold ends once the finger travels this far. */
+const HOLD_SLOP = 8;
+/** A press becomes a drag here. */
+const DRAG_SLOP = 6;
+/** The finger is this far into the tray before a rail button counts as
+ *  dropped there, so a sagging finger removes nothing. */
+const TRAY_REACH = 14;
+const UNDO_LIMIT = 20;
+/** How long after a drop its click may still arrive (TapHaptic waits a little). */
+const DROP_CLICK_MS = 120;
+const GLIDE = "mobile-composer-glide";
 const COMPOSER_SLOTS = ["composer.leading", "composer.trailing", "composer.execution"] as const;
 type Run = "start" | "end";
-const VIEWS: readonly MobileRailView[] = ["compact", "full"];
 /** Set once the person has arranged anything: the one-line tip has done its job. */
 const TIP_KEY = "polyth.composer.rail-tip.v1";
 
@@ -47,7 +61,11 @@ const runsOf = ({ start, end }: MobileRailRuns): MobileRailRuns => ({ start, end
 interface Gesture {
   pointerId: number;
   id: string;
-  /** Pointer offset inside the lifted cell, so it stays under the finger. */
+  from: "rail" | "tray";
+  /** The look's runs when the button was lifted, and as shown now. */
+  home: MobileRailRuns;
+  runs: MobileRailRuns;
+  /** Pointer offset from the button's middle, so it stays under the finger. */
   grabX: number;
   grabY: number;
   startX: number;
@@ -55,6 +73,10 @@ interface Gesture {
   x: number;
   y: number;
   moved: boolean;
+  /** The finger has been over the rail. The card grows as arranging starts, so
+   *  a hold that began it may find the tray under the finger: only a button
+   *  carried down from the rail is being taken off it. */
+  onRail: boolean;
 }
 
 /** Layout box relative to the launchers box, ignoring the transforms of the
@@ -103,19 +125,30 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   const bar = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(6);
   const [capacity, setCapacity] = useState(3);
-  const [preview, setPreview] = useState<{ id: string; view: MobileRailView; runs: MobileRailRuns } | null>(null);
+  /** The button being carried and where the arranged look shows it meanwhile;
+   *  `out` while a release would take it off the rail. */
+  const [drag, setDrag] = useState<{ id: string; view: MobileRailView; runs: MobileRailRuns; out: boolean } | null>(null);
+  /** What each change of this arranging replaced, newest last. */
+  const [undo, setUndo] = useState<readonly MobileRailArrangement[]>([]);
+  /** The button whose hold menu is open, and the look it was held on. */
+  const [menu, setMenu] = useState<{ id: string; view: MobileRailView } | null>(null);
+  const menuAnchor = useRef<HTMLElement | null>(null);
+  const { composerHold } = useUiSettings();
   const [tipDone, setTipDone] = useState(tipSeen);
   const compactMode = editing && view === "compact";
   const viewRef = useRef(view);
   viewRef.current = view;
   const restingRef = useRef(resting);
   restingRef.current = resting;
-  /** The launcher just added from the tray settles in like an arriving one. */
-  const [added, setAdded] = useState<string | null>(null);
   const gesture = useRef<Gesture | null>(null);
+  /** What follows the finger; its cell stays behind as the empty place. */
+  const ghost = useRef<HTMLDivElement>(null);
+  /** The tile pulled out of the tray: the click that may end its drag must not
+   *  also add it. */
+  const carried = useRef<string | null>(null);
   const frame = useRef<number | null>(null);
   /** The held cell shrinks while the hold counts down (`data-holding`), so the
-   *  press visibly answers before arranging starts. */
+   *  press visibly answers before anything opens. */
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; pointerId: number; x: number; y: number; node: HTMLElement | null } | null>(null);
   /** A hold that is still down when arranging starts lifts that launcher, so
    *  one gesture can hold and then drag, as on the Home Screen. */
@@ -168,7 +201,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     end: saved.end,
     compact: saved.compact,
   };
-  const presented = preview?.view === "full" ? preview.runs : arrangement;
+  const presented = drag?.view === "full" ? drag.runs : arrangement;
   // A launcher with nothing to show here (a custom-action bar before the
   // project has an action) gives up its place outside edit mode, as slot
   // hosts omit it. It never holds an empty lane, so the launchers around it,
@@ -189,7 +222,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     end: restingQuick && !joining ? [restingQuick] : [],
   };
   const compactArrangement = arrangement.compact ?? compactDefault;
-  const compactPresented = preview?.view === "compact" ? preview.runs : compactArrangement;
+  const compactPresented = drag?.view === "compact" ? drag.runs : compactArrangement;
   const compactStart = compactPresented.start.filter(shows);
   const compactEnd = compactPresented.end.filter(shows);
   // A resting button the engaged rail does not carry still needs a cell; it
@@ -207,10 +240,19 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     if (!firstLaunchers.current) firstLaunchers.current = new Set(byId.keys());
   });
 
-  const commit = (next: MobileRailArrangement) => {
-    rail.current?.querySelectorAll<HTMLElement>("[data-launcher-id]").forEach((node) => beforeMove.current.set(node.dataset.launcherId!, node.getBoundingClientRect()));
+  /** Where every shown button stands, for the reflow to glide from. */
+  const remember = () => rail.current?.querySelectorAll<HTMLElement>("[data-launcher-id]").forEach((node) => {
+    const box = node.getBoundingClientRect();
+    if (box.width) beforeMove.current.set(node.dataset.launcherId!, box);
+  });
+  const store = (next: MobileRailArrangement) => {
+    remember();
     writeMobileRail(storageKey, next);
     tapFeedback();
+  };
+  const commit = (next: MobileRailArrangement) => {
+    setUndo((steps) => [...steps.slice(1 - UNDO_LIMIT), arrangement]);
+    store(next);
     if (!tipDone) {
       markTipSeen();
       setTipDone(true);
@@ -223,16 +265,21 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     }
     hold.current = null;
   };
+  const stepBack = () => {
+    const previous = undo.at(-1);
+    if (!previous) return;
+    setUndo(undo.slice(0, -1));
+    store(previous);
+    announce(tr("composer.mobileRailMoved"));
+  };
   const clearDrag = () => {
     const current = gesture.current;
     gesture.current = null;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
-    if (current) {
-      cellNode(rail.current, current.id)?.style.removeProperty("transform");
-      if (rail.current?.hasPointerCapture(current.pointerId)) rail.current.releasePointerCapture(current.pointerId);
-    }
-    setPreview(null);
+    if (current && rail.current?.hasPointerCapture(current.pointerId)) rail.current.releasePointerCapture(current.pointerId);
+    if (carried.current) setTimeout(() => { carried.current = null; }, DROP_CLICK_MS);
+    setDrag(null);
   };
 
   useLayoutEffect(() => {
@@ -269,8 +316,11 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   useEffect(() => {
     clearDrag();
     cancelHold();
-    setAdded(null);
-    if (!editing) return;
+    setMenu(null);
+    if (!editing) {
+      setUndo([]);
+      return;
+    }
     const lift = pendingLift.current;
     pendingLift.current = null;
     if (lift && rail.current) {
@@ -284,17 +334,27 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     // from the bar (Add) are portalled and count as inside.
     const outside = (event: globalThis.PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (!target || rail.current?.contains(target) || bar.current?.contains(target)) return;
+      if (!target || rail.current?.contains(target) || bar.current?.contains(target) || target.closest(".mobile-composer-edit-bar")) return;
       if (target.closest(".ui-menu, .ui-menu-sheet, [role='dialog'], [role='menu']")) return;
       onEditingChangeRef.current(false);
     };
+    // Writing goes on: the message comes first, and typing into a composer
+    // still being arranged would be a surprise.
+    const typing = () => onEditingChangeRef.current(false);
+    // Once something is lifted the touch is the drag's: neither the rail nor
+    // the tray may pan with it.
+    const keep = (event: TouchEvent) => { if (gesture.current?.moved && event.cancelable) event.preventDefault(); };
     window.addEventListener("keydown", escape);
     window.addEventListener("blur", clearDrag);
     document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("beforeinput", typing);
+    document.addEventListener("touchmove", keep, { passive: false });
     return () => {
       window.removeEventListener("keydown", escape);
       window.removeEventListener("blur", clearDrag);
       document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("beforeinput", typing);
+      document.removeEventListener("touchmove", keep);
       clearDrag();
     };
   }, [editing, storageKey, view]);
@@ -303,7 +363,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     // leading run scrolls), which would cancel the drag. Once something is
     // lifted, the rail keeps the touch for itself.
     const node = rail.current;
-    const keep = (event: TouchEvent) => { if (gesture.current && event.cancelable) event.preventDefault(); };
+    const keep = (event: TouchEvent) => { if (gesture.current?.from === "rail" && event.cancelable) event.preventDefault(); };
     node?.addEventListener("touchmove", keep, { passive: false });
     return () => {
       node?.removeEventListener("touchmove", keep);
@@ -311,7 +371,8 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     };
   }, []);
 
-  // Reflow: every launcher that changed place glides from where it was.
+  // Reflow: every launcher that changed place glides from where it was; one
+  // added from the tray or let go by the finger, from there.
   const order = `${start.join(",")}|${end.join(",")}|${compactStart.join(",")}|${compactEnd.join(",")}`;
   useLayoutEffect(() => {
     const duration = surfaceMotionDurationMs();
@@ -320,16 +381,19 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
       const id = node.dataset.launcherId!;
       const previous = beforeMove.current.get(id);
       if (!previous || !node.animate || id === lifted) return;
-      node.getAnimations().forEach((animation) => animation.cancel());
+      for (const animation of node.getAnimations()) if (animation.id === GLIDE) animation.cancel();
       const next = node.getBoundingClientRect();
-      if (previous.x === next.x && previous.y === next.y) return;
-      node.animate([{ translate: `${previous.x - next.x}px ${previous.y - next.y}px` }, { translate: "0 0" }], {
-        duration, easing: getComputedStyle(node).getPropertyValue("--motion-ease").trim() || "ease-out",
+      // Middles, not corners: a tray tile and a rail cell differ in size.
+      const x = previous.x + previous.width / 2 - next.x - next.width / 2;
+      const y = previous.y + previous.height / 2 - next.y - next.height / 2;
+      if (!next.width || (!x && !y)) return;
+      node.animate([{ translate: `${x}px ${y}px` }, { translate: "0 0" }], {
+        id: GLIDE, duration, easing: getComputedStyle(node).getPropertyValue("--motion-ease").trim() || "ease-out",
       });
     });
     beforeMove.current.clear();
-    place();
-  }, [order, raw, preview === null]);
+  }, [order, raw, drag === null]);
+  useLayoutEffect(() => { place(); }, [drag?.id]);
 
   /** What the cells are laid out in: the launchers box, or the card while the
    *  rail dissolves into the resting row. */
@@ -337,16 +401,16 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     return restingRef.current ? rail.current?.closest<HTMLElement>(".composer-card") ?? null : launchers.current;
   }
 
-  /** Keep the lifted launcher under the finger wherever the reflow put it. */
+  /** Keep the carried button under the finger. */
   function place() {
     const current = gesture.current;
-    const root = layoutRoot();
-    if (!current?.moved || !root) return;
-    const node = cellNode(root, current.id);
-    if (!node) return;
-    const origin = root.getBoundingClientRect();
-    const box = layoutBox(node, root);
-    node.style.transform = `translate(${current.x - current.grabX - origin.left - root.clientLeft - box.left}px, ${current.y - current.grabY - origin.top - root.clientTop - box.top}px)`;
+    const node = ghost.current;
+    if (!current?.moved || !node) return;
+    const box = node.offsetParent as HTMLElement | null;
+    const origin = box?.getBoundingClientRect();
+    const x = current.x - current.grabX - node.offsetWidth / 2 - (origin ? origin.left + box!.clientLeft : 0);
+    const y = current.y - current.grabY - node.offsetHeight / 2 - (origin ? origin.top + box!.clientTop : 0);
+    node.style.transform = `translate(${x}px, ${y}px)`;
   }
 
   /** Where the lifted launcher would land on the resting row: before the
@@ -392,25 +456,28 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     return { run: "start", index: before < 0 ? startBoxes.length : before };
   };
 
-  const lift = (id: string, event: PointerEvent<HTMLElement>, node: HTMLElement): Gesture => {
-    node.getAnimations?.().forEach((animation) => animation.cancel());
+  const lift = (id: string, from: Gesture["from"], event: PointerEvent<HTMLElement>, node: HTMLElement): Gesture => {
     const rect = node.getBoundingClientRect();
-    return { pointerId: event.pointerId, id, grabX: event.clientX - rect.left, grabY: event.clientY - rect.top, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
+    const home = viewRuns(from === "rail" && !editingRef.current ? heldView() : view);
+    return {
+      pointerId: event.pointerId, id, from, home, runs: home, moved: false, onRail: editingRef.current,
+      grabX: event.clientX - rect.left - rect.width / 2, grabY: event.clientY - rect.top - rect.height / 2,
+      startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
+    };
   };
+  const removable = (id: string) => compactMode || !byId.get(id)?.required;
   const drop = () => {
     const current = gesture.current;
-    const next = preview;
-    if (current?.moved) {
-      // The lifted launcher settles from under the finger into its place.
-      const node = cellNode(rail.current, current.id);
-      if (node) beforeMove.current.set(current.id, node.getBoundingClientRect());
-    }
-    if (current?.moved && next && !sameMobileRailRuns(next.runs, viewRuns(next.view))) {
+    if (current?.moved && !sameMobileRailRuns(current.runs, current.home)) {
+      const stays = mobileRailIds(current.runs).includes(current.id);
+      const name = byId.get(current.id)?.title ?? "";
       // Persist first, then drop the preview: the saved order is already
       // what is on screen, so nothing jumps back for a frame.
-      commit(withRuns(next.view, next.runs));
-      announce(tr("composer.mobileRailMoved"));
-    }
+      commit(withRuns(view, current.runs));
+      announce(!stays ? tr("composer.mobileRailRemoved", { name }) : current.from === "tray" ? tr("composer.mobileRailAdded", { name }) : tr("composer.mobileRailMoved"));
+    } else if (current?.moved) remember();
+    // The carried button settles from under the finger into its place.
+    if (current?.moved && ghost.current) beforeMove.current.set(current.id, ghost.current.getBoundingClientRect());
     clearDrag();
   };
   /** The visible buttons of each run of the look being arranged. */
@@ -420,29 +487,55 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     if (!current || current.pointerId !== event.pointerId) return;
     current.x = event.clientX;
     current.y = event.clientY;
-    if (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 6) return;
-    event.preventDefault();
-    const editedView: MobileRailView = compactMode ? "compact" : "full";
-    const base = preview?.runs ?? viewRuns(editedView);
+    const dx = event.clientX - current.startX;
+    const dy = event.clientY - current.startY;
     if (!current.moved) {
+      if (Math.hypot(dx, dy) < DRAG_SLOP) return;
+      // Sideways the tray scrolls; a button leaves it upward, to the rail.
+      if (current.from === "tray" && event.pointerType !== "mouse" && (dy > 0 || Math.abs(dx) > Math.abs(dy))) {
+        gesture.current = null;
+        return;
+      }
       current.moved = true;
-      selectionFeedback();
-      setPreview({ id: current.id, view: editedView, runs: base });
+      if (current.from === "tray") carried.current = current.id;
+      // The rail holds the pointer: crossing between the runs remounts a cell,
+      // which would drop a capture held by the cell.
+      try { rail.current?.setPointerCapture(event.pointerId); } catch { /* the finger already lifted */ }
+      tapFeedback();
     }
-    const { run, index } = target(current.id, event.clientX, event.clientY);
-    // Hidden ids keep their order but are not counted by the hit test, so map
-    // the visible index back into the full run before moving.
-    const visibleRun = visibleRuns()[run].filter((value) => value !== current.id);
-    const anchor = visibleRun[index];
-    const full = base[run].filter((value) => value !== current.id);
-    const next = moveMobileRailLauncher(base, current.id, run, anchor === undefined ? full.length : full.indexOf(anchor));
-    if (!sameMobileRailRuns(next, base)) {
-      rail.current?.querySelectorAll<HTMLElement>("[data-launcher-id]").forEach((node) => beforeMove.current.set(node.dataset.launcherId!, node.getBoundingClientRect()));
-      setPreview({ id: current.id, view: editedView, runs: next });
+    event.preventDefault();
+    const tray = bar.current?.getBoundingClientRect();
+    const inTray = !!tray && tray.height > 0 && event.clientY > tray.top + TRAY_REACH;
+    if (!inTray) current.onRail = true;
+    const overTray = inTray && current.onRail;
+    const base = current.runs;
+    let next = base;
+    if (current.from === "tray" && (overTray || (compactMode && compactFull))) next = current.home;
+    else if (overTray) next = removable(current.id) ? removeMobileRailLauncher(base, current.id) : base;
+    else {
+      const { run, index } = target(current.id, event.clientX, event.clientY);
+      // Hidden ids keep their order but are not counted by the hit test, so map
+      // the visible index back into the full run before moving.
+      const anchor = visibleRuns()[run].filter((value) => value !== current.id)[index];
+      const full = base[run].filter((value) => value !== current.id);
+      next = moveMobileRailLauncher(base, current.id, run, anchor === undefined || !full.includes(anchor) ? full.length : full.indexOf(anchor));
+    }
+    const out = overTray && !mobileRailIds(next).includes(current.id);
+    const changed = !sameMobileRailRuns(next, base);
+    if (changed) {
+      remember();
+      current.runs = next;
       selectionFeedback();
     }
+    if (changed || drag?.id !== current.id || drag.out !== out) setDrag({ id: current.id, view, runs: next, out });
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(place);
+  };
+  /** Pointer handlers shared by the rail and the tray under it. */
+  const dragHandlers = {
+    onPointerMove: move,
+    onPointerUp: (event: PointerEvent<HTMLElement>) => { if (gesture.current?.pointerId === event.pointerId) drop(); },
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => { if (gesture.current?.pointerId === event.pointerId) clearDrag(); },
   };
 
   /** Arrow keys move the focused launcher one place along the row; crossing
@@ -453,8 +546,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     if (!step) return;
     event.preventDefault();
     const direction = document.documentElement.dir === "rtl" ? -step : step;
-    const editedView: MobileRailView = compactMode ? "compact" : "full";
-    const base = viewRuns(editedView);
+    const base = viewRuns(view);
     const shown = visibleRuns();
     const visibleRun = shown[run];
     const position = visibleRun.indexOf(id);
@@ -468,33 +560,51 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
       const at = others.indexOf(neighbour) + (direction > 0 ? 1 : 0);
       next = moveMobileRailLauncher(base, id, run, at);
     }
-    commit(withRuns(editedView, next));
+    commit(withRuns(view, next));
     announce(tr("composer.mobileRailMoved"));
     requestAnimationFrame(() => cellNode(rail.current, id)?.querySelector<HTMLElement>(".mobile-composer-cell-grab")?.focus());
   };
 
-  // Holding any button of the rail starts arranging. Touch only: a mouse press
-  // on the mic is push-to-talk, and a right click (below) is the pointer's way in.
+  /** The look on screen, which a hold is made on. */
+  function heldView(): MobileRailView {
+    return restingRef.current ? "compact" : "full";
+  }
+  // Holding a button of the rail opens its menu, which names the button and
+  // leads into arranging: a finger that only rested there changes nothing, and
+  // the tap that does change the mode is one every phone can answer with a
+  // haptic (TapHaptic.tsx). Touch only: a mouse press on the mic is
+  // push-to-talk, and a right click (below) is the pointer's way in.
   const holdStart = (event: PointerEvent<HTMLDivElement>) => {
-    if (editingRef.current || event.pointerType === "mouse" || !event.isPrimary || event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest(".mobile-composer-primary")) return;
     cancelHold();
+    // A second finger is a pinch or a resting hand, not a hold.
+    if (editingRef.current || composerHold === "off" || event.pointerType === "mouse" || !event.isPrimary || event.button !== 0) return;
+    const pressed = event.target instanceof Element ? event.target : null;
+    const node = pressed?.closest<HTMLElement>("[data-launcher-id]");
+    // Empty rail is where a thumb rests; a control with a hold of its own keeps it.
+    if (!node || pressed?.closest("[data-own-hold]")) return;
     const pointerId = event.pointerId;
-    const node = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-launcher-id]") : null;
-    const held = node ? lift(node.dataset.launcherId!, event, node) : null;
-    node?.setAttribute("data-holding", "");
+    const held = composerHold === "edit" ? lift(node.dataset.launcherId!, "rail", event, node) : null;
+    node.setAttribute("data-holding", "");
     hold.current = {
       pointerId, x: event.clientX, y: event.clientY, node,
       timer: setTimeout(() => {
-        node?.removeAttribute("data-holding");
+        node.removeAttribute("data-holding");
         hold.current = null;
-        pendingLift.current = held;
-        enterEditing();
+        if (held) {
+          pendingLift.current = held;
+          enterEditing(heldView());
+        } else openMenu(node);
         // The release must not also press the launcher under the finger. The
         // click follows the release at once; any later tap is the user's.
         const swallow = (click: MouseEvent) => { click.preventDefault(); click.stopPropagation(); };
         const disarm = () => window.removeEventListener("click", swallow, { capture: true });
+        // The finger's touch stays with the node it landed on, which leaves
+        // the page when its button crosses between the runs: only that node
+        // can still keep the browser from panning and cancelling the drag.
+        const keep = (touch: TouchEvent) => { if (gesture.current && touch.cancelable) touch.preventDefault(); };
+        if (held) pressed!.addEventListener("touchmove", keep as EventListener, { passive: false });
         const released = () => {
+          pressed!.removeEventListener("touchmove", keep as EventListener);
           window.removeEventListener("pointerup", released, { capture: true });
           window.removeEventListener("pointercancel", released, { capture: true });
           setTimeout(disarm, 50);
@@ -507,14 +617,19 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   };
   const holdMove = (event: PointerEvent<HTMLDivElement>) => {
     const current = hold.current;
-    if (current && current.pointerId === event.pointerId && Math.hypot(event.clientX - current.x, event.clientY - current.y) > 8) cancelHold();
+    if (current && current.pointerId === event.pointerId && Math.hypot(event.clientX - current.x, event.clientY - current.y) > HOLD_SLOP) cancelHold();
   };
-  const enterEditing = () => {
+  function openMenu(node: HTMLElement) {
+    menuAnchor.current = node;
+    pressFeedback();
+    setMenu({ id: node.dataset.launcherId!, view: heldView() });
+  }
+  function enterEditing(from: MobileRailView) {
     if (editingRef.current) return;
     // The look the hold was made on is the one arranged.
-    onEditingChangeRef.current(true, restingRef.current ? "compact" : "full");
+    onEditingChangeRef.current(true, from);
     announce(tr("composer.mobileRailHint"));
-  };
+  }
   const switchView = (next: MobileRailView) => {
     if (next === viewRef.current) return;
     clearDrag();
@@ -529,6 +644,10 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     const second = compactEnd.indexOf(id);
     return second >= 0 ? { run: "end", index: second } : null;
   };
+  const remove = (id: string) => {
+    commit(withRuns(view, removeMobileRailLauncher(viewRuns(view), id)));
+    announce(tr("composer.mobileRailRemoved", { name: byId.get(id)?.title ?? "" }));
+  };
   const cell = (id: string, run: Run | null, index: number) => {
     const item = byId.get(id)!;
     const rest = compactIndex(id);
@@ -540,9 +659,10 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     if (editing) style["--mobile-rail-jiggle-delay"] = `${-((index * 3 + (run === "end" ? 1 : 0)) % 4) * 70}ms`;
     return <div key={id} className="mobile-composer-cell" data-run={run ?? undefined} data-launcher-id={id}
       data-compact-run={rest?.run} data-compact-only={run === null || undefined}
-      data-dragging={preview?.id === id || undefined}
+      data-carried={drag?.id === id || undefined}
+      data-held={menu?.id === id || undefined}
       data-resting={rest ? id === "host:add" ? "add" : "quick" : undefined}
-      data-arrived={id === added || (initialLaunchers && !initialLaunchers.has(id)) ? true : undefined}
+      data-arrived={initialLaunchers && !initialLaunchers.has(id) ? true : undefined}
       style={Object.keys(style).length ? style as CSSProperties : undefined}>
       <div className="mobile-composer-launcher" inert={editing || undefined} aria-hidden={editing || undefined}>
         {editing && !item.available ? <span className="mobile-composer-glyph">{item.icon}</span> : item.content}
@@ -552,66 +672,81 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
         aria-roledescription={tr("composer.mobileRailMovable")}
         onPointerDown={(event) => {
           if (event.button !== 0 || !event.isPrimary || gesture.current) return;
-          gesture.current = lift(id, event, event.currentTarget.parentElement!);
-          // The rail holds the pointer: crossing into the run beside Send
-          // remounts this cell, which would drop a capture held by the cell.
+          gesture.current = lift(id, "rail", event, event.currentTarget.parentElement!);
           rail.current?.setPointerCapture(event.pointerId);
         }}
         onContextMenu={(event) => event.preventDefault()}
-        onKeyDown={(event) => nudge(event, id, editedRun)}
-      />}
-      {editing && editedRun && (compactMode || !item.required) && <button type="button" className="mobile-composer-cell-remove"
-        aria-label={tr("composer.mobileRailRemove", { name: item.title })}
-        onClick={() => {
-          const editedView: MobileRailView = compactMode ? "compact" : "full";
-          commit(withRuns(editedView, removeMobileRailLauncher(viewRuns(editedView), id)));
-          announce(tr("composer.mobileRailRemoved", { name: item.title }));
+        onKeyDown={(event) => {
+          if ((event.key === "Delete" || event.key === "Backspace") && removable(id)) {
+            event.preventDefault();
+            remove(id);
+          } else nudge(event, id, editedRun);
         }}
-      ><Icon icon={MinusIcon} size="sm" /></button>}
+      />}
+      {editing && editedRun && removable(id) && <button type="button" className="mobile-composer-cell-remove"
+        aria-label={tr("composer.mobileRailRemove", { name: item.title })}
+        onClick={() => remove(id)}
+      ><Icon icon={MinusIcon} size="sm" /><TapHaptic /></button>}
     </div>;
   };
   // The rail's own buttons lead the tray, so one just removed is in sight. The
-  // resting row can carry any button: the engaged rail's come first.
+  // resting row can carry any button: the engaged rail's come first. A button
+  // being carried in or out keeps its tile, so the tray does not shift under
+  // the finger.
   const inCompact = new Set(mobileRailIds(compactArrangement));
   const hidden = compactMode
     ? catalog.filter((item) => !inCompact.has(item.id))
       .sort((a, b) => Number(placed.has(b.id)) - Number(placed.has(a.id)) || Number(b.defaultVisible) - Number(a.defaultVisible))
     : catalog.filter((item) => !placed.has(item.id) && !item.required)
       .sort((a, b) => Number(b.defaultVisible) - Number(a.defaultVisible));
-  const addLauncher = (id: string) => {
-    if (compactMode) {
-      if (compactFull) return;
-      commit(withRuns("compact", { start: compactArrangement.start, end: [...compactArrangement.end, id] }));
-    } else commit({ ...arrangement, start: [...arrangement.start, id] });
-    setAdded(id);
+  const full = compactMode && compactFull && hidden.length > 0;
+  const trayEntries: TrayEntry[] = hidden.map((entry) => {
+    // Two buttons can share a name (a package's composer bar and the launcher
+    // opening its page); their descriptions tell them apart.
+    const detail = "detail" in entry && typeof entry.detail === "string" && entry.detail && hidden.some((other) => other !== entry && other.title === entry.title) ? entry.detail : null;
+    return { id: entry.id, title: entry.title, detail, icon: entry.icon, carried: drag?.id === entry.id };
+  });
+  const addLauncher = (entry: TrayEntry, tile: HTMLElement) => {
+    if (carried.current === entry.id) return;
+    if (full) {
+      announce(tr("composer.mobileRailCompactFull"));
+      return;
+    }
+    if (compactMode) commit(withRuns("compact", { start: compactArrangement.start, end: [...compactArrangement.end, entry.id] }));
+    else commit({ ...arrangement, start: [...arrangement.start, entry.id] });
+    // It flies from its tile to its place on the rail.
+    beforeMove.current.set(entry.id, tile.getBoundingClientRect());
+    announce(tr("composer.mobileRailAdded", { name: entry.title }));
   };
   const resettable = compactMode ? arrangement.compact !== undefined : !sameMobileRailRuns(arrangement, defaults);
   const reset = () => {
     commit(compactMode ? { ...arrangement, compact: undefined } : { ...defaults, compact: arrangement.compact });
     announce(tr("composer.mobileRailMoved"));
   };
-  // One quiet line, only when it helps: how arranging works until the person
-  // has arranged once, and why nothing more fits the resting row.
-  const tip = compactMode && compactFull && hidden.length > 0
-    ? tr("composer.mobileRailCompactFull")
-    : !tipDone ? tr("composer.mobileRailTip") : null;
+  // One quiet line: how arranging works until the person has arranged once,
+  // why nothing more fits the resting row, else what stands below it.
+  const note = full ? tr("composer.mobileRailCompactFull") : !tipDone ? tr("composer.mobileRailTip") : hidden.length > 0 ? tr("composer.mobileRailAdd") : "";
+  const ghostItem = drag ? byId.get(drag.id) : undefined;
+  const menuItem = menu ? byId.get(menu.id) : undefined;
+  const menuDetail = menuItem && "detail" in menuItem && typeof menuItem.detail === "string" ? menuItem.detail : "";
 
   return <>
+    {editing && <ComposerEditBar view={view} onView={switchView} onUndo={undo.length > 0 ? stepBack : undefined} onDone={() => { tapFeedback(); onEditingChange(false); }} />}
     <div ref={rail} className="composer-rail mobile-composer-rail" data-editing={editing || undefined} data-resting={resting || undefined}
       onPointerDownCapture={holdStart}
       onPointerMoveCapture={holdMove}
       onPointerUpCapture={cancelHold}
       onPointerCancelCapture={cancelHold}
-      onPointerMove={move}
-      onPointerUp={(event) => { if (gesture.current?.pointerId === event.pointerId) drop(); }}
-      onPointerCancel={(event) => { if (gesture.current?.pointerId === event.pointerId) clearDrag(); }}
+      {...dragHandlers}
       onLostPointerCapture={(event) => { if (gesture.current?.pointerId === event.pointerId) clearDrag(); }}
       onContextMenu={(event) => {
-        // Touch holds are timed above; a right click (or a platform long-press
-        // menu) arranges straight away instead of opening the browser menu.
-        if (event.target instanceof Element && event.target.closest(".mobile-composer-primary")) return;
+        // Touch holds are timed above, and Android raises this at the same
+        // hold; a right click opens the menu straight away.
+        const node = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-launcher-id]") : null;
+        if (!node) return;
         event.preventDefault();
-        enterEditing();
+        if (editingRef.current || menu || (event.nativeEvent as { pointerType?: string }).pointerType === "touch") return;
+        openMenu(node);
       }}
     >
       <div ref={launchers} className="mobile-composer-launchers" role="group" aria-label={tr("composer.mobileRailEdit")}>
@@ -623,49 +758,26 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
       </div>
       <div className="mobile-composer-primary" inert={editing || undefined}><span className="composer-primary">{primary}</span></div>
     </div>
-    {editing && <div ref={bar} className="mobile-composer-editor" data-view={view}>
-      {tip && <p className="mobile-composer-tip" aria-live="polite">{tip}</p>}
-      {/* As in the iPhone's Control Center editor: what the arranged look does
-          not carry waits below it as the same tiles, each with a green plus. */}
-      {hidden.length > 0 && <section className="mobile-composer-tray" aria-label={tr("composer.mobileRailAdd")} data-full={compactMode && compactFull || undefined}>
-        {hidden.map((entry) => {
-          // Two buttons can share a name (a package's composer bar and the
-          // launcher opening its page); their descriptions tell them apart.
-          const detail = "detail" in entry && typeof entry.detail === "string" && entry.detail && hidden.some((other) => other !== entry && other.title === entry.title) ? entry.detail : null;
-          const blocked = compactMode && compactFull;
-          return <button key={entry.id} type="button" className="mobile-composer-tray-item" data-detail={detail ? true : undefined}
-            aria-label={tr("composer.mobileRailAddNamed", { name: detail ? `${entry.title}, ${detail}` : entry.title })}
-            aria-disabled={blocked || undefined}
-            onClick={() => {
-              if (blocked) {
-                announce(tr("composer.mobileRailCompactFull"));
-                return;
-              }
-              addLauncher(entry.id);
-              announce(tr("composer.mobileRailAdded", { name: entry.title }));
-            }}>
-            <span className="mobile-composer-tray-tile">
-              <span className="mobile-composer-tray-glyph">{entry.icon}</span>
-              <span className="mobile-composer-tray-badge" aria-hidden="true"><Icon icon={AddIcon} size="sm" /></span>
-            </span>
-            <span className="mobile-composer-tray-label" aria-hidden="true">
-              <span className="mobile-composer-tray-name">{entry.title}</span>
-              {detail && <small>{detail}</small>}
-            </span>
-          </button>;
-        })}
-      </section>}
-      <div className="mobile-composer-editor-bar">
-        <div className="seg mobile-composer-views" role="group" aria-label={tr("composer.mobileRailViews")}>
-          {VIEWS.map((option) => <button key={option} type="button" className={option === view ? "on" : undefined}
-            aria-pressed={option === view} onClick={() => switchView(option)}>
-            {option === "compact" ? tr("composer.mobileRailViewCompact") : tr("composer.mobileRailViewFull")}
-          </button>)}
-        </div>
-        {resettable && <IconButton className="mobile-composer-reset" icon={UndoIcon} label={tr("composer.mobileRailReset")} variant="ghost" onClick={reset} />}
-        <Button size="sm" variant="ghost" className="mobile-composer-done" onClick={() => onEditingChange(false)}>{tr("common.done")}</Button>
-      </div>
+    {editing && <ComposerEditTray boxRef={bar} entries={trayEntries} note={note} full={full} receiving={drag?.out === true}
+      onReset={resettable ? reset : undefined}
+      onAdd={addLauncher}
+      onPress={(entry, event, tile) => {
+        if (event.button !== 0 || !event.isPrimary || gesture.current) return;
+        gesture.current = lift(entry.id, "tray", event, tile);
+      }}
+      handlers={dragHandlers}
+    />}
+    {drag && ghostItem && <div ref={ghost} className="mobile-composer-ghost" data-out={drag.out || undefined} aria-hidden="true">
+      <span className="mobile-composer-tile">{ghostItem.icon}</span>
     </div>}
+    <Menu label={menuItem?.title ?? tr("composer.mobileRailEdit")} open={menuItem !== undefined} onOpenChange={(open) => { if (!open) setMenu(null); }}
+      anchorRef={menuAnchor} className="mobile-composer-menu"
+      header={menuItem && <div className="mobile-composer-menu-head">
+        <strong>{menuItem.title}</strong>
+        {menuDetail && menuDetail !== menuItem.title && <span>{menuDetail}</span>}
+      </div>}
+      entries={[{ id: "edit", label: tr("composer.mobileRailEditButtons"), icon: ViewOptionsIcon, haptic: true, onSelect: () => enterEditing(menu?.view ?? heldView()) }]}
+    >{() => null}</Menu>
   </>;
 }
 

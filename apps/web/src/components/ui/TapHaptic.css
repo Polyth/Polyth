@@ -1,0 +1,23 @@
+/* TapHaptic.tsx: an iOS switch's label laid over a control. The control's own
+   position wins; it only has to be a containing block. */
+:where(:has(> .tap-haptic)) { position: relative; }
+
+.tap-haptic {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  cursor: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tap-haptic > input {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}

@@ -170,7 +170,7 @@ export const bg: CustomActionMessages = {
   "customaction.when.failure": "При неуспех",
   "customaction.when.success": "При успех",
   "customaction.widget.barDescription": "Вашите собствени действия като ред от икони.",
-  "customaction.widget.barTitle": "Собствени действия",
+  "customaction.widget.barTitle": "Лента с действия",
   "customaction.widget.panelDescription": "Вашите собствени действия като големи плочки със състояние на живо.",
   "customaction.widget.panelTitle": "Панел със собствени действия",
   "customaction.widget.singleDescription": "Едно собствено действие като отделен бутон.",

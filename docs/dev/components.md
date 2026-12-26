@@ -28,6 +28,9 @@ Before editing anything, answer four questions:
    A `TextInput` with `type="password"` already carries the show/hide eye
    (`revealed`/`onRevealedChange` drive it from outside); never add a second
    reveal button beside it.
+   `Button`, `IconButton` and `Menu` actions take `haptic` for a tap that
+   should be felt in an iPhone browser too; see
+   [haptics](../mobile/platform-behavior.md#downloads-sharing-clipboard-and-haptics).
 4. **Classify the change.** Host-level primitive change → host work.
    Feature-level behavior change → package work. If the fix "belongs" to the
    other layer, fix it there; do not patch around it.

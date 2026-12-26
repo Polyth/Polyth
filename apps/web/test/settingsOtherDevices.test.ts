@@ -286,6 +286,8 @@ test("chat: each screen keeps its own send key, prompt navigation and title; the
     assert.ok(present(chat.item("chat.mobileSendShortcut")));
     assert.equal(present(chat.item("chat.sendOnEnter")), false, "the keyboard's key waits");
     assert.ok(present(chat.item("chat.sendHoldDraft")), "the hold works everywhere");
+    await chat.openRow("composer");
+    assert.ok(present(chat.item("chat.composerHold")), "so does the phone's hold on a composer button");
     await chat.openRow("navigation");
     assert.ok(present(chat.item("chat.pinLatestPrompt")));
     for (const id of ["chat.promptNavigator", "chat.promptBookmarkDesktop"]) assert.equal(present(chat.item(id)), false, `${id} waits`);
@@ -302,8 +304,10 @@ test("chat: each screen keeps its own send key, prompt navigation and title; the
   try {
     assert.deepEqual(chat.devices(), ["desktop", "phone"]);
     assert.equal(chat.summary("desktop"), join("settings.pages.promptRail", "settings.pages.promptBookmarkDesktop"));
-    assert.equal(chat.summary("phone"), join("settings.chatPage.phoneSendShortcut", "settings.chatPage.phoneSessionTitle"));
+    assert.equal(chat.summary("phone"), join("settings.chatPage.phoneSendShortcut", "settings.chatPage.composerHold", "settings.chatPage.phoneSessionTitle"));
     assert.equal(chat.hasRow("header"), false);
+    await chat.openRow("composer");
+    assert.equal(present(chat.item("chat.composerHold")), false, "only the phone composer has it");
     await chat.openRow("send");
     assert.ok(present(chat.item("chat.sendOnEnter")));
     assert.equal(present(chat.item("chat.mobileSendShortcut")), false);
@@ -316,7 +320,7 @@ test("chat: each screen keeps its own send key, prompt navigation and title; the
   try {
     assert.deepEqual(chat.devices(), ["tablet", "phone"]);
     assert.equal(chat.summary("tablet"), join("settings.pages.promptBookmarkMobile"));
-    assert.equal(chat.summary("phone"), join("settings.chatPage.phoneSendShortcut", "settings.pages.promptBookmarkMobile", "settings.chatPage.phoneSessionTitle"));
+    assert.equal(chat.summary("phone"), join("settings.chatPage.phoneSendShortcut", "settings.chatPage.composerHold", "settings.pages.promptBookmarkMobile", "settings.chatPage.phoneSessionTitle"));
     await chat.openRow("navigation");
     assert.ok(present(chat.item("chat.promptNavigator")));
     assert.ok(present(chat.item("chat.promptBookmarkDesktop")));

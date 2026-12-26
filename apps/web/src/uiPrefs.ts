@@ -141,6 +141,10 @@ export function parsePromptFoldLines(value: unknown): PromptFoldLines {
   return PROMPT_FOLD_LINE_STOPS.reduce((best, stop) => (Math.abs(stop - value) < Math.abs(best - value) ? stop : best));
 }
 type MobileSessionTitleMode = "hidden" | "title" | "button";
+/** What holding a button of the phone composer does: open the button's menu
+ *  (which leads into arranging), start arranging at once, or nothing. */
+export const COMPOSER_HOLDS = ["menu", "edit", "off"] as const;
+export type ComposerHold = typeof COMPOSER_HOLDS[number];
 
 export const MOBILE_SHORTCUT_IDS = [
   "session", "files", "browser", "goals", "git", "terminal",
@@ -221,6 +225,8 @@ export interface UiSettings {
   /** Above-composer status and edited files: line, tab or capsule. */
   /** Phone session title: hidden, transparent, or a full glass button. */
   mobileSessionTitle: MobileSessionTitleMode;
+  /** Holding a button of the phone composer (MobileComposerRail). */
+  composerHold: ComposerHold;
   /** Prompt navigator rail. Settings expose it as on (`auto`) / off;
    * a stored `on` still forces the rail even for short chats. */
   promptNavigator: "auto" | "on" | "off";
@@ -381,6 +387,7 @@ export const UI_DEFAULTS: UiSettings = {
   sessionActivityDetails: "all",
   activityBlockStyle: "thread",
   mobileSessionTitle: "hidden",
+  composerHold: "menu",
   promptNavigator: "auto",
   promptNavigatorSide: "left",
   showMessageActions: true,
@@ -604,6 +611,7 @@ export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, 
       // The retired `logo` mode falls back to the plain title.
       mobileSessionTitle: data.mobileSessionTitle === "hidden" || data.mobileSessionTitle === "button"
         ? data.mobileSessionTitle : "title",
+      composerHold: COMPOSER_HOLDS.includes(data.composerHold as ComposerHold) ? data.composerHold as ComposerHold : UI_DEFAULTS.composerHold,
       promptNavigator: data.promptNavigator === "on" || data.promptNavigator === "off" ? data.promptNavigator : "auto",
       promptNavigatorSide: data.promptNavigatorSide === "left" ? "left" : "right",
       showMessageActions: data.showMessageActions !== false,

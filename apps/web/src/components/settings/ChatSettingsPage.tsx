@@ -79,6 +79,7 @@ const CHAT_DEVICE_SCOPES = {
   rail: { devices: ["desktop"], items: ["chat.promptNavigator", "chat.promptNavigatorSide", "chat.promptBookmarkDesktop"] },
   narrowBookmark: { devices: ["tablet", "phone"], items: ["chat.pinLatestPrompt"] },
   title: { devices: ["phone"], items: ["chat.mobileSessionTitle"] },
+  composerHold: { devices: ["phone"], items: ["chat.composerHold"] },
 } as const satisfies Record<string, { devices: readonly SettingsDevice[]; items: readonly string[] }>;
 
 /** The row a routed setting opens on this screen: none when the setting waits
@@ -516,7 +517,28 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
       </Row>
     ),
   };
-  const deviceBlocks = [desktopSendBlock, phoneSendBlock, railBlock, narrowBookmarkBlock, titleBlock];
+  const composerHoldBlock: DeviceBlock = {
+    ...CHAT_DEVICE_SCOPES.composerHold,
+    labels: [tr("settings.chatPage.composerHold")],
+    render: () => (
+      <Row label={tr("settings.chatPage.composerHold")} hint={tr("settings.chatPage.composerHoldHint")} itemId="chat.composerHold">
+        <Seg
+          label={tr("settings.chatPage.composerHold")}
+          value={ui.composerHold}
+          options={[
+            ["menu", tr("settings.chatPage.composerHoldMenu")],
+            ["edit", tr("settings.chatPage.composerHoldEdit")],
+            ["off", tr("settings.chatPage.composerHoldOff")],
+          ]}
+          onChange={(composerHold) => {
+            setDevice("phone");
+            setUiSettings({ composerHold });
+          }}
+        />
+      </Row>
+    ),
+  };
+  const deviceBlocks = [desktopSendBlock, phoneSendBlock, composerHoldBlock, railBlock, narrowBookmarkBlock, titleBlock];
 
   return (
     <div ref={pageRef} className="chat-settings">
@@ -755,6 +777,7 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
                 <Row label={tr("settings.pages.composerQuickActions")} hint={tr("settings.pages.composerQuickActionsHint")} itemId="chat.showQuickActions">
                   <Toggle on={ui.showQuickActions} onChange={(showQuickActions) => setUiSettings({ showQuickActions })} label={tr("settings.pages.composerQuickActions")} />
                 </Row>
+                {blocksOnDevice([composerHoldBlock], screen)}
               </DisclosureRow>
               <DisclosureRow {...rowProps("navigation")} label={tr("settings.pages.promptNavigatorGroup")} value={navigationValue}>
                 {blocksOnDevice([railBlock, narrowBookmarkBlock], screen)}

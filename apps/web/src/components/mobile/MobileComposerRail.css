@@ -82,12 +82,20 @@
   isolation: isolate;
 }
 
-/* Arranging: room above the row for the Remove badges, and the rail above
-   the editor, so the badge (and its larger tap box) is never under the text. */
+/* Arranging: room above the row for the Remove badges, and the rail above the
+   editor, so a badge (and its larger tap box) is never under the text. The
+   first tile stands on the card's text gutter, on one line with the tray. */
 .composer-mobile.composer-mobile-grid .mobile-composer-rail[data-editing] {
   position: relative;
   z-index: 1;
   padding-block-start: var(--space-2);
+  padding-inline-start: var(--composer-edit-inset);
+}
+
+.composer-rail-editing .composer-card {
+  /* The tile stands inside its tap cell; the card edge is the 1px. */
+  --composer-tile-inset: 3px;
+  --composer-edit-inset: calc(var(--space-4) - var(--composer-tile-inset) - 1px);
 }
 
 /* Two runs: the leading one reads from the start and scrolls when it
@@ -198,17 +206,37 @@
   box-shadow: none;
 }
 
-/* Arranging: each button stands on a quiet tile, so it reads as an object to
-   move; the tile is inset so neighbours keep air between them. */
+/* A button to arrange is an object: the same tile on the rail, in the tray and
+   under the finger. */
+.mobile-composer-rail[data-editing] .mobile-composer-cell::before,
+.mobile-composer-tile {
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent);
+}
+
 .mobile-composer-rail[data-editing] .mobile-composer-cell::before {
   content: "";
   position: absolute;
-  inset: 3px;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+  inset: var(--composer-tile-inset);
   pointer-events: none;
 }
+
+.mobile-composer-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(var(--tap) - 2 * var(--composer-tile-inset));
+  height: calc(var(--tap) - 2 * var(--composer-tile-inset));
+  color: var(--text-dim);
+}
+
+.mobile-composer-tile > .widget-choice-glyph {
+  color: inherit;
+  background: none;
+  box-shadow: none;
+}
+.mobile-composer-tile svg { width: 20px; height: 20px; }
 
 /* The whole cell is the handle; the launcher under it stays inert. */
 .mobile-composer-cell-grab {
@@ -228,8 +256,8 @@
 
 .mobile-composer-cell-grab:focus-visible { box-shadow: var(--focus-ring); }
 
-.mobile-composer-cell-remove,
-.mobile-composer-tray-badge {
+/* Remove: the neutral ink disc, centred on the tile's rounded corner. */
+.mobile-composer-cell-remove {
   position: absolute;
   inset-block-start: -2px;
   inset-inline-start: -2px;
@@ -241,17 +269,12 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-circle);
+  color: var(--bg);
+  background: var(--text-dim);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
-/* Remove: the neutral ink disc on the tile's corner, as on the Home Screen. */
-.mobile-composer-cell-remove {
-  color: var(--bg);
-  background: var(--text-dim);
-}
-
-.mobile-composer-cell-remove > .ui-icon,
-.mobile-composer-tray-badge > .ui-icon {
+.mobile-composer-cell-remove > .ui-icon {
   width: 12px;
   height: 12px;
   stroke-width: 3;
@@ -265,45 +288,82 @@
   inset-block: calc(var(--space-2) * -1) 0;
   inset-inline: calc(var(--space-2) * -1) 0;
 }
+.mobile-composer-cell-remove > .tap-haptic { inset-block-start: calc(var(--space-2) * -1); inset-inline-start: calc(var(--space-2) * -1); }
 
-.mobile-composer-cell[data-dragging] { z-index: var(--z-shell); scale: 1.1; }
-.mobile-composer-cell[data-dragging] .mobile-composer-cell-remove { opacity: 0; }
-.mobile-composer-cell[data-dragging]::before {
-  background: color-mix(in srgb, var(--material-glass) var(--material-glass-control-fill), var(--raised));
-  box-shadow: var(--shadow-md), inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
+/* While a button is carried its place stays, empty and outlined: this is
+   where it lands. */
+.mobile-composer-rail[data-editing] .mobile-composer-cell[data-carried]::before,
+.mobile-composer-tray-item[data-carried] > .mobile-composer-tile {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 22%, transparent);
 }
-.mobile-composer-rail[data-editing] .mobile-composer-primary { opacity: .4; }
+.mobile-composer-cell[data-carried] > *,
+.mobile-composer-tray-item[data-carried] > .mobile-composer-tile > * { opacity: 0; }
+/* Its badge popped in with an animation that holds its opacity. */
+.mobile-composer-cell[data-carried] > .mobile-composer-cell-remove { visibility: hidden; }
+
+.mobile-composer-ghost {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  z-index: var(--z-shell);
+  pointer-events: none;
+}
+.mobile-composer-ghost > .mobile-composer-tile {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 12%, var(--raised));
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .5), inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  scale: 1.16;
+  transition: scale var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
+}
+/* Over the tray a release takes the button off the rail: it sinks. */
+.mobile-composer-ghost[data-out] > .mobile-composer-tile { scale: .92; opacity: .7; }
+.mobile-composer-rail[data-editing] .mobile-composer-primary { opacity: .5; }
 
 /* A hold answers while it counts down: the button sinks a little under the
-   finger, and arranging starts as it lands. */
+   finger, then stands up as its menu opens. */
 .mobile-composer-cell[data-holding] > .mobile-composer-launcher {
   scale: .9;
   transition: scale 500ms cubic-bezier(.3, 0, .7, 1);
 }
+.mobile-composer-cell[data-held] > .mobile-composer-launcher {
+  scale: 1.08;
+  transition: scale var(--motion-surface) var(--motion-window-ease);
+}
 
-/* Arranging arrives with a beat: the buttons settle onto their tiles, the
-   badges pop in, then the Home Screen wiggle, staggered per button, so the
-   switch of mode is felt, not only seen. Still when motion is reduced. */
+/* What the held button is, over what can be done with it. */
+.mobile-composer-menu { max-width: min(280px, calc(100vw - 2 * var(--space-4))); }
+.mobile-composer-menu-head {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-1);
+  border-block-end: 1px solid var(--surface-divider);
+}
+.mobile-composer-menu-head > strong { color: var(--text); font-size: var(--font-ui); font-weight: 600; }
+.mobile-composer-menu-head > span { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+
+/* Arranging arrives with a beat: the tiles settle under the buttons and the
+   badges pop in. Then a slight Home Screen sway, tile and glyph together, out
+   of step from button to button. Still when motion is reduced. */
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .mobile-composer-rail[data-editing] .mobile-composer-cell:not([data-dragging]) {
-    animation: mobile-composer-edit-pop var(--motion-surface) var(--motion-window-ease) both;
+  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .mobile-composer-rail[data-editing] .mobile-composer-cell:not([data-carried]) {
+    animation:
+      mobile-composer-edit-pop var(--motion-surface) var(--motion-window-ease) backwards,
+      mobile-composer-sway 340ms ease-in-out var(--mobile-rail-jiggle-delay, 0ms) infinite alternate;
   }
-  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .mobile-composer-rail[data-editing] .mobile-composer-cell:not([data-dragging]) > .mobile-composer-launcher {
-    animation: mobile-composer-jiggle 280ms ease-in-out var(--mobile-rail-jiggle-delay, 0ms) infinite alternate;
-  }
-  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) :is(.mobile-composer-cell-remove, .mobile-composer-tray-badge) {
+  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .mobile-composer-cell-remove {
     animation: mobile-composer-badge-in var(--motion-surface) var(--motion-window-ease) both;
   }
 }
 
-@keyframes mobile-composer-jiggle {
-  from { rotate: -2deg; }
-  to { rotate: 2deg; }
+@keyframes mobile-composer-sway {
+  from { rotate: -1.1deg; }
+  to { rotate: 1.1deg; }
 }
 
 @keyframes mobile-composer-edit-pop {
-  from { scale: .86; }
-  60% { scale: 1.04; }
+  from { scale: .9; }
   to { scale: 1; }
 }
 
@@ -368,198 +428,221 @@
   text-overflow: ellipsis;
 }
 
-/* Arranging the resting row keeps it as it rests, the editor below it. */
+/* Arranging the resting row keeps it as it rests, between the bar and the tray. */
 .composer-mobile.composer-mobile-grid.composer-collapsed.composer-rail-editing .composer-card {
   flex-wrap: wrap;
   align-content: flex-start;
-  /* Room above the row for the Remove badges. */
-  padding-block-start: var(--space-1);
+  padding-inline-start: var(--composer-edit-inset);
 }
-/* The row wraps only before the editor below it: the one-line editor gives
+/* The row wraps only around the bar and the tray: the one-line editor gives
    way instead of pushing Send onto a line of its own. */
 .composer-mobile.composer-mobile-grid.composer-collapsed.composer-rail-editing .composer-input { flex-basis: 0; }
-.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-editor {
-  order: 50;
+.composer-mobile.composer-mobile-grid.composer-collapsed :is(.mobile-composer-edit-bar, .mobile-composer-edit-tray) {
   flex: 1 0 100%;
   /* The sideways tray must not size the row's line. */
   min-width: 0;
-  margin-inline: calc(var(--composer-row-inset-start) * -1) calc(var(--composer-row-inset-end) * -1);
+  margin-inline: calc(var(--composer-edit-inset) * -1) calc(var(--composer-row-inset-end) * -1);
+}
+.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-edit-tray { order: 50; }
+
+/* The bar takes the model line's place: the look being arranged on the text
+   gutter, Undo and Done ending on Send's edge. */
+.composer-mobile.composer-mobile-grid.composer-rail-editing .composer-config-row { display: none; }
+.composer-mobile.composer-mobile-grid.composer-rail-editing .composer-card { padding-block-start: var(--space-2); }
+
+.mobile-composer-edit-bar {
+  order: -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap);
+  padding-inline: calc(var(--space-4) - 1px) calc(var(--composer-stack-end) - 1px);
+}
+.mobile-composer-edit-bar > .mobile-composer-undo { flex: none; width: var(--tap); height: var(--tap); margin-inline-start: auto; }
+.mobile-composer-edit-bar > .mobile-composer-undo:disabled { visibility: hidden; }
+/* As slim as the switch beside it, and still tap-tall. */
+.mobile-composer-edit-bar > .ui-btn.mobile-composer-done {
+  position: relative;
+  flex: none;
+  height: 36px;
+  min-height: 0;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-round);
+  font-weight: 600;
+}
+.mobile-composer-edit-bar > .mobile-composer-done::after,
+.mobile-composer-views > button::after {
+  content: "";
+  position: absolute;
+  inset-block: calc((36px - var(--tap)) / 2);
+  inset-inline: 0;
 }
 
-.mobile-composer-editor {
-  display: flex;
-  flex-direction: column;
+/* Two looks, one neutral thumb that slides between them: Done is the only
+   accent of the mode. */
+.mobile-composer-views {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.mobile-composer-views::before {
+  content: "";
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: calc(50% - 2px);
+  border-radius: calc(var(--radius-round) - 2px);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .16);
+  transition: translate var(--motion-surface) var(--motion-window-ease);
+}
+.mobile-composer-views[data-view="full"]::before { translate: 100% 0; }
+.mobile-composer-views[data-view="full"]:dir(rtl)::before { translate: -100% 0; }
+.mobile-composer-views > button {
+  position: relative;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 clamp(6px, 2.6vw, var(--space-3));
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-meta);
+  font-weight: 560;
+  white-space: nowrap;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+}
+.mobile-composer-views > button > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.mobile-composer-views > button[aria-pressed="true"] { color: var(--text); }
+.mobile-composer-views > button:focus-visible { box-shadow: var(--focus-ring); }
+
+.mobile-composer-edit-tray {
   order: 3;
-  gap: var(--space-1);
-  /* The card's text gutter at the start; Done ends near Send's column. */
-  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-4);
-  border-block-start: 1px solid var(--surface-divider);
+  padding-block: var(--space-1) var(--space-2);
   animation: mobile-composer-edit-enter var(--motion-surface) var(--motion-window-ease);
 }
+.mobile-composer-edit-tray::before {
+  content: "";
+  display: block;
+  margin-inline: var(--space-4);
+  border-block-start: 1px solid var(--surface-divider);
+}
 
-/* One quiet line, only when it helps (first arranging, a full resting row). */
-.mobile-composer-tip {
+/* One line over the tray, always there, so its words change without a jump. */
+.mobile-composer-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding-inline: calc(var(--space-4) - 1px) calc(var(--composer-stack-end) - 1px);
+}
+.mobile-composer-note > p {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
-  padding-block: var(--space-1) 0;
   color: var(--muted);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
-  text-align: center;
 }
+/* Its word, not its box, ends on Send's edge. */
+.mobile-composer-note > .mobile-composer-reset { flex: none; margin-inline-end: calc(var(--space-3) * -1); padding-inline: var(--space-3); color: var(--text-dim); }
 
-/* What the arranged look does not carry: the same tiles as the rail, each
-   with a green plus, in one row that scrolls sideways behind a fading edge,
-   so a long catalog never pushes the rail and the message off screen. */
+/* What the arranged look does not carry, as the same tiles in one row that
+   scrolls sideways behind a fading edge, so a long catalog never pushes the
+   rail and the message off screen. Pulled up, a tile comes along. */
 .mobile-composer-tray {
+  --mobile-tray-item: 72px;
   --mobile-tray-fade: var(--space-5);
-  --mobile-tray-item: calc(var(--tap) + var(--space-4));
-  --mobile-tray-tile: calc(var(--tap) - 6px);
   display: flex;
-  gap: var(--space-1);
-  /* Full bleed, so tiles scroll to the card's edges, with the first tile on
-     the text gutter. The badges overhang the tiles; the box leaves them room. */
-  margin-inline: calc(var(--space-4) * -1) calc(var(--space-2) * -1);
-  padding-block: var(--space-2) var(--space-1);
-  padding-inline: calc(var(--space-4) - (var(--mobile-tray-item) - var(--mobile-tray-tile)) / 2) var(--mobile-tray-fade);
+  padding-block: 2px var(--space-1);
+  padding-inline: 0 var(--mobile-tray-fade);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
   scrollbar-width: none;
   mask-image: linear-gradient(to right, #000 calc(100% - var(--mobile-tray-fade)), transparent);
 }
-
 .mobile-composer-tray:dir(rtl) { mask-image: linear-gradient(to left, #000 calc(100% - var(--mobile-tray-fade)), transparent); }
 .mobile-composer-tray::-webkit-scrollbar { display: none; }
 
 .mobile-composer-tray-item {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   width: var(--mobile-tray-item);
   padding: 0;
   color: var(--text);
   font: inherit;
   border: 0;
-  border-radius: var(--radius-control);
   background: none;
   cursor: pointer;
+  touch-action: pan-x;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-
-/* Two buttons with one name get room for what tells them apart. */
-.mobile-composer-tray-item[data-detail] { width: calc(var(--mobile-tray-item) * 1.6); }
+/* The first tile, not its wider column, stands on the text gutter. */
+.mobile-composer-tray-item:first-child { margin-inline-start: calc(var(--composer-edit-inset) - (var(--mobile-tray-item) - var(--tap)) / 2); }
+.mobile-composer-tray-item > .mobile-composer-tile { transition: scale var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
+.mobile-composer-tray-item:active > .mobile-composer-tile { scale: .92; }
 .mobile-composer-tray-item:focus-visible { outline: none; }
-.mobile-composer-tray-item:focus-visible > .mobile-composer-tray-tile { box-shadow: var(--focus-ring); }
-
-/* The rail's tile, at the rail's size. */
-.mobile-composer-tray-tile {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: var(--mobile-tray-tile);
-  height: var(--mobile-tray-tile);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
-  transition: scale var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
-}
-
-.mobile-composer-tray-item:active > .mobile-composer-tray-tile { scale: .92; }
+.mobile-composer-tray-item:focus-visible > .mobile-composer-tile { box-shadow: var(--focus-ring); }
 @media (hover: hover) {
-  .mobile-composer-tray-item:hover:where(:not([aria-disabled="true"])) > .mobile-composer-tray-tile { background: color-mix(in srgb, var(--text) 11%, transparent); }
+  .mobile-composer-tray-item:hover:where(:not([aria-disabled="true"])) > .mobile-composer-tile { background: color-mix(in srgb, var(--text) 12%, transparent); }
 }
 
-.mobile-composer-tray-glyph {
-  display: grid;
-  place-items: center;
-  color: var(--text-dim);
-}
-
-.mobile-composer-tray-glyph > .widget-choice-glyph {
-  color: inherit;
-  background: none;
-  box-shadow: none;
-}
-
-.mobile-composer-tray-badge {
-  inset-block-start: -5px;
-  inset-inline-start: -5px;
-  color: var(--green-ink);
-  background: var(--green);
-}
-
-/* Two short lines under the tile, as Home Screen names. Two buttons with one
-   name give the second line to what tells them apart. */
+/* Two short lines under the tile, as Home Screen names. */
 .mobile-composer-tray-label {
-  display: flex;
-  flex-direction: column;
-  max-width: 100%;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: 1.2;
+  display: block;
+  width: 100%;
+  padding-inline: 3px;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 13px;
   text-align: center;
 }
-
 .mobile-composer-tray-name {
   display: -webkit-box;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+/* Two buttons with one name get the room to say what each does. */
+.mobile-composer-tray-item:has(small) { width: calc(var(--mobile-tray-item) * 1.6); }
+.mobile-composer-tray-label:has(> small) > .mobile-composer-tray-name { -webkit-line-clamp: 1; line-clamp: 1; }
+.mobile-composer-tray-label > small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: inherit;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
 
-.mobile-composer-tray-item[data-detail] .mobile-composer-tray-name {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
-}
+/* A new chat's greeting would slide under the top buttons as the card grows;
+   it steps back while the buttons are arranged. */
+.stage-new:has(.composer-rail-editing) .hero-body:not([data-editing="true"]) { opacity: 0; pointer-events: none; }
 
-.mobile-composer-tray-label > small {
-  overflow: hidden;
-  font-size: inherit;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: .72;
-}
+/* A small phone with its keyboard open has room for the buttons only: the
+   message folds away (the editor keeps its focus, so the keyboard stays) and
+   the top buttons, which would cover Done, leave until arranging ends. */
+body[data-band="short"] .composer-rail-editing.composer-expanded .composer-input { height: 0; overflow: hidden; opacity: 0; }
+body[data-band="short"] .app:has(.composer-rail-editing) .mobile-session-floats { visibility: hidden; }
 
 /* A full resting row: the tiles stay readable but say they cannot be added. */
 .mobile-composer-tray[data-full] .mobile-composer-tray-item { cursor: default; }
-.mobile-composer-tray[data-full] :is(.mobile-composer-tray-tile, .mobile-composer-tray-label) { opacity: .45; }
-.mobile-composer-tray[data-full] .mobile-composer-tray-badge { filter: grayscale(1); }
-
-/* The look being arranged, Reset when there is something to reset, and Done. */
-.mobile-composer-editor-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.mobile-composer-views.seg {
-  flex: none;
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-  margin-inline-end: auto;
-  padding: 2px;
-}
-
-.mobile-composer-views.seg > button {
-  min-height: calc(var(--tap) - 10px);
-  padding: 0 var(--space-3);
-  white-space: nowrap;
-}
-
-.mobile-composer-editor-bar .ui-btn,
-.mobile-composer-editor-bar .ui-icon-btn { flex: none; }
-.mobile-composer-reset { color: var(--muted); }
-/* As the new chat's edit-mode Done: accent text, scoped past the theme
-   styles' `html[data-theme-style] .ui-btn--ghost`. */
-.mobile-composer-editor-bar > .ui-btn.mobile-composer-done {
-  padding-inline: var(--space-3);
-  color: var(--accent-text);
-  font-weight: 620;
-}
+.mobile-composer-tray[data-full] :is(.mobile-composer-tile, .mobile-composer-tray-label) { opacity: .45; }
 
 @keyframes mobile-composer-edit-enter {
   from { opacity: 0; translate: 0 6px; }

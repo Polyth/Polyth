@@ -58,6 +58,7 @@ const { registerWidget } = await import("../src/widgets/catalog.ts");
 const { getWidgetLayout } = await import("../src/widgets/widgetLayout.ts");
 const { setActiveBrowserAccount } = await import("../src/accountStorage.ts");
 const { awaitListingClaims, settleListingClaims } = await import("../src/sessionListing.ts");
+const { setUiSettings, UI_DEFAULTS } = await import("../src/uiPrefs.ts");
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 after(() => dom.happyDOM.abort());
 
@@ -146,7 +147,7 @@ test("an idle phone composer rests as one row and keeps every launcher mounted",
   const css = await readFile(new URL("../src/components/mobile/MobileComposerRail.css", import.meta.url), "utf8");
   assert.match(css, /\.composer-collapsed :is\(\.mobile-composer-rail, \.mobile-composer-launchers, \.mobile-composer-run\) \{ display: contents; \}/);
   assert.match(css, /\.composer-collapsed \.mobile-composer-cell:not\(\[data-resting\]\) \{ display: none; \}/);
-  assert.match(css, /prefers-reduced-motion: no-preference[\s\S]*data-reduce-animations[\s\S]*mobile-composer-jiggle/, "the wiggle honours every reduce-motion source");
+  assert.match(css, /prefers-reduced-motion: no-preference[\s\S]*data-reduce-animations[\s\S]*mobile-composer-sway/, "the sway honours every reduce-motion source");
 
   localStorage.clear();
   const widget = (id: string) => ({
@@ -372,54 +373,97 @@ test("a storage write failure keeps the edited arrangement usable in memory", ()
   }
 });
 
-test("holding a composer button starts arranging; taps, pans and the mouse do not", async () => {
+/** A rail with one launcher of its own, and what it asked for. */
+async function holdRail(name: string) {
   localStorage.clear();
-  let launches = 0;
-  const offOne = registerWidget({
-    id: "hold.one", pluginId: "test", title: "hold.one", description: "hold.one", kind: "mini-widget" as const,
+  const seen = { launches: 0, changes: [] as boolean[], views: [] as (string | undefined)[] };
+  const off = registerWidget({
+    id: name, pluginId: "test", title: name, description: `What ${name} does`, kind: "mini-widget" as const,
     defaultSlot: "composer.leading" as const, supportedSlots: ["composer.leading" as const],
-    defaultVisible: true, render: () => createElement("button", { onClick: () => launches++ }, "hold.one"),
+    defaultVisible: true, render: () => createElement("button", { onClick: () => seen.launches++ }, name),
   });
-  const changes: boolean[] = [];
-  const views: (string | undefined)[] = [];
+  const { root, container } = host();
   let editing = false;
   let resting = false;
-  const { root, container } = host();
   const render = () => root.render(createElement(MobileComposerRail, {
-    storageKey: mobileRailKey("space-hold", "project-hold"), context: {},
-    add: createElement("button", null, "Add"), primary: createElement("button", { onClick: () => launches++ }, "Send"),
-    resting, editing, onEditingChange: (value: boolean, view?: string) => { changes.push(value); if (value) views.push(view); editing = value; render(); },
+    storageKey: mobileRailKey("space-hold", name), context: {},
+    add: createElement("button", null, "Add"), primary: createElement("button", { onClick: () => seen.launches++ }, "Send"),
+    resting, editing, onEditingChange: (value: boolean, view?: string) => { seen.changes.push(value); if (value) seen.views.push(view); editing = value; render(); },
   }));
-  const launcher = () => container.querySelector<HTMLButtonElement>('[data-launcher-id="widget:hold.one"] button')!;
+  await act(async () => render());
+  const launcher = () => container.querySelector<HTMLButtonElement>(`[data-launcher-id="widget:${name}"] button`)!;
   const tap = (node: Element) => node.dispatchEvent(new dom.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }) as unknown as Event);
+  const editEntry = () => document.querySelector<HTMLButtonElement>('.mobile-composer-menu [data-menu-entry="edit"]');
+  return {
+    seen, container, launcher, tap, editEntry,
+    set: async (next: { editing?: boolean; resting?: boolean }) => { editing = next.editing ?? editing; resting = next.resting ?? resting; await act(async () => render()); },
+    hold: (node: Element) => act(async () => { pointer(node, "pointerdown"); await sleep(MOBILE_RAIL_HOLD_MS + 50); pointer(node, "pointerup"); tap(node); }),
+    rightClick: (node: Element) => act(async () => { node.dispatchEvent(new dom.MouseEvent("contextmenu", { bubbles: true, cancelable: true }) as unknown as Event); }),
+    // The click a hold's release may bring is swallowed for a moment; let that pass.
+    leave: async () => { await act(async () => root.unmount()); container.remove(); off(); await sleep(80); },
+  };
+}
+
+test("holding a composer button opens its menu, and only the tap on it arranges", async () => {
+  const rail = await holdRail("hold.one");
+  const { seen, container, launcher, tap, editEntry } = rail;
   try {
-    await act(async () => render());
-    assert.equal(container.querySelector(".mobile-composer-edit, .mobile-composer-cell-grab"), null, "no edit control at rest");
+    assert.equal(container.querySelector(".mobile-composer-edit-bar, .mobile-composer-cell-grab"), null, "no edit control at rest");
     await act(async () => { pointer(launcher(), "pointerdown"); pointer(launcher(), "pointerup"); tap(launcher()); await sleep(MOBILE_RAIL_HOLD_MS + 50); });
-    assert.deepEqual(changes, [], "a tap only presses the button");
-    assert.equal(launches, 1);
+    assert.equal(editEntry(), null, "a tap only presses the button");
+    assert.equal(seen.launches, 1);
     await act(async () => { pointer(launcher(), "pointerdown"); pointer(launcher(), "pointermove", 20); await sleep(MOBILE_RAIL_HOLD_MS + 50); });
-    assert.deepEqual(changes, [], "a pan cancels the hold");
-    await act(async () => { pointer(container.querySelector(".mobile-composer-primary button")!, "pointerdown"); await sleep(MOBILE_RAIL_HOLD_MS + 50); pointer(container.querySelector(".mobile-composer-primary button")!, "pointerup"); });
-    assert.deepEqual(changes, [], "holding Send never arranges");
+    assert.equal(editEntry(), null, "a pan cancels the hold");
+    for (const [node, why] of [
+      [container.querySelector(".mobile-composer-primary button")!, "holding Send opens nothing"],
+      [container.querySelector(".mobile-composer-launchers")!, "nor does a thumb resting on the empty rail"],
+    ] as const) {
+      await act(async () => { pointer(node, "pointerdown"); await sleep(MOBILE_RAIL_HOLD_MS + 50); pointer(node, "pointerup"); });
+      assert.equal(editEntry(), null, why);
+    }
     await act(async () => { launcher().dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, pointerId: 2, pointerType: "mouse", isPrimary: true, button: 0 }) as unknown as Event); await sleep(MOBILE_RAIL_HOLD_MS + 50); });
-    assert.deepEqual(changes, [], "a mouse press stays push-to-talk and the like");
-    await act(async () => { const button = launcher(); pointer(button, "pointerdown"); await sleep(MOBILE_RAIL_HOLD_MS + 50); pointer(button, "pointerup"); tap(button); });
-    assert.deepEqual(changes, [true], "a hold arranges");
-    assert.equal(launches, 1, "and its release does not also press the button");
+    assert.equal(editEntry(), null, "a mouse press stays push-to-talk and the like");
+    // A second finger is a pinch or a resting hand.
+    await act(async () => {
+      pointer(launcher(), "pointerdown");
+      launcher().dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, pointerId: 5, pointerType: "touch", isPrimary: false, button: 0 }) as unknown as Event);
+      await sleep(MOBILE_RAIL_HOLD_MS + 50);
+      pointer(launcher(), "pointerup");
+    });
+    assert.equal(editEntry(), null, "two fingers are not a hold");
+    launcher().toggleAttribute("data-own-hold", true);
+    await rail.hold(launcher());
+    assert.equal(editEntry(), null, "a button with a hold of its own keeps it");
+    launcher().toggleAttribute("data-own-hold", false);
+    seen.launches = 0;
+
+    await rail.hold(launcher());
+    assert.deepEqual(seen.changes, [], "a hold alone never changes the mode");
+    assert.equal(seen.launches, 0, "and its release does not press the button");
+    const menu = document.querySelector(".mobile-composer-menu")!;
+    assert.match(menu.textContent!, /hold\.one[\s\S]*What hold\.one does[\s\S]*Edit buttons/, "the menu names what is held, then offers the edit");
+    await act(async () => tap(editEntry()!));
+    assert.deepEqual([seen.changes, seen.views], [[true], ["full"]], "its row arranges the engaged card the hold was made on");
+    assert.equal(editEntry(), null, "and the menu is gone");
     assert.ok(container.querySelector('[data-launcher-id="widget:hold.one"] .mobile-composer-cell-grab'));
     await act(async () => document.body.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, pointerId: 3, pointerType: "touch", isPrimary: true }) as unknown as Event));
-    assert.deepEqual(changes, [true, false], "a tap elsewhere ends arranging");
-    await act(async () => { container.querySelector(".mobile-composer-rail")!.dispatchEvent(new dom.MouseEvent("contextmenu", { bubbles: true, cancelable: true }) as unknown as Event); });
-    assert.deepEqual(changes, [true, false, true], "a right click arranges straight away");
-    assert.deepEqual(views, ["full", "full"], "a hold on the engaged card arranges the engaged card");
-    await act(async () => { editing = false; resting = true; render(); });
-    await act(async () => { container.querySelector(".mobile-composer-rail")!.dispatchEvent(new dom.MouseEvent("contextmenu", { bubbles: true, cancelable: true }) as unknown as Event); });
-    assert.equal(views.at(-1), "compact", "and one on the resting row arranges the resting row");
+    assert.deepEqual(seen.changes, [true, false], "a tap elsewhere ends arranging");
+
+    await rail.rightClick(launcher());
+    assert.deepEqual(seen.changes, [true, false], "a right click opens the same menu");
+    await rail.set({ resting: true });
+    await act(async () => tap(editEntry()!));
+    assert.equal(seen.views.at(-1), "full", "which keeps the look it was opened on");
+    await rail.set({ editing: false });
+    await rail.rightClick(launcher());
+    await act(async () => tap(editEntry()!));
+    assert.equal(seen.views.at(-1), "compact", "one opened on the resting row arranges the resting row");
+
+    // The message comes first: writing ends arranging.
+    await act(async () => { container.dispatchEvent(new dom.Event("beforeinput", { bubbles: true }) as unknown as Event); });
+    assert.equal(seen.changes.at(-1), false);
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    offOne();
+    await rail.leave();
   }
   // The keyboard and assistive way in needs no hold.
   const entry = host();
@@ -429,6 +473,143 @@ test("holding a composer button starts arranging; taps, pans and the mouse do no
   assert.deepEqual(entered, [true]);
   await act(async () => entry.root.unmount());
   entry.container.remove();
+});
+
+test("the hold can arrange at once or do nothing, as the person chose", async () => {
+  assert.equal(UI_DEFAULTS.composerHold, "menu");
+  const rail = await holdRail("hold.choice");
+  const { seen, launcher, editEntry } = rail;
+  try {
+    await act(async () => setUiSettings({ composerHold: "off" }));
+    await rail.hold(launcher());
+    assert.deepEqual([seen.changes, editEntry()], [[], null], "off: the hold is an ordinary press");
+    assert.equal(seen.launches, 1);
+    await act(async () => setUiSettings({ composerHold: "edit" }));
+    await rail.hold(launcher());
+    assert.deepEqual([seen.changes, seen.views, editEntry()], [[true], ["full"], null], "edit: no menu in between");
+    assert.equal(seen.launches, 1);
+  } finally {
+    await act(async () => setUiSettings({ composerHold: "menu" }));
+    await rail.leave();
+  }
+});
+
+test("a hold that arranges at once also carries the button, even over the tray that opened under it", async () => {
+  const rail = await holdRail("hold.carry");
+  const key = mobileRailKey("space-hold", "hold.carry");
+  const { container, launcher } = rail;
+  try {
+    await act(async () => setUiSettings({ composerHold: "edit" }));
+    const node = launcher();
+    await act(async () => { pointer(node, "pointerdown", 60, 200); await sleep(MOBILE_RAIL_HOLD_MS + 50); });
+    // The card grew upwards: the finger, which never moved, is over the tray now.
+    standTray(container);
+    const root = container.querySelector(".mobile-composer-rail")!;
+    // The touch stays with the node it landed on, so that node keeps the browser from panning.
+    const touch = new dom.Event("touchmove", { bubbles: true, cancelable: true });
+    node.dispatchEvent(touch as unknown as Event);
+    assert.equal(touch.defaultPrevented, true);
+    await act(async () => { pointer(root, "pointermove", 200, 200); pointer(root, "pointermove", width - 10, 200); });
+    await act(async () => { pointer(root, "pointerup", width - 10, 200); });
+    assert.deepEqual(ids(parseMobileRail(readMobileRail(key))), [["host:add"], ["widget:hold.carry"]], "moved beside Send, not dropped into the tray");
+    const later = new dom.Event("touchmove", { bubbles: true, cancelable: true });
+    node.dispatchEvent(later as unknown as Event);
+    assert.equal(later.defaultPrevented, false, "and the page pans again afterwards");
+  } finally {
+    await act(async () => setUiSettings({ composerHold: "menu" }));
+    await rail.leave();
+  }
+});
+
+/** Give the tray a place under the rail; happy-dom lays nothing out. */
+function standTray(container: Element) {
+  const tray = container.querySelector<HTMLElement>(".mobile-composer-edit-tray")!;
+  tray.getBoundingClientRect = () => ({ x: 0, y: 100, top: 100, left: 0, right: width, bottom: 240, width, height: 140, toJSON() {} }) as DOMRect;
+}
+
+test("a button is pulled up from the tray to its place, carried back down to leave, and every step can be undone", async () => {
+  localStorage.clear();
+  const key = mobileRailKey("space-tray", "project-tray");
+  const widget = (id: string, requiredVisible = false) => ({
+    id, pluginId: "test", title: id, description: id, kind: "mini-widget" as const,
+    defaultSlot: "composer.leading" as const, supportedSlots: ["composer.leading" as const],
+    defaultVisible: true, requiredVisible, render: () => createElement("button", null, id),
+  });
+  const offs = [registerWidget(widget("tray.a")), registerWidget(widget("tray.b")), registerWidget(widget("tray.must", true))];
+  const first = { start: ["host:add", "widget:tray.must", "widget:tray.a"], end: [] };
+  writeMobileRail(key, first);
+  const { root, container } = host();
+  const saved = () => ids(parseMobileRail(readMobileRail(key)));
+  const rail = () => container.querySelector(".mobile-composer-rail")!;
+  const tile = () => container.querySelector<HTMLButtonElement>(".mobile-composer-tray-item")!;
+  const undo = () => container.querySelector<HTMLButtonElement>(".mobile-composer-undo")!;
+  const grab = (id: string) => container.querySelector<HTMLButtonElement>(`[data-launcher-id="${id}"] .mobile-composer-cell-grab`)!;
+  const removed = [["host:add", "widget:tray.must", "widget:tray.a"], []];
+  try {
+    await act(async () => root.render(createElement(MobileComposerRail, {
+      storageKey: key, context: {}, add: createElement("button", null, "Add"), primary: createElement("button", null, "Send"),
+      editing: true, onEditingChange() {},
+    })));
+    standTray(container);
+    assert.equal(undo().disabled, true, "nothing to undo yet");
+    assert.equal(tile().getAttribute("aria-label"), "Add tray.b");
+
+    // Sideways the tray scrolls.
+    await act(async () => { pointer(tile(), "pointerdown", 40, 180); pointer(tile(), "pointermove", 90, 176); pointer(rail(), "pointermove", 20, 20); pointer(rail(), "pointerup", 20, 20); });
+    assert.deepEqual(saved(), removed);
+
+    await act(async () => { pointer(tile(), "pointerdown", 40, 180); pointer(tile(), "pointermove", 44, 150); });
+    assert.ok(container.querySelector(".mobile-composer-ghost"), "pulled up, the button is under the finger");
+    assert.equal(tile().hasAttribute("data-carried"), true, "and its tile waits, empty");
+    await act(async () => { pointer(rail(), "pointermove", 10, 20); });
+    assert.equal(readMobileRail(key), JSON.stringify({ v: 1, slots: first.start }), "nothing is saved before the drop");
+    await act(async () => { pointer(rail(), "pointerup", 10, 20); });
+    assert.deepEqual(saved(), [["widget:tray.b", "host:add", "widget:tray.must", "widget:tray.a"], []], "it stands where it was dropped, not last");
+    assert.equal(container.querySelector(".mobile-composer-ghost"), null);
+
+    // Let go over the tray again, a tile stays there: its drag's click adds nothing.
+    await act(async () => grab("widget:tray.b").parentElement!.querySelector<HTMLButtonElement>(".mobile-composer-cell-remove")!.click());
+    await sleep(150);
+    await act(async () => { pointer(tile(), "pointerdown", 40, 180); pointer(tile(), "pointermove", 44, 150); pointer(rail(), "pointerup", 44, 150); tile().click(); });
+    assert.deepEqual(saved(), removed);
+    await sleep(150);
+    await act(async () => tile().click());
+    assert.deepEqual(saved(), [["host:add", "widget:tray.must", "widget:tray.a", "widget:tray.b"], []], "a tap adds it at the end");
+    await act(async () => undo().click());
+    await act(async () => undo().click());
+    assert.deepEqual(saved(), [["widget:tray.b", "host:add", "widget:tray.must", "widget:tray.a"], []]);
+
+    // Carried from the rail into the tray it leaves the rail.
+    await act(async () => { pointer(grab("widget:tray.a"), "pointerdown", 160, 20); pointer(rail(), "pointermove", 160, 60); pointer(rail(), "pointermove", 160, 170); });
+    assert.equal(container.querySelector(".mobile-composer-ghost")!.hasAttribute("data-out"), true);
+    assert.equal(container.querySelector(".mobile-composer-edit-tray")!.hasAttribute("data-receiving"), true);
+    await act(async () => { pointer(rail(), "pointerup", 160, 170); });
+    assert.deepEqual(saved(), [["widget:tray.b", "host:add", "widget:tray.must"], []]);
+    // One the composer cannot do without stays.
+    await act(async () => { pointer(grab("widget:tray.must"), "pointerdown", 100, 20); pointer(rail(), "pointermove", 100, 60); pointer(rail(), "pointermove", 100, 170); pointer(rail(), "pointerup", 100, 170); });
+    assert.equal(saved()![0]!.includes("widget:tray.must"), true);
+    // The keyboard's way out.
+    await act(async () => { grab("widget:tray.b").dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }) as unknown as Event); });
+    assert.deepEqual(saved(), [["host:add", "widget:tray.must"], []]);
+
+    const steps: unknown[] = [];
+    while (!undo().disabled) {
+      await act(async () => undo().click());
+      steps.push(saved());
+      assert.ok(steps.length < 9, "undo ends");
+    }
+    assert.deepEqual(steps.at(0), [["widget:tray.b", "host:add", "widget:tray.must"], []]);
+    assert.deepEqual(steps.at(-1), removed, "back to what arranging began with");
+
+    await act(async () => container.querySelector<HTMLButtonElement>(".mobile-composer-reset")!.click());
+    assert.deepEqual(saved(), [["host:add", "widget:tray.a", "widget:tray.b", "widget:tray.must"], []]);
+    await act(async () => undo().click());
+    assert.deepEqual(saved(), removed, "Reset is one more step to take back");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    offs.forEach((off) => off());
+  }
 });
 
 test("arranging drags a launcher beside Send, removes, adds and resets without touching desktop", async () => {
@@ -491,16 +672,15 @@ test("arranging drags a launcher beside Send, removes, adds and resets without t
     await act(async () => cell("widget:test.two")!.querySelector<HTMLButtonElement>(".mobile-composer-cell-remove")!.click());
     assert.equal(cell("widget:test.two"), null);
     assert.equal(JSON.stringify(getWidgetLayout()), desktop, "mobile removal must not hide a desktop widget");
-    // A removed launcher waits in the tray below the rail; its plus adds it back.
+    // A removed launcher waits in the tray below the rail; a tap adds it back.
     const tray = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".mobile-composer-tray-item"));
     assert.deepEqual(tray().map((button) => button.getAttribute("aria-label")), ["Add test.two"]);
     await act(async () => tray()[0]!.click());
     assert.deepEqual(saved(), [["host:add", "widget:test.required", "widget:test.two"], ["widget:test.one"]], "an added launcher joins the leading run");
-    assert.equal(cell("widget:test.two")!.hasAttribute("data-arrived"), true, "and settles in like an arriving one");
     assert.equal(container.querySelector(".mobile-composer-tray"), null, "an empty tray is not shown");
 
     // Done ends arranging and the launchers work again.
-    const done = Array.from(container.querySelectorAll<HTMLButtonElement>(".mobile-composer-editor-bar button")).at(-1)!;
+    const done = container.querySelector<HTMLButtonElement>(".mobile-composer-edit-bar .mobile-composer-done")!;
     await act(async () => done.click());
     assert.equal(editing, false);
     assert.equal(container.querySelector(".mobile-composer-cell-grab"), null);
@@ -522,7 +702,7 @@ test("arranging drags a launcher beside Send, removes, adds and resets without t
     assert.equal(readMobileRail(key), persisted);
 
     // Reset is the package defaults, saved for this project.
-    const reset = container.querySelector<HTMLButtonElement>('.mobile-composer-editor-bar button[aria-label="Reset"]')!;
+    const reset = container.querySelector<HTMLButtonElement>(".mobile-composer-reset")!;
     await act(async () => reset.click());
     assert.deepEqual(saved(), [["host:add", "widget:test.one", "widget:test.required", "widget:test.two"], []]);
     await act(async () => { window.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape" }) as unknown as Event); });
@@ -582,7 +762,7 @@ test("arranging the resting row edits its own buttons and leaves the full rail a
     assert.equal(mobileRailIds(saved()!.compact!).length, 3);
     assert.equal(container.querySelector(".mobile-composer-tray")!.hasAttribute("data-full"), true);
     assert.equal(tray()[0]!.getAttribute("aria-disabled"), "true");
-    assert.equal(container.querySelector(".mobile-composer-tip")?.textContent, "The compact row is full");
+    assert.equal(container.querySelector(".mobile-composer-note > p")?.textContent, "The row is full. Remove a button to add another");
     const before = readMobileRail(key);
     await act(async () => tray()[0]!.click());
     assert.equal(readMobileRail(key), before);
@@ -593,10 +773,10 @@ test("arranging the resting row edits its own buttons and leaves the full rail a
     assert.deepEqual(ids(saved()?.compact ?? null), [["host:add", "widget:compact.a"], ["widget:compact.b"]]);
 
     // Reset gives the derived row back, only for the row.
-    await act(async () => container.querySelector<HTMLButtonElement>('.mobile-composer-editor-bar button[aria-label="Reset"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>(".mobile-composer-reset")!.click());
     assert.equal(saved()?.compact, undefined);
     assert.deepEqual(ids(saved()), [full.start, full.end]);
-    assert.equal(container.querySelector('.mobile-composer-editor-bar button[aria-label="Reset"]'), null, "nothing to reset, no Reset");
+    assert.equal(container.querySelector(".mobile-composer-reset"), null, "nothing to reset, no Reset");
 
     // The switch arranges the other look.
     const views = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".mobile-composer-views button"));

@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 import type { LucideIcon } from "./icons.ts";
 import Icon from "./Icon.tsx";
 import Spinner from "./Spinner.tsx";
+import TapHaptic from "./TapHaptic.tsx";
 
 export type IconButtonVariant = "quiet" | "ghost" | "danger";
 export type IconButtonSize = "sm" | "md" | "lg";
@@ -18,6 +19,8 @@ export interface IconButtonProps extends Omit<ComponentProps<"button">, "childre
   busy?: boolean;
   /** Marks a toggled state (aria-pressed + pressed styling). */
   pressed?: boolean;
+  /** Let iOS browsers play the tap's haptic (TapHaptic.tsx). */
+  haptic?: boolean;
 }
 
 const ICON_FOR_SIZE = { sm: "sm", md: "md", lg: "lg" } as const;
@@ -29,6 +32,7 @@ export default function IconButton({
   size = "md",
   busy = false,
   pressed,
+  haptic = false,
   disabled,
   className,
   title,
@@ -52,6 +56,7 @@ export default function IconButton({
       {...rest}
     >
       {busy ? <Spinner size="sm" /> : <Icon icon={icon} size={ICON_FOR_SIZE[size]} />}
+      {haptic && !disabled && !busy && <TapHaptic />}
     </button>
   );
 }

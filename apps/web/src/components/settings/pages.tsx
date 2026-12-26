@@ -18,7 +18,7 @@ import { projectIsolatesByDefault, projectIsolationLevel } from "@polyth/contrac
 import { DEFAULT_SETTINGS, friendlyError, INTERFACE_FONTS, interfaceFontLabel } from "../../settings.ts";
 import { TEXT_SCALE_DEFAULT, TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP } from "../../textZoom.ts";
 import { requestNotifyPermission } from "../../notify.ts";
-import { getHapticsMode, hapticsSupported, setHapticsMode, subscribeHapticsMode, tapFeedback, type HapticsMode } from "../../haptics.ts";
+import { getHapticsMode, hapticsReach, setHapticsMode, subscribeHapticsMode, tapFeedback, type HapticsMode } from "../../haptics.ts";
 import { DEFAULT_NOTIFY_TEMPLATE, renderTemplate } from "../../notifications.ts";
 import {
   describePushTest, disablePush, enablePush, reconcilePushSubscription, pushUnsupportedReason, sendTestPush,
@@ -1317,8 +1317,9 @@ export function NotificationsPage() {
   };
   // Vibration is this device's own choice (localStorage), not a synced setting.
   const hapticsMode = useSyncExternalStore(subscribeHapticsMode, getHapticsMode, getHapticsMode);
-  const canVibrate = useMemo(() => hapticsSupported(), []);
-  const eventVibration = canVibrate && hapticsMode === "all";
+  const vibration = useMemo(() => hapticsReach(), []);
+  const canVibrate = vibration !== "none";
+  const eventVibration = vibration === "all" && hapticsMode === "all";
   const desktopOn = ui.notifyOnComplete;
   const anyLocalAlert = desktopOn || ui.notifySound || eventVibration;
   const desktopHint = denied
@@ -1353,16 +1354,17 @@ export function NotificationsPage() {
         </Row>
         <Row
           label={tr("settings.pages.vibration")}
-          hint={canVibrate ? tr("settings.pages.vibrationHint") : tr("settings.pages.vibrationUnsupported")}
+          hint={tr(vibration === "all" ? "settings.pages.vibrationHint" : vibration === "taps" ? "settings.pages.vibrationTapsHint" : "settings.pages.vibrationUnsupported")}
           itemId="notifications.haptics"
           disabled={!canVibrate}
         >
           <Seg<HapticsMode>
             label={tr("settings.pages.vibration")}
-            value={hapticsMode}
+            value={vibration === "taps" && hapticsMode === "all" ? "touch" : hapticsMode}
             disabled={!canVibrate}
             options={[
-              ["all", tr("settings.pages.vibrationAll")],
+              // Nothing but a tap can vibrate there, so events are not offered.
+              ...(vibration === "taps" ? [] : [["all", tr("settings.pages.vibrationAll")] as [HapticsMode, string]]),
               ["touch", tr("settings.pages.vibrationTouch")],
               ["off", tr("settings.pages.vibrationOff")],
             ]}
@@ -1376,7 +1378,7 @@ export function NotificationsPage() {
       </Section>
       <Section
         title={tr("settings.pages.triggersGroup")}
-        hint={canVibrate
+        hint={vibration === "all"
           ? anyLocalAlert ? tr("settings.pages.triggersGroupHintHaptics") : tr("settings.pages.triggersGroupOffHintHaptics")
           : anyLocalAlert ? tr("settings.pages.triggersGroupHint") : tr("settings.pages.triggersGroupOffHint")}
       >

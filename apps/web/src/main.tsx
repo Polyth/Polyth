@@ -31,6 +31,7 @@ import { desktopBridge } from "./desktopBridge.ts";
 import "./styles.css";
 import "./moduleContent.css";
 import "./composerAdaptive.css";
+import "./components/ui/TapHaptic.css";
 import "./components/mobile/MobileComposerRail.css";
 import "./composerAddMenu.css";
 import "./workspacePanelPremium.css";

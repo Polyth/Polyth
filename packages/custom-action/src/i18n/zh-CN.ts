@@ -170,7 +170,7 @@ export const zhCN: CustomActionMessages = {
   "customaction.when.failure": "失败时",
   "customaction.when.success": "成功时",
   "customaction.widget.barDescription": "以一排图标显示你的自定义操作。",
-  "customaction.widget.barTitle": "自定义操作",
+  "customaction.widget.barTitle": "操作栏",
   "customaction.widget.panelDescription": "以大卡片显示你的自定义操作及其实时状态。",
   "customaction.widget.panelTitle": "自定义操作面板",
   "customaction.widget.singleDescription": "以单个按钮显示一个自定义操作。",
