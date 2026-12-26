@@ -1979,6 +1979,15 @@ export interface CreateSessionInput {
    * matches the session. HTTP session-create must not accept a client id.
    */
   id?: string;
+  /**
+   * Internal seam: `id` was derived from a client's create-operation key, and
+   * the chat may be created under another id the server reserved for a process
+   * kept ready (docs/architecture/multi-harness.md#a-process-kept-ready). The
+   * service calls this with that id before it writes the row; it must record
+   * durably that the key now means that id, or throw. HTTP session-create
+   * must not accept it from a client; it is never stored or forwarded.
+   */
+  idAlias?: (reservedId: string) => void | Promise<void>;
   /** Immutable isolation origin; persisted on the projection through restarts. */
   isolation?: SessionIsolation;
   /** Existing OpenCode session to adopt rather than create. Internal adapter seam. */
@@ -4043,6 +4052,18 @@ export interface SessionService {
    *  acquired, so per-person harness selection (a Relay's member accounts)
    *  already acts for the right person while the first turn is still queued. */
   create(input: CreateSessionInput, admission?: TurnAdmission): Promise<SessionRef>;
+  /**
+   * Internal seam for a layer that allocates a new chat's id before `create`
+   * or `start` (the canonical resource authority): the id reserved for a
+   * process kept ready that fits this chat exactly, or undefined
+   * (docs/architecture/multi-harness.md#a-process-kept-ready). `input` is the
+   * create input; an `id` in it must come with `idAlias`. The caller creates
+   * the chat under the returned id or gives it back with
+   * `releaseReservedSessionId`. Never reachable from a client.
+   */
+  reserveSessionId?(input: CreateSessionInput, admission?: TurnAdmission): Promise<string | undefined>;
+  /** The chat a reserved id was returned for was not created. */
+  releaseReservedSessionId?(sessionId: string): Promise<void>;
   /** Create a chat and own its whole start. Resolves once the canonical row
    *  and the first turn's queue row are durable — before the runtime exists.
    *  Runtime creation and delivery continue on the server, survive a restart,
@@ -6460,6 +6481,31 @@ export interface HarnessRecoveryLimits {
   maxChars: number;
 }
 
+/** How the runtime pool keeps one native process of a harness ready for the
+ * next new chat. The process is created by `createRuntime` for a session id
+ * the pool reserved, so it is owned and recorded like any other. Nothing here
+ * may submit anything to a model provider. */
+export interface HarnessStandby {
+  /** Everything a launch for `context` would hand the native process now
+   * (program and its installed build, arguments, environment, staged files),
+   * as an opaque value that is equal only for an identical launch. Read when
+   * the process starts and again before a chat takes it. */
+  launchIdentity(context: HarnessContext): Promise<string>;
+  /** Resolves once the runtime's native process answers locally. */
+  warm(runtime: AgentRuntime): Promise<void>;
+  /** `listener` runs once when the runtime's native process is gone. */
+  onExit(runtime: AgentRuntime, listener: () => void): { dispose(): void };
+  /** Native readiness asked of this very process now, after it has read the
+   * harness's sign-in and configuration again: the answer `discover` gives. */
+  verify(runtime: AgentRuntime, context: HarnessContext): Promise<Pick<HarnessDiscovery, "state" | "authenticated" | "message">>;
+  /** For a reserved id that no chat took, after its runtime was disposed or
+   * when a server that stopped left it: end whatever of its process tree is
+   * left, prove the release, and only then remove its ownership record. False
+   * while release is not proven; the record stays. Never called for an id a
+   * chat owns. */
+  reclaim(context: HarnessContext): Promise<boolean>;
+}
+
 export interface HarnessProvider {
   descriptor: HarnessDescriptor;
   /** The room this harness wants for the retelling a fresh native session gets
@@ -6490,6 +6536,11 @@ export interface HarnessProvider {
    * authority over validation and native config ownership. */
   applyControl?(context: HarnessContext, controlId: string, value: JsonValue): Promise<void>;
   createRuntime(context: HarnessContext): Promise<AgentRuntime>;
+  /** Declared by a harness whose native process can be started before its
+   * chat exists and still be exactly the process that chat would have started
+   * (docs/architecture/multi-harness.md#a-process-kept-ready). Absent: the
+   * runtime pool never keeps one ready for this harness. */
+  standby?: HarnessStandby;
   /** The local file that holds one native session's transcript (Claude Code's
    * `projects/<cwd>/<id>.jsonl`, a Codex rollout, a Pi session file), found
    * from the native session id alone. Undefined when this machine holds none:
@@ -6607,7 +6658,11 @@ export interface HarnessRegistry {
    * No probe, policy, or auto-select. */
   get(id: string): HarnessProvider | undefined;
   probe(context: HarnessContext): Promise<HarnessProbe[]>;
-  resolve(context: HarnessContext, selection: HarnessSelection, stickyId?: string): Promise<HarnessProvider>;
+  /** `checked.witness`: the runtime pool's own native readiness check of the
+   * process that will run this chat (a process kept ready), made at `at`. It
+   * answers for that harness only while seconds old; a registry that does not
+   * know it checks as usual. */
+  resolve(context: HarnessContext, selection: HarnessSelection, stickyId?: string, checked?: { witness?: { harnessId: string; at: number } }): Promise<HarnessProvider>;
   /** Process-free picker metadata. Availability remains owned by snapshots;
    * this roster exists so labels and logos never wait for native probes. */
   roster(context: HarnessContext): Promise<HarnessRosterItem[]>;
@@ -6624,7 +6679,7 @@ export interface HarnessRegistry {
    * runtime gets as `HarnessContext.nativeContinuity`. Never throws; a
    * transcript that cannot be rebuilt stays missing and the session recovers
    * as it would without one (docs/architecture/multi-harness.md#native-transcript-skeletons). */
-  prepareNativeResume?(projection: SessionProjection, harnessId: string): Promise<HarnessContext["nativeContinuity"]>;
+  prepareNativeResume?(projection: SessionProjection, harnessId: string, unwritten?: boolean): Promise<HarnessContext["nativeContinuity"]>;
   /** The folder a private chat's runtime gets as
    * `HarnessContext.privateHistoryDir`; undefined when it is not kept. */
   privateHistoryDir?(context: HarnessContext, harnessId: string): Promise<string | undefined>;

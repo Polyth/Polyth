@@ -318,6 +318,10 @@ export interface NativeSkeletonRecorder {
    *  `restore`. A session with no native session of that harness yet has
    *  nothing to check. */
   continuity(sessionId: string, harnessId: string): Promise<NativeContinuityVerdict>;
+  /** What `continuity` answers for a chat that has a row and no native
+   *  session yet: whether whatever its runtime starts is recorded from its
+   *  first turn. Asked for a new chat whose row is not written yet. */
+  recordsNewChats(): boolean;
   /** The harness refused to resume this native session: end its proof for
    *  good. Rejects when that could not be saved. */
   endProof(sessionId: string, harnessId: string, nativeSessionId: string): Promise<void>;
@@ -898,6 +902,7 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
         return { outcome: "failed", message: message(error) } as const;
       });
     },
+    recordsNewChats: () => enabled() && Boolean(deps.eventsAfter),
     continuity(sessionId, harnessId) {
       return withSession(sessionId, () => runContinuity(sessionId, harnessId)).catch((error: unknown) => {
         log(`native continuity check failed for ${sessionId}`, error);

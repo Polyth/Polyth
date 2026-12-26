@@ -1519,7 +1519,9 @@ export default function registerPackage(host: ServerPackageHost) {
             // it, and the runtime may continue it only when it checks out.
             const nativeRegistry = host.services.require(serverServiceKey<ReturnType<typeof createHarnessRegistry>>("harnesses"));
             nativeRegistry.configurePrivateHistory((context, harnessId) => privateHistory.open(context.space!.spaceId, context.sessionId!, harnessId));
-            nativeRegistry.configureNativeResume(async (projection, harnessId) => {
+            nativeRegistry.configureNativeResume(async (projection, harnessId, unwritten) => {
+                    // A new chat whose row is not written yet gets what its row will get.
+                    if (unwritten) return skeletons.recordsNewChats() ? { verified: true } : undefined;
                     if (projection.backendSessionId) await skeletons.restore(projection.id);
                     const verdict = await skeletons.continuity(projection.id, harnessId);
                     const native = projection.backendSessionId;

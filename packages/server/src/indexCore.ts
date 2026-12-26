@@ -14,6 +14,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, packageCapabilityContributions, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
+import { createStandbyLedger, hostHasMemoryToSpare, hostHasProcessorToSpare } from "./standbyRuntimes.ts";
+import { createSessionCreateAliases } from "./sessionCreateIdempotency.ts";
 import { createContext, loadPlugin } from "@polyth/kernel";
 import { refreshWindowsPath, watchWindowsPath } from "@polyth/kernel/windows-path";
 import {
@@ -2013,9 +2015,21 @@ export async function boot(opts: BootOptions = {}) {
     isInstanceOwner: isInstanceOwnerAccount,
     separated: (userId) => accountLimitSeparated(limitsForUser(userId)),
   });
+  // Processes kept ready for the next new chat (multi-harness.md, "A process
+  // kept ready"): each is noted here before it starts.
+  const standbyLedger = createStandbyLedger(join(dataDir, "standby-runtimes.json"));
   const harnessPool = createHarnessPool({
     registry: harnesses,
     legacyHarnessId: "opencode",
+    standby: {
+      allow: () => !isShuttingDown() && hostHasMemoryToSpare(),
+      spare: () => hostHasProcessorToSpare(),
+      ledger: standbyLedger,
+      log: (message) => console.warn(`[polyth] ${message}`),
+      ...(process.env.POLYTH_TRACE_STANDBY === "1" ? { trace: (message: string) => console.log(`[polyth] ${message}`) } : {}),
+      // What was staged for a reserved id no chat took.
+      discarded: (context) => { capabilityController?.release(context); },
+    },
     acquisitionInfo: (_provider, context, runtime) => openCodeAcquisitionInfo.get(context, runtime),
     async context(projectId, cwd, sessionId) {
       const project = await projects.get(projectId);
@@ -2035,7 +2049,9 @@ export async function boot(opts: BootOptions = {}) {
     },
     async beforeCreate(provider, context) {
       refreshWindowsPath();
-      if (capabilityController) await capabilityController.reconcile(provider, context);
+      const launchRevision = capabilityController
+        ? { launchRevision: (await capabilityController.reconcile(provider, context)).desiredRevision }
+        : {};
       // The chat's shell reaches the same tools through `polyth-tools`.
       const tools = capabilityController?.launchEnv(context, provider.descriptor.id);
       // A local process for a person who does not own the installation takes
@@ -2043,7 +2059,7 @@ export async function boot(opts: BootOptions = {}) {
       const personHome = context.remote ? undefined : peopleSeparation.homeFor(context.actorUserId, context.spaceId);
       // Read from the chat's row for every new runtime, never from the chat.
       const bare = await capabilityController?.withoutAccountConnectors(context, provider.descriptor.id)
-        ? { withoutAccountConnectors: true as const } : {};
+        ? { ...launchRevision, withoutAccountConnectors: true as const } : launchRevision;
       if (!tools && !personHome) return bare;
       // Where the host can contain files too, the process starts in the
       // person's sandbox. It sees the tools' launchers and this chat's own
@@ -4159,6 +4175,7 @@ export async function boot(opts: BootOptions = {}) {
     joinedSpaces: () => services.get(SERVER_JOINED_SPACES),
     listenerId: "public",
     admission: httpAdmission,
+    sessionCreateAliases: createSessionCreateAliases(join(dataDir, "session-create-aliases.json")),
     notificationRecipients: {
       created: async (sessionId, account) => { await notifications.registerSessionRecipient(sessionId, account); },
       forked: async (parentSessionId, sessionId, account) => {
@@ -4218,6 +4235,20 @@ export async function boot(opts: BootOptions = {}) {
   // them, every such recovery failed ("Harness … is not registered") and the
   // turn waited for someone to open the chat or for the tool watchdog.
   setImmediate(() => { void sessions.recoverPendingWork().catch((error) => console.error("[polyth] session recovery failed", error)); });
+  // A process kept ready by the server that ran before died with it (the
+  // supervisor's owner pipe). Prove that and drop its record; an id that
+  // became a chat is that chat's own.
+  setImmediate(() => {
+    void harnessPool.standby()?.reclaim(standbyLedger.list(), async (entry) => {
+      if (await store.projection(entry.sessionId)) return { owned: true };
+      const project = await projects.get(entry.projectId);
+      if (!project) return undefined;
+      // The record's Space must still be the project's: never another Space's storage.
+      const space = spaceGateway.resolveInternal(project.spaceId);
+      if (space.spaceId !== entry.spaceId) return undefined;
+      return { owned: false, context: { space, spaceId: space.spaceId, projectId: entry.projectId, cwd: entry.cwd, sessionId: entry.sessionId, remote: false } };
+    }).catch((error) => console.warn("[polyth] processes kept ready could not be reclaimed", error));
+  });
   try {
     await refreshSafeBehavior();
   } catch (err) {

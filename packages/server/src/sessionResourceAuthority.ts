@@ -308,23 +308,49 @@ export function canonicalSessionService(
     // Isolation allocates the session id before creating its managed worktree.
     // Preserve that internal identity so the resource row, projection, marker,
     // and branch all describe the same canonical session.
-    const sessionId = input.id?.trim() || randomUUID();
     // A chat the person chose to share before it existed: the audience is
     // checked before anything is created and applied before the chat is
     // readable, so its agent knows who reads it from the first turn (§14.3).
-    const { sharing: creation, ...rest } = input;
+    const { sharing: creation, idAlias: _idAlias, ...rest } = input;
     const audience = creation
       ? sharing
         ? sharing.creationAudience(ctx, project.id, creation)
         : (() => { throw Object.assign(new Error("sharing unavailable"), { code: "unsupported" }); })()
       : undefined;
-    return provisionResource(
+    // An ordinary new chat may be the chat of a process kept ready: it then
+    // takes the id that process was started for, and its resource row,
+    // projection and runtime all describe that one id.
+    const reserved = await reservedSessionId(input, admission);
+    const sessionId = reserved ?? (input.id?.trim() || randomUUID());
+    return createdUnder(reserved, () => provisionResource(
       sessionId,
       project.id,
       input.parentId,
       () => admission ? base.create({ ...rest, id: sessionId }, admission) : base.create({ ...rest, id: sessionId }),
       audience,
-    );
+    ));
+  };
+
+  /** The id reserved for a process kept ready that fits this chat, if any
+   *  (`SessionService.reserveSessionId`). Never for a chat with an audience
+   *  chosen at creation: what its runtime may load depends on that audience. */
+  const reservedSessionId = async (
+    input: Parameters<SessionService["create"]>[0],
+    admission: Parameters<SessionService["create"]>[1],
+  ): Promise<string | undefined> => {
+    if (!base.reserveSessionId || input.sharing) return undefined;
+    const { sharing: _sharing, ...rest } = input;
+    return base.reserveSessionId(rest, admission).catch(() => undefined);
+  };
+  /** Runs a create under a reserved id; a create that fails gives the id back. */
+  const createdUnder = async <T,>(reserved: string | undefined, run: () => Promise<T>): Promise<T> => {
+    if (!reserved) return run();
+    try {
+      return await run();
+    } catch (error) {
+      await base.releaseReservedSessionId?.(reserved).catch(() => undefined);
+      throw error;
+    }
   };
 
   /** A start provisions its resource exactly as a create does. A resend
@@ -344,12 +370,16 @@ export function canonicalSessionService(
     const project = await projects.get(input.projectId);
     if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
     refuseAgentIn(project);
-    const sessionId = input.id?.trim() || randomUUID();
-    if (await projectionIfPresent(sessionId)) {
-      await requireActive(sessionId);
-      return base.start!({ ...input, id: sessionId }, admission);
+    const { idAlias: _idAlias, ...rest } = input;
+    const requestedId = input.id?.trim();
+    if (requestedId && await projectionIfPresent(requestedId)) {
+      await requireActive(requestedId);
+      return base.start!({ ...rest, id: requestedId }, admission);
     }
-    return provisionResource(sessionId, project.id, input.parentId, () => base.start!({ ...input, id: sessionId }, admission));
+    const { start: _start, clientOperationId: _key, ...createInput } = input;
+    const reserved = await reservedSessionId(createInput, admission);
+    const sessionId = reserved ?? (requestedId || randomUUID());
+    return createdUnder(reserved, () => provisionResource(sessionId, project.id, input.parentId, () => base.start!({ ...rest, id: sessionId }, admission)));
   };
 
   const provisionResource = async <T extends SessionRef>(

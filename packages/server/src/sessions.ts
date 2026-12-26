@@ -520,6 +520,14 @@ export interface RuntimePool {
     operationId: string,
   ): Promise<MutationOutcome<ExecutionReleaseProof> | undefined>;
   forgetRuntime?(runtime: AgentRuntime): void;
+  /** A process of `harnessId` is kept ready for exactly this project, its
+   * default directory and this person, and has just answered that it is
+   * ready: the id a new chat must take to be that process's chat. Undefined
+   * in every other case; the chat then starts as usual. See
+   * docs/architecture/multi-harness.md#a-process-kept-ready. */
+  claimStandby?(input: { projectId: string; harnessId: string; actorUserId?: string }): Promise<string | undefined>;
+  /** The chat `claimStandby` named an id for was not created. */
+  abandonStandby?(sessionId: string): Promise<void>;
   /** Diagnostic facts about how `runtime` was acquired for canonical session
    * `sessionId` (per-lease; a runtime may be shared). Omit a field when the
    * pool did not observe it; never report a guessed value. */
@@ -13943,7 +13951,46 @@ export function createSessionService(deps: {
    *  context. It is recorded on the row before any runtime exists so per-person
    *  harness selection (a Relay's member accounts) can act for them even while
    *  the first turn is still queued. */
-  const createSessionRow = async (input: CreateSessionInput, start?: SessionRowStart, actor?: SessionPerson): Promise<CreatedSessionRow> => {
+  // A process kept ready belongs to the session id it was started for. Only
+  // an ordinary new chat on a pinned harness may take that id: nothing that
+  // names a parent, a native session or another checkout, and no id of its
+  // own unless that id only stands for a client's create key (`idAlias`) and
+  // no chat exists under it. The pool checks everything else, and the chat's
+  // first runtime acquisition checks again from the row written under the id.
+  const standbySessionId = async (input: CreateSessionInput, actor: SessionPerson | undefined): Promise<string | undefined> => {
+    if (!runtimes.claimStandby || (input.id && !input.idAlias) || input.parentId || input.delegated || input.backendSessionId
+      || input.worktreePath || input.worktreeId || input.workspace || input.isolation || input.repositoryIds
+      || input.harness?.mode !== "pinned") return undefined;
+    let reserved: string | undefined;
+    try {
+      // A resend of a create that already made its chat takes nothing.
+      if (input.id && await store.projection(input.id.trim())) return undefined;
+      reserved = await runtimes.claimStandby({
+        projectId: input.projectId,
+        harnessId: input.harness.harnessId,
+        ...(actor?.userId ? { actorUserId: actor.userId } : {}),
+      });
+      // The key means the reserved id from now on, durably, before any row.
+      if (reserved) await input.idAlias?.(reserved);
+      return reserved;
+    } catch {
+      if (reserved) await runtimes.abandonStandby?.(reserved).catch(() => undefined);
+      return undefined;
+    }
+  };
+  const createSessionRow = async (request: CreateSessionInput, start?: SessionRowStart, actor?: SessionPerson): Promise<CreatedSessionRow> => {
+    const reserved = await standbySessionId(request, actor);
+    const { idAlias: _idAlias, ...input } = request;
+    if (!reserved) return createSessionRowUnder(input, start, actor);
+    try {
+      return await createSessionRowUnder({ ...input, id: reserved }, start, actor);
+    } catch (error) {
+      // No row was written under the id: the process it names has no chat.
+      if (!(await store.projection(reserved).catch(() => undefined))) await runtimes.abandonStandby?.(reserved).catch(() => undefined);
+      throw error;
+    }
+  };
+  const createSessionRowUnder = async (input: CreateSessionInput, start?: SessionRowStart, actor?: SessionPerson): Promise<CreatedSessionRow> => {
     if (input.purpose !== undefined && (typeof input.purpose !== "string" || !SESSION_PURPOSE_ID.test(input.purpose))) {
       throw Object.assign(new Error("purpose must be a short lowercase id"), { code: "invalid-input" });
     }
@@ -15076,6 +15123,13 @@ export function createSessionService(deps: {
       if (dormantAfter) return { safe: false, reason: dormantAfter };
       return { safe: true };
     },
+    reserveSessionId: (input: CreateSessionInput, admission?: TurnAdmission) =>
+      standbySessionId(input, normalizeSessionPerson(admission?.author)),
+    async releaseReservedSessionId(sessionId: string): Promise<void> {
+      // Only an id no row was written under: a chat's runtime is its own.
+      if (!(await store.projection(sessionId).catch(() => undefined))) await runtimes.abandonStandby?.(sessionId).catch(() => undefined);
+    },
+
     async create(input: CreateSessionInput, admission?: TurnAdmission): Promise<SessionRef> {
       // The creator is the server's admission fact, never request input. It is
       // durable before the runtime is acquired, so a Relay can pick this
@@ -15087,7 +15141,7 @@ export function createSessionService(deps: {
 
     async start(request: StartSessionInput, admission?: TurnAdmission): Promise<StartSessionResult> {
       const invalid = (message: string): Error => Object.assign(new Error(message), { code: "invalid-input" });
-      const { start, clientOperationId, ...input } = request;
+      const { start, clientOperationId, idAlias, ...input } = request;
       validateStartRequest(start);
       if (clientOperationId !== undefined && (typeof clientOperationId !== "string" || !clientOperationId.trim())) {
         throw invalid("clientOperationId must be a non-empty string");
@@ -15097,7 +15151,9 @@ export function createSessionService(deps: {
       const author = normalizeSessionPerson(admission?.author);
       const firstTurn = start.firstTurn;
       const turnKey = firstTurn ? clientOperationId ?? randomUUID() : undefined;
-      const sessionId = input.id?.trim() || randomUUID();
+      // An ordinary new chat may take the id of a process kept ready for it.
+      const reserved = await standbySessionId({ ...input, ...(idAlias ? { idAlias } : {}) }, author);
+      const sessionId = reserved ?? (input.id?.trim() || randomUUID());
       const steps: Array<{ step: SessionStartStep; payload: JsonObject }> = [];
       for (const [id, payload] of Object.entries(start.extensions ?? {})) {
         const step = deps.startSteps?.get(id);
@@ -15118,7 +15174,7 @@ export function createSessionService(deps: {
       }
       // A resend under the same id reuses the row: no second row, no second
       // native create, and the first turn dedupes by its key.
-      const existing = input.id ? await store.projection(sessionId) : undefined;
+      const existing = input.id && !reserved ? await store.projection(sessionId) : undefined;
       if (existing && existing.projectId !== input.projectId) {
         throw Object.assign(new Error("session already exists"), { code: "conflict" });
       }

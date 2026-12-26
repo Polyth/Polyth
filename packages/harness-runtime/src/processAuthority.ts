@@ -7,7 +7,7 @@ import { withFreshPath } from "@polyth/kernel/windows-path";
 import type { ExecutionReleaseProof, MutationOutcome, RuntimeSessionBinding } from "@polyth/contracts";
 import { createProcessAuthority, releaseProcessExecution } from "./authority.ts";
 import { trackRuntimeProcess } from "./processActivity.ts";
-export { createProcessContainmentBoundary, releaseProcessContainmentRecord, type ProcessContainmentBoundary } from "./authority.ts";
+export { createProcessContainmentBoundary, reclaimProcessAuthorityState, releaseProcessContainmentRecord, type ProcessContainmentBoundary } from "./authority.ts";
 
 export interface HarnessProcessAuthority {
   readonly authorityId: string;

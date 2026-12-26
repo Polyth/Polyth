@@ -638,6 +638,41 @@ export async function releaseProcessExecution(
         };
     }
 }
+/** Ends an authority no session is bound to (a process kept ready that no
+ * chat took). Whatever of its process tree is left is ended and its release
+ * proven exactly as recovery does both (the supervisor's receipt, an empty
+ * containment scope or a new boot); only then are the state file and its
+ * receipts removed. "unknown" removes nothing: the record keeps naming an
+ * owner whose release is still unproven. */
+export async function reclaimProcessAuthorityState(file: string): Promise<"absent" | "released" | "unknown"> {
+    let state: State;
+    try {
+        state = JSON.parse(readFileSync(file, "utf8")) as State;
+    }
+    catch (error) {
+        return (error as { code?: string }).code === "ENOENT" ? "absent" : "unknown";
+    }
+    if (!state || typeof state !== "object" || typeof state.authorityId !== "string"
+        || !Number.isSafeInteger(state.generation) || !Array.isArray(state.releasedAuthorities))
+        return "unknown";
+    try {
+        if (!state.released)
+            await release(state, systemdContainment(), file);
+    }
+    catch (error) {
+        if ((error as { code?: string }).code === "outcome-unknown")
+            observeLegacyRecoveryBoot(state, file);
+        return "unknown";
+    }
+    for (const proof of [...state.releasedAuthorities, state])
+        discardReceiptFiles(`${file}.${proof.authorityId}.${proof.generation}.released`);
+    if (state.receiptFile) discardReceiptFiles(state.receiptFile);
+    try { unlinkSync(file); }
+    catch (error) {
+        if ((error as { code?: string }).code !== "ENOENT") return "unknown";
+    }
+    return "released";
+}
 const discardReceiptFiles = (receipt: string): void => {
     for (const path of [receipt, `${receipt}.ready`]) {
         // A receipt that is already gone or cannot be removed is harmless.

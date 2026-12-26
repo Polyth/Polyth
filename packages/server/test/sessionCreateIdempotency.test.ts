@@ -15,7 +15,7 @@ import { createProjectService } from "../src/projects.ts";
 import { createSessionService } from "../src/sessions.ts";
 import { createSpaceGateway } from "../src/spaces.ts";
 import { createHttpServer } from "../src/http.ts";
-import { sessionIdForCreateOperation } from "../src/sessionCreateIdempotency.ts";
+import { createSessionCreateAliases, sessionIdForCreateOperation } from "../src/sessionCreateIdempotency.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "polyth-create-idempotency-"));
 
@@ -34,11 +34,22 @@ interface Harness {
   operations(sessionId: string): Promise<Array<{ mutationKind: string; state: string; code?: string; message?: string }>>;
   /** The Space-scoped service an in-process route (e.g. isolation) creates through. */
   sessionsFor(ctx: SpaceContext): import("@polyth/contracts").SessionService;
+  /** Ids of processes kept ready, handed out in order to creates that may take one. */
+  reserve(...ids: string[]): void;
+  /** What the pool was asked when a create looked for a process kept ready. */
+  claims: Array<{ projectId: string; harnessId: string; actorUserId?: string }>;
+  /** Reserved ids given back because their chat was not created. */
+  abandoned: string[];
+  aliasFile: string;
   close(): Promise<void>;
 }
 
 async function harness(): Promise<Harness> {
   const dataDir = tmp();
+  const reserved: string[] = [];
+  const claims: Harness["claims"] = [];
+  const abandoned: string[] = [];
+  const aliasFile = join(dataDir, "session-create-aliases.json");
   const store = createStore(join(dataDir, "sessions.db"));
   const registry = createProjectService(dataDir);
   let createCount = 0;
@@ -81,6 +92,11 @@ async function harness(): Promise<Harness> {
         if (runtimeFails) throw Object.assign(new Error("runtime down"), { code: "runtime-unavailable" });
         return runtime;
       },
+      claimStandby: async (input) => {
+        claims.push(input);
+        return reserved.shift();
+      },
+      abandonStandby: async (sessionId) => { abandoned.push(sessionId); },
     },
     broadcast: { event: () => {}, projection: () => {} },
     queue: store,
@@ -91,7 +107,10 @@ async function harness(): Promise<Harness> {
   const work = gateway.resolver.forUser(owner.id, gateway.store.createSpace({ name: "Work", ownerId: owner.id }).id);
   const homeProject = (await gateway.services(home).projects.add(tmp(), "home")).id;
   const workProject = (await gateway.services(work).projects.add(tmp(), "work")).id;
-  const server = createHttpServer({ spaces: gateway, runtimes: {} as never, capabilities: () => [], webDist: tmp(), version: "test" });
+  const server = createHttpServer({
+    spaces: gateway, runtimes: {} as never, capabilities: () => [], webDist: tmp(), version: "test",
+    sessionCreateAliases: createSessionCreateAliases(aliasFile),
+  });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   return {
@@ -107,6 +126,10 @@ async function harness(): Promise<Harness> {
     failRuntime(fail) { runtimeFails = fail; },
     operations: (sessionId) => store.operations(sessionId),
     sessionsFor: (ctx) => gateway.services(ctx).sessions,
+    reserve: (...ids) => { reserved.push(...ids); },
+    claims,
+    abandoned,
+    aliasFile,
     async close() { server.close(); await once(server, "close"); },
   };
 }
@@ -264,4 +287,89 @@ test("a settled create failure preserves the real runtime reason in its ledger",
     assert.equal(settled?.code, "unsupported", "the ledger keeps the real refusal code");
     assert.match(settled?.message ?? "", /runtime acquire refused \(unsupported\)/);
   } finally { await h.close(); }
+});
+
+// A process kept ready belongs to the session id it was started for
+// (docs/architecture/multi-harness.md#a-process-kept-ready). A chat that takes
+// that id is still found by its create key, exactly once.
+const pinned = { harness: { mode: "pinned", harnessId: "pi" } };
+
+test("a keyed create that takes a reserved id is found again by its key, not created twice", async () => {
+  const h = await harness();
+  try {
+    const key = randomUUID();
+    const reservedId = randomUUID();
+    h.reserve(reservedId, randomUUID());
+    const first = await create(h, { projectId: h.homeProject, clientOperationId: key, ...pinned });
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { id: reservedId });
+    assert.equal(h.claims.length, 1);
+    assert.equal(h.claims[0]!.projectId, h.homeProject);
+    assert.equal(h.claims[0]!.harnessId, "pi");
+    assert.equal(h.claims[0]!.actorUserId, h.home.userId, "asked for the admitted person, never one a request names");
+    assert.equal((await h.sessionsFor(h.home).snapshot(reservedId)).id, reservedId);
+
+    const again = await create(h, { projectId: h.homeProject, clientOperationId: key, ...pinned });
+    assert.deepEqual(await again.json(), { id: reservedId });
+    assert.deepEqual(await probe(h, key), { state: "created", sessionId: reservedId });
+    assert.equal(h.creates(), 1, "one native session");
+    assert.equal(h.claims.length, 1, "the resend took no second process");
+    assert.deepEqual(h.abandoned, []);
+    // The key is still account and Space scoped: it means nothing elsewhere.
+    assert.deepEqual(await probe(h, key, h.work), { state: "absent" });
+    // And it survives a restart of whatever holds it.
+    assert.equal(createSessionCreateAliases(h.aliasFile).resolve(sessionIdForCreateOperation(key, h.home)), reservedId);
+  } finally { await h.close(); }
+});
+
+test("a keyless create takes a reserved id; a chat that is not an ordinary pinned one is never offered it", async () => {
+  const h = await harness();
+  try {
+    const reservedId = randomUUID();
+    h.reserve(reservedId);
+    const unpinned = await (await create(h, { projectId: h.homeProject })).json() as { id: string };
+    assert.notEqual(unpinned.id, reservedId);
+    assert.equal(h.claims.length, 0, "an unpinned harness is not asked for");
+    const inWorktree = await (await create(h, { projectId: h.homeProject, worktreePath: "/somewhere/else", ...pinned })).json() as { id?: string };
+    assert.notEqual(inWorktree.id, reservedId);
+    assert.equal(h.claims.length, 0, "another checkout is not asked for");
+    const plain = await (await create(h, { projectId: h.homeProject, ...pinned })).json() as { id: string };
+    assert.equal(plain.id, reservedId);
+    assert.equal(h.claims.length, 1);
+  } finally { await h.close(); }
+});
+
+test("a reserved id whose chat is not created is given back, and the key is free again", async () => {
+  const h = await harness();
+  try {
+    const key = randomUUID();
+    const reservedId = randomUUID();
+    h.reserve(reservedId);
+    const refused = await create(h, { projectId: h.homeProject, clientOperationId: key, folderId: "no-such-folder", ...pinned });
+    assert.notEqual(refused.status, 200);
+    assert.deepEqual(h.abandoned, [reservedId]);
+    assert.deepEqual(await probe(h, key), { state: "absent" });
+    // No process waits now: the same key creates the chat under its derived id.
+    const retried = await (await create(h, { projectId: h.homeProject, clientOperationId: key, ...pinned })).json() as { id: string };
+    assert.equal(retried.id, sessionIdForCreateOperation(key, h.home));
+    assert.deepEqual(await probe(h, key), { state: "created", sessionId: retried.id });
+  } finally { await h.close(); }
+});
+
+test("a key that cannot be recorded keeps its derived id and gives the reserved id back", async () => {
+  const dir = tmp();
+  // A directory where the file should be: every write fails.
+  const aliases = createSessionCreateAliases(join(dir, "missing", "\0bad", "aliases.json"));
+  assert.throws(() => aliases.record("derived", "reserved"));
+  assert.equal(aliases.resolve("unknown"), undefined);
+
+  const kept = createSessionCreateAliases(join(dir, "aliases.json"), 2);
+  kept.record("a", "1");
+  kept.record("b", "2");
+  kept.record("c", "3");
+  assert.equal(kept.resolve("a"), undefined, "only the newest are kept");
+  assert.equal(kept.resolve("c"), "3");
+  kept.forget("c");
+  assert.equal(createSessionCreateAliases(join(dir, "aliases.json")).resolve("c"), undefined);
+  assert.equal(createSessionCreateAliases(join(dir, "aliases.json")).resolve("b"), "2");
 });

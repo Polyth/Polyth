@@ -67,7 +67,7 @@ import { logHttp500 } from "./httpLog.ts";
 import { httpErrorDiagnostics, lifecyclePassError } from "./errorDiagnostics.ts";
 import { streamHistoryResponse } from "./historyResponse.ts";
 import { withProjectIconRef } from "./projectIconRefs.ts";
-import { createSessionOnce, sessionCreateOperationStatus, sessionIdForCreateOperation, startSessionOnce } from "./sessionCreateIdempotency.ts";
+import { createSessionOnce, sessionCreateOperationStatus, sessionIdForCreateOperation, startSessionOnce, type SessionCreateAliases } from "./sessionCreateIdempotency.ts";
 import { accountScopedClientOperationId } from "@polyth/session/create-operation";
 import { clampWaitMs, type SessionEventWaiters } from "./sessionEventWaiters.ts";
 import type { HttpAdmission } from "./httpAdmission.ts";
@@ -437,6 +437,8 @@ export interface HttpAuth {
 }
 
 export interface HttpDeps {
+  /** Create keys whose chat took the id of a process kept ready. */
+  sessionCreateAliases?: SessionCreateAliases;
   /** Canonical auth status for this browser request, embedded in the served
    *  HTML shell so boot skips the `/api/auth/status` round trip. May set the
    *  cookies that status relies on. Null = serve the plain shell. */
@@ -1012,11 +1014,18 @@ async function dispatchHttp(
         const recordRecipient = (sessionId: string) => recordNotificationRecipient(deps.notificationRecipients
           ? () => deps.notificationRecipients!.created(sessionId, space().ctx)
           : undefined);
+        const aliases = deps.sessionCreateAliases;
+        const derivedId = requestedOperationId ? sessionIdForCreateOperation(requestedOperationId, space().ctx) : undefined;
+        // The chat may take the id reserved for a process kept ready; its key
+        // then means that id (sessionCreateIdempotency.ts).
+        const idAlias = aliases && derivedId
+          ? { idAlias: (reservedId: string) => aliases.record(derivedId, reservedId) }
+          : {};
         const create = async (id?: string) => {
           const ref = await space().sessions.create({
             ...fields,
             // Derived from the account+Space-scoped key, never client-chosen.
-            ...(id ? { id } : {}),
+            ...(id ? { id, ...idAlias } : {}),
           });
           await recordRecipient(ref.id);
           return ref;
@@ -1032,9 +1041,10 @@ async function dispatchHttp(
           const turnKey = accountScopedClientOperationId(requestedOperationId, space().ctx.userId);
           const { result, created } = await startSessionOnce(
             sessions,
-            sessionIdForCreateOperation(requestedOperationId, space().ctx),
+            derivedId!,
             projectId,
-            (id) => sessions.start!({ ...fields, id, start, clientOperationId: turnKey }),
+            (id) => sessions.start!({ ...fields, id, ...idAlias, start, clientOperationId: turnKey }),
+            aliases,
           );
           if (created) await recordRecipient(result.id);
           return json(res, 200, result);
@@ -1042,9 +1052,10 @@ async function dispatchHttp(
         if (!requestedOperationId) return json(res, 200, await create());
         const { ref } = await createSessionOnce(
           space().sessions,
-          sessionIdForCreateOperation(requestedOperationId, space().ctx),
+          derivedId!,
           projectId,
           create,
+          aliases,
         );
         return json(res, 200, ref);
       }
@@ -1055,6 +1066,7 @@ async function dispatchHttp(
         return json(res, 200, await sessionCreateOperationStatus(
           space().sessions,
           sessionIdForCreateOperation(requestedOperationId, space().ctx),
+          deps.sessionCreateAliases,
         ));
       }
       m = path.match(/^\/api\/sessions\/([^/]+)$/);

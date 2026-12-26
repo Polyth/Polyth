@@ -209,6 +209,48 @@ test("session create preserves a preallocated internal session id", async t => {
   assert.equal(f.security.resources.resource(id)?.lifecycle, "active");
 });
 
+test("a chat that takes the id of a process kept ready has its resource, projection and id under that one id", async t => {
+  const f = fixture(t);
+  const reservedId = randomUUID();
+  const offered: Array<Record<string, unknown>> = [];
+  const released: string[] = [];
+  let next: string | undefined = reservedId;
+  const base = {
+    ...f.base,
+    async reserveSessionId(input: Record<string, unknown>) {
+      offered.push(input);
+      const id = next;
+      next = undefined;
+      return id;
+    },
+    async releaseReservedSessionId(id: string) { released.push(id); },
+  } as unknown as typeof f.base;
+  const sessions = canonicalSessionService(f.ctx("usr_owner", "owner"), base, f.projects);
+  const ref = await sessions.create({ projectId: "prj_one", harness: { mode: "pinned", harnessId: "pi" } });
+  assert.equal(ref.id, reservedId);
+  assert.equal(f.domain.projections.has(reservedId), true);
+  const resource = f.security.resources.resource(reservedId);
+  assert.equal(resource?.lifecycle, "active");
+  assert.equal(resource?.ownerPrincipalId, "usr_owner");
+  assert.equal(resource?.spaceId, "spc_home");
+  assert.equal(offered.length, 1);
+  assert.equal("sharing" in offered[0]!, false);
+  assert.deepEqual(released, []);
+
+  // Nothing waits: the next chat gets an id of its own.
+  const plain = await sessions.create({ projectId: "prj_one", harness: { mode: "pinned", harnessId: "pi" } });
+  assert.notEqual(plain.id, reservedId);
+
+  // A create that fails gives the reserved id back.
+  const failing = randomUUID();
+  next = failing;
+  await assert.rejects(canonicalSessionService(f.ctx("usr_owner", "owner"), {
+    ...base,
+    async create() { throw Object.assign(new Error("refused"), { code: "invalid-input" }); },
+  } as unknown as typeof f.base, f.projects).create({ projectId: "prj_one" }), /refused/);
+  assert.deepEqual(released, [failing]);
+});
+
 test("runtime startup failure still activates a durable failed/reconciling session resource", async t => {
   const f = fixture(t);
   f.domain.setFailCreateAfterProjection(true);

@@ -1,16 +1,17 @@
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
+import type { AgentRuntime, HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
 import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv, withLaunchSandboxPaths, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, readRemoteFileBytes, remoteHarnessConfigSource, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
-import { createPiRpc } from "./rpc.ts";
+import { reclaimProcessAuthorityState } from "@polyth/harness-runtime/process-authority";
+import { createPiRpc, type PiRpc } from "./rpc.ts";
 import { createPiRuntime, PI_CAPABILITIES } from "./runtime.ts";
 import { createPiTitleRunner, withPiTitleGeneration } from "./title.ts";
 import { createPiSmallModelRunner } from "./smallModel.ts";
@@ -112,43 +113,30 @@ const appendSystemPromptArgs = async (file: string, env: NodeJS.ProcessEnv, cwd:
   return ["--append-system-prompt", file, ...(own ? ["--append-system-prompt", own] : [])];
 };
 
-const connectPi = async (
-  context: HarnessContext,
-  options: {
-    stateFile?: string;
-    ephemeral?: boolean;
-    workerPath?: string;
-    bootstrapPath?: string;
-    harnessId?: string;
-    account?: ResolvedHarnessAccount;
-    remote?: RemoteProcessHost;
-    /** The connection allows this machine's Pi configuration on the host. */
-    remoteLocalConfig?: boolean;
-    /** Launch with the staged prompt projection in the system prompt. */
-    systemPromptAddendum?: boolean;
-    /** cacheRouteSource.ts, loaded with the addendum: chats sharing it share a route. */
-    cacheRouteExtension?: string;
-  } = {},
-) => {
+type PiConnectOptions = {
+  stateFile?: string;
+  ephemeral?: boolean;
+  workerPath?: string;
+  bootstrapPath?: string;
+  harnessId?: string;
+  account?: ResolvedHarnessAccount;
+  remote?: RemoteProcessHost;
+  /** The connection allows this machine's Pi configuration on the host. */
+  remoteLocalConfig?: boolean;
+  /** Launch with the staged prompt projection in the system prompt. */
+  systemPromptAddendum?: boolean;
+  /** cacheRouteSource.ts, loaded with the addendum: chats sharing it share a route. */
+  cacheRouteExtension?: string;
+};
+
+/** Everything a local Pi launch for `context` hands the process: decided
+ *  here, started by `connectPi`, and compared by the provider's `standby`. */
+const planPiLaunch = async (context: HarnessContext, options: PiConnectOptions) => {
   const harnessId = options.harnessId ?? "pi";
   const args = [
     ...(agentBetaEnabled() ? ["--exclude-tools", "bash,powershell,edit,write"] : []),
     ...(options.ephemeral ? ["--no-session"] : []),
   ];
-  if (options.remote) {
-    // Pi on the host, plain RPC mode: the host's own configuration, or this
-    // machine's when the connection allows it and the host has no models
-    // (remoteConfig.ts). The local tool bridge worker is not projected there.
-    const env = options.remoteLocalConfig ? await remotePiEnv(options.remote, { binary: PI_REMOTE_BINARY }) : {};
-    const rpc = await createPiRpc({
-      command: PI_REMOTE_BINARY,
-      cwd: context.cwd,
-      launch: remoteHarnessLaunch(options.remote, [PI_REMOTE_BINARY, "--mode", "rpc", ...args], { cwd: context.cwd, env }),
-      stateFile: options.stateFile,
-      stableAuthority: Boolean(options.stateFile),
-    });
-    return { rpc: createPiCapabilitySync(context, rpc, harnessId), command: PI_REMOTE_BINARY, env: {} as NodeJS.ProcessEnv };
-  }
   const command = await resolvePiBinary();
   // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
   const launchEnv = withLaunchEnv(await piEnv(command, options.account), context);
@@ -178,6 +166,33 @@ const connectPi = async (
         .update(`${context.space!.spaceId}\0${launchedPrompt.text}`).digest("hex").slice(0, 32)}`;
     }
   }
+  return { command, args, env, toolProjection, launchedPrompt };
+};
+
+const connectPi = async (
+  context: HarnessContext,
+  options: PiConnectOptions = {},
+) => {
+  const harnessId = options.harnessId ?? "pi";
+  const args = [
+    ...(agentBetaEnabled() ? ["--exclude-tools", "bash,powershell,edit,write"] : []),
+    ...(options.ephemeral ? ["--no-session"] : []),
+  ];
+  if (options.remote) {
+    // Pi on the host, plain RPC mode: the host's own configuration, or this
+    // machine's when the connection allows it and the host has no models
+    // (remoteConfig.ts). The local tool bridge worker is not projected there.
+    const env = options.remoteLocalConfig ? await remotePiEnv(options.remote, { binary: PI_REMOTE_BINARY }) : {};
+    const rpc = await createPiRpc({
+      command: PI_REMOTE_BINARY,
+      cwd: context.cwd,
+      launch: remoteHarnessLaunch(options.remote, [PI_REMOTE_BINARY, "--mode", "rpc", ...args], { cwd: context.cwd, env }),
+      stateFile: options.stateFile,
+      stableAuthority: Boolean(options.stateFile),
+    });
+    return { rpc: createPiCapabilitySync(context, rpc, harnessId), command: PI_REMOTE_BINARY, env: {} as NodeJS.ProcessEnv };
+  }
+  const { command, args: localArgs, env, toolProjection, launchedPrompt } = await planPiLaunch(context, options);
   if (toolProjection) {
     captureCapabilityLaunch({
       target: provisioningTarget(context, harnessId),
@@ -188,7 +203,7 @@ const connectPi = async (
     command,
     cwd: context.cwd,
     env,
-    args,
+    args: localArgs,
     ...(toolProjection ? {
       workerPath: options.workerPath,
       bootstrapPath: options.bootstrapPath,
@@ -236,7 +251,93 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
     if (!remote) return {};
     return { remote, remoteLocalConfig: await remoteHarnessConfigSource(host, context, harnessId) === "local" };
   };
+  /** How a chat's local Pi process is launched; writes Polyth's own launch files. */
+  const localLaunchOptions = async (context: HarnessContext): Promise<PiConnectOptions> => {
+    const generated = generatedPaths(context);
+    await Promise.all([
+      writeGenerated(generated.worker, PI_WORKER_SOURCE),
+      writeGenerated(generated.bootstrap, PI_BOOTSTRAP_SOURCE),
+      writeGenerated(generated.cacheRoute, PI_CACHE_ROUTE_SOURCE),
+    ]);
+    return {
+      stateFile: stateFile(context),
+      // A private session is never written to Pi's session directory.
+      ephemeral: context.privateSession === true,
+      workerPath: generated.worker,
+      bootstrapPath: generated.bootstrap,
+      harnessId,
+      systemPromptAddendum: true,
+      cacheRouteExtension: generated.cacheRoute,
+      ...(account ? { account } : {}),
+    };
+  };
+  /** The RPC connection of each local runtime this provider created. */
+  const localRpc = new WeakMap<AgentRuntime, PiRpc>();
+  /**
+   * A local Pi process can wait for its chat: nothing in its launch names a
+   * model, and `new_session` (which every create sends) makes Pi 1.12 rebuild
+   * its model registry, settings and resources from disk, so what a waiting
+   * process answers after it is what a process started now would answer. The
+   * launch itself (program, arguments, environment, Polyth's staged files) is
+   * fixed at start and therefore compared. Linux only: that is where the
+   * process authority proves release after a crash.
+   */
+  const standby: HarnessProvider["standby"] = process.platform !== "linux" ? undefined : {
+    async launchIdentity(context) {
+      const options = await localLaunchOptions(context);
+      const plan = await planPiLaunch(context, options);
+      // The installed program by what it is on disk; Polyth's own small files by content.
+      const program = await realpath(plan.command).then(async (path) => {
+        const info = await stat(path);
+        return [path, info.size, info.mtimeMs, info.ino];
+      }).catch(() => [plan.command, "missing"]);
+      const staged = [
+        options.workerPath,
+        options.bootstrapPath,
+        plan.toolProjection?.value.extensionFile,
+        ...plan.args.filter((_arg, index) => index > 0 && ["--append-system-prompt", "--extension"].includes(plan.args[index - 1]!)),
+      ].filter((file): file is string => Boolean(file));
+      const contents = await Promise.all(staged.map(async (file) => [
+        file,
+        await readFile(file).then((bytes) => createHash("sha256").update(bytes).digest("hex")).catch(() => "missing"),
+      ]));
+      return createHash("sha256").update(JSON.stringify([
+        program,
+        plan.args,
+        Object.entries(plan.env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        context.cwd,
+        options.stateFile,
+        // The bridge by where it points and what it grants. Its token is a
+        // per-launch secret Polyth mints again at every reconcile; the one
+        // this process holds stays valid for the revision named here.
+        plan.toolProjection
+          ? [plan.toolProjection.desiredRevision, plan.toolProjection.value.toolBridge!.url, plan.toolProjection.value.toolBridge!.capabilityIds]
+          : null,
+        contents,
+      ])).digest("hex");
+    },
+    async warm(runtime) {
+      await localRpc.get(runtime)!.request({ type: "get_state" }, 60_000);
+    },
+    onExit: (runtime, listener) => localRpc.get(runtime)?.onClose(listener) ?? { dispose() {} },
+    async verify(runtime) {
+      const rpc = localRpc.get(runtime);
+      if (!rpc) return { state: "unknown" as const };
+      // Pi reads its sign-in again; the same question `discover` asks a new process.
+      const fresh = await rpc.request<{ cancelled?: boolean }>({ type: "new_session" }, 10_000);
+      if (fresh?.cancelled) return { state: "unknown" as const };
+      const models = await runtime.models();
+      return models.length
+        ? { state: "ready" as const, authenticated: true }
+        : { state: "auth-required" as const, authenticated: false, message: "Pi is installed but no configured models are available" };
+    },
+    async reclaim(context) {
+      if (!context.space) return false;
+      return await reclaimProcessAuthorityState(stateFile(context)) !== "unknown";
+    },
+  };
   return {
+    ...(standby ? { standby } : {}),
     descriptor: {
       id: harnessId,
       name: "Pi",
@@ -334,23 +435,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
           }),
         });
       }
-      const generated = generatedPaths(context);
-      await Promise.all([
-        writeGenerated(generated.worker, PI_WORKER_SOURCE),
-        writeGenerated(generated.bootstrap, PI_BOOTSTRAP_SOURCE),
-        writeGenerated(generated.cacheRoute, PI_CACHE_ROUTE_SOURCE),
-      ]);
-      const { rpc, command, env } = await connectPi(context, {
-        stateFile: stateFile(context),
-        // A private session is never written to Pi's session directory.
-        ephemeral: context.privateSession === true,
-        workerPath: generated.worker,
-        bootstrapPath: generated.bootstrap,
-        harnessId,
-        systemPromptAddendum: true,
-        cacheRouteExtension: generated.cacheRoute,
-        ...(account ? { account } : {}),
-      });
+      const { rpc, command, env } = await connectPi(context, await localLaunchOptions(context));
       try {
         const runtime = withPiTitleGeneration(
           context,
@@ -359,6 +444,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
           createPiTitleRunner({ command, cwd: context.cwd, env }),
         );
         const smallModel = createPiSmallModelRunner({ command, cwd: context.cwd, env });
+        localRpc.set(runtime, rpc);
         return Object.assign(runtime, {
           // Stateless utility inference must not open a Pi session or run a
           // turn with tools; the print-mode process answers and exits.

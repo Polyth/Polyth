@@ -17,6 +17,7 @@ export {
     type ProcessContainmentController,
 } from "./authority.ts";
 export { releaseHarnessProcessExecution } from "./processAuthority.ts";
+export { createStandbyKeeper, standbyEligible, standbyLaunchIdentity, type StandbyKeeper, type StandbyLedgerEntry, type StandbyPolicy } from "./standby.ts";
 export { createStdioRpc, type RpcPeer } from "./rpc.ts";
 export { withLaunchEnv, withLaunchSandboxPaths } from "./launchEnv.ts";
 export { withFreshPath } from "@polyth/kernel/windows-path";
@@ -91,6 +92,7 @@ export {
   type TextProjection,
   type TextProjectionInput,
 } from "./delivery.ts";
+import { createStandbyKeeper, standbyEligible, standbyLaunchIdentity, type StandbyClaim, type StandbyKeeper, type StandbyPolicy } from "./standby.ts";
 import type {
     AgentDescriptor,
     AgentRuntime,
@@ -202,7 +204,7 @@ export function createHarnessRegistry(options: {
     };
     let policy: (context: HarnessContext) => Promise<HarnessPreferences> = async () => ({});
     let privateHistory: ((context: HarnessContext, harnessId: string) => Promise<string | undefined>) | undefined;
-    let nativeResume: ((projection: SessionProjection, harnessId: string) => Promise<HarnessContext["nativeContinuity"]>) | undefined;
+    let nativeResume: ((projection: SessionProjection, harnessId: string, unwritten?: boolean) => Promise<HarnessContext["nativeContinuity"]>) | undefined;
     const providers = new Map<string, HarnessProvider>();
     const unregistering = new Set<HarnessProvider>();
     const unregistrationListeners = new Set<(provider: HarnessProvider) => void | Promise<void>>();
@@ -243,6 +245,9 @@ export function createHarnessRegistry(options: {
     }>();
     let revision = 0;
     const SNAPSHOT_TTL_MS = 15_000;
+    /** How long a readiness answer from the executing process itself stands in
+     *  for the execution boundary's own native check. */
+    const EXECUTION_WITNESS_TTL_MS = 10_000;
     const DETAIL_TTL_MS = 5 * 60_000;
     const snapshotKey = (context: HarnessContext, harnessId: string) => JSON.stringify([
         context.spaceId,
@@ -675,10 +680,13 @@ export function createHarnessRegistry(options: {
         /** Set by the harness-runtime package while it is enabled: rebuilds a
          *  native transcript Polyth removed, then checks whether a new process
          *  of `harnessId` may continue the session's native session. */
-        configureNativeResume(prepare: ((projection: SessionProjection, harnessId: string) => Promise<HarnessContext["nativeContinuity"]>) | undefined) { nativeResume = prepare; },
-        async prepareNativeResume(projection: SessionProjection, harnessId: string): Promise<HarnessContext["nativeContinuity"]> {
+        configureNativeResume(prepare: ((projection: SessionProjection, harnessId: string, unwritten?: boolean) => Promise<HarnessContext["nativeContinuity"]>) | undefined) { nativeResume = prepare; },
+        /** `unwritten`: `projection` describes a new chat whose row does not
+         *  exist yet (a process kept ready); the answer is the one that row
+         *  will get, and nothing is read or restored under its id. */
+        async prepareNativeResume(projection: SessionProjection, harnessId: string, unwritten?: boolean): Promise<HarnessContext["nativeContinuity"]> {
             try {
-                return await nativeResume?.(projection, harnessId);
+                return await nativeResume?.(projection, harnessId, unwritten);
             }
             catch {
                 // A failed rebuild or check never blocks a resume; the runtime
@@ -701,7 +709,15 @@ export function createHarnessRegistry(options: {
             if (!provider || unregistering.has(provider)) return false;
             return privateSessionsOn(provider.descriptor, (await policy(context))[harnessId]);
         },
-        async resolve(context: HarnessContext, selection: HarnessSelection, stickyId?: string) {
+        /**
+         * `witness`: the native readiness check the runtime pool just made on
+         * the very process that will run this chat (a process kept ready,
+         * standby.ts). It answers for that harness instead of a second native
+         * check on a throwaway process, only while it is seconds old. A
+         * witness is only ever a positive answer: a process that reports
+         * anything else is never offered, and this method then checks as usual.
+         */
+        async resolve(context: HarnessContext, selection: HarnessSelection, stickyId?: string, checked?: { witness?: { harnessId: string; at: number } }) {
             admit(context);
             const id = selection.mode === "pinned" ? selection.harnessId : stickyId;
             const preferences = await policy(context);
@@ -739,7 +755,12 @@ export function createHarnessRegistry(options: {
             // Why the last candidate was passed over; a pinned selection reports it
             // instead of an anonymous "unavailable".
             let why = "";
+            const witness = checked?.witness;
             for (const provider of candidates) {
+                if (witness && witness.harnessId === provider.descriptor.id && !provider.descriptor.relay) {
+                    const age = Date.now() - witness.at;
+                    if (age >= 0 && age < EXECUTION_WITNESS_TTL_MS) return provider;
+                }
                 const cache = snapshots.get(snapshotKey(context, provider.descriptor.id));
                 const current = cache?.current;
                 if (current && Date.now() - current.context.fetchedAt < SNAPSHOT_TTL_MS) {
@@ -848,6 +869,9 @@ type HarnessCacheEntry = {
     runtime?: AgentRuntime;
     acquisitionInfo?: RuntimeAcquisitionInfo;
     releasing?: Promise<void>;
+    /** Set while this lease is a process kept ready that a new chat was given
+     * and its first acquisition has not yet confirmed (see standby.ts). */
+    standby?: StandbyClaim & { settling?: Promise<boolean>; timer?: ReturnType<typeof setTimeout> };
 };
 
 const harnessCacheKey = (
@@ -865,7 +889,13 @@ export function createHarnessPool(options: {
     legacyHarnessId: string;
     /** Runs before a new runtime is constructed. Provisioning uses this hook;
      *  what it returns is added to the context `createRuntime` receives. */
-    beforeCreate?: (provider: HarnessProvider, context: HarnessContext) => Promise<void | Pick<HarnessContext, "launchEnv" | "withoutAccountConnectors">>;
+    beforeCreate?: (provider: HarnessProvider, context: HarnessContext) => Promise<void | (Pick<HarnessContext, "launchEnv" | "withoutAccountConnectors"> & {
+        /** Names everything staged for this launch; equal only for an equal set. */
+        launchRevision?: string;
+    })>;
+    /** Keeping one process per harness ready for the next new chat
+     *  (standby.ts). Absent: none is ever kept. */
+    standby?: StandbyPolicy;
     /** Physical owners can refine factory reuse with per-acquisition evidence. */
     acquisitionInfo?: (provider: HarnessProvider, context: HarnessContext, runtime: AgentRuntime) => RuntimeAcquisitionInfo | undefined;
     /** Physical owner may retain a shared runtime with other bindings/executions. */
@@ -879,7 +909,9 @@ export function createHarnessPool(options: {
     const runtimeLocations = new WeakMap<AgentRuntime, string>();
     const delegationEnforced = new WeakSet<AgentRuntime>();
     const disposals = new WeakMap<AgentRuntime, Promise<void>>();
-    const unregisterSubscription = options.registry.onUnregister?.((provider) => {
+    const unregisterSubscription = options.registry.onUnregister?.(async (provider) => {
+        // A process kept ready is nobody's chat: it never holds a harness in place.
+        await standbyKeeper()?.discardHarness(provider.descriptor.id);
         if (options.allowProviderUnregistration?.()) return;
         const harnessId = provider.descriptor.id;
         const liveEntries = [...cached.values(), ...retiringEntries]
@@ -928,6 +960,103 @@ export function createHarnessPool(options: {
         }
         return runtime;
     };
+    /** `beforeCreate` for one launch: the context `createRuntime` receives. */
+    const prepareLaunch = async (provider: HarnessProvider, context: HarnessContext): Promise<{ context: HarnessContext; revision: string }> => {
+        const prepared = await options.beforeCreate?.(provider, context);
+        if (!prepared) return { context, revision: "" };
+        const { launchRevision, ...additions } = prepared;
+        return { context: { ...context, ...additions }, revision: launchRevision ?? "" };
+    };
+    /** `createRuntime` and what the pool records about every runtime it made. */
+    const construct = async (provider: HarnessProvider, context: HarnessContext): Promise<AgentRuntime> => {
+        const runtime = enforceDelegation(await provider.createRuntime(context));
+        if (disposals.has(runtime)) {
+            throw harnessError("runtime-unavailable", "Provider returned a released runtime");
+        }
+        const location = JSON.stringify([
+            context.spaceId,
+            context.projectId,
+            context.cwd,
+            provider.descriptor.id,
+        ]);
+        const priorLocation = runtimeLocations.get(runtime);
+        if (priorLocation !== undefined && priorLocation !== location) {
+            throw harnessError(
+                "runtime-unavailable",
+                `Harness ${provider.descriptor.id} reused one runtime facade across workspace locations`,
+            );
+        }
+        runtimeLocations.set(runtime, location);
+        Object.defineProperty(runtime, "harnessId", { value: provider.descriptor.id, configurable: true });
+        if (context.privateSession) Object.defineProperty(runtime, "privateSession", { value: true, configurable: true });
+        return runtime;
+    };
+    /** The launch context of a chat that starts a native session of its own. */
+    const newSessionLaunchContext = async (provider: HarnessProvider, context: HarnessContext, projection: SessionProjection, unwritten: boolean): Promise<HarnessContext> => {
+        const base = provider.descriptor.privateSessions === true
+            && await options.registry.privateSessions?.(context, provider.descriptor.id)
+            ? { ...context, privateSession: true as const }
+            : context;
+        const nativeContinuity = await options.registry.prepareNativeResume?.(projection, provider.descriptor.id, unwritten);
+        const privateHistoryDir = await options.registry.privateHistoryDir?.(base, provider.descriptor.id);
+        return {
+            ...base,
+            ...(nativeContinuity ? { nativeContinuity } : {}),
+            ...(privateHistoryDir ? { privateHistoryDir } : {}),
+        };
+    };
+    const standbyKeeper = (): StandbyKeeper | undefined => standby;
+    const standby: StandbyKeeper | undefined = options.standby ? createStandbyKeeper({
+        provider: (harnessId) => options.registry.get(harnessId),
+        launchContext: (provider, base) => newSessionLaunchContext(provider, base, {
+            id: base.sessionId!,
+            projectId: base.projectId,
+        } as SessionProjection, true),
+        prepare: prepareLaunch,
+        create: construct,
+        dispose: disposeOnce,
+    }, options.standby) : undefined;
+    /** Leases a new chat was given and has not acquired yet, by its id. */
+    const claims = new Map<string, HarnessCacheEntry>();
+    /**
+     * The first acquisition of a chat that was given a process kept ready.
+     * The chat's row exists now, so the launch it would get is computed from
+     * it and compared with the launch that process got. Equal: the lease is
+     * the chat's. Anything else: the process is released with proof before a
+     * normal start; an unproven release keeps the session fenced.
+     */
+    const settleClaim = (entry: HarnessCacheEntry, key: string, context: HarnessContext, provider: HarnessProvider): Promise<boolean> => {
+        const claim = entry.standby!;
+        claim.settling ??= (async () => {
+            const claimKey = harnessCacheKey(claim.context.spaceId, claim.context.projectId, claim.context.cwd, claim.sessionId, claim.harnessId);
+            let fits = false;
+            try {
+                if (claimKey === key && claim.provider === provider && standbyEligible(provider, context)) {
+                    const prepared = await prepareLaunch(provider, context);
+                    fits = await standbyLaunchIdentity(provider, prepared.context, prepared.revision) === claim.identity;
+                }
+            }
+            catch { fits = false; }
+            if (claim.timer) clearTimeout(claim.timer);
+            claims.delete(claim.sessionId);
+            options.standby?.trace?.(`${claim.harnessId} process kept ready (${claim.sessionId}) ${fits ? "is the chat's" : "does not fit the chat's row"}`);
+            if (fits && cached.get(claimKey) === entry) {
+                entry.standby = undefined;
+                entry.acquisitionInfo = { warmRuntimeHit: true };
+                await standby!.adopted(claim);
+                return true;
+            }
+            if (cached.get(claimKey) === entry) cached.delete(claimKey);
+            retiringEntries.add(entry);
+            try {
+                if (!await standby!.releaseClaim(claim, "the chat differs from it"))
+                    failedRetirements.set(claim.sessionId, [...(failedRetirements.get(claim.sessionId) ?? []), entry]);
+            }
+            finally { retiringEntries.delete(entry); }
+            return false;
+        })();
+        return claim.settling;
+    };
     const get = async (context: HarnessContext, provider: HarnessProvider) => {
         // Pinned and persisted routes reach a factory without a registry read.
         options.registry.admit?.(context);
@@ -936,6 +1065,8 @@ export function createHarnessPool(options: {
         if (options.registry.get(provider.descriptor.id) !== provider)
             throw harnessError("runtime-unavailable", `Harness ${provider.descriptor.id} is no longer registered`);
         const sessionId = context.sessionId ?? "";
+        const claimed = sessionId ? claims.get(sessionId) : undefined;
+        if (claimed) await settleClaim(claimed, harnessCacheKey(context.spaceId, context.projectId, context.cwd, sessionId, provider.descriptor.id), context, provider);
         if (failedRetirements.has(sessionId) || [...retiringEntries].some((entry) => entry.sessionId === sessionId))
             throw harnessError("runtime-unavailable", "The previous session runtime has not been released");
         const releasing = [...cached.values()].find(entry => entry.sessionId === sessionId && entry.releasing);
@@ -956,31 +1087,10 @@ export function createHarnessPool(options: {
                 pending: Promise.resolve(undefined as unknown as AgentRuntime),
             };
             created.pending = (async () => {
-                const prepared = await options.beforeCreate?.(provider, context);
+                const prepared = await prepareLaunch(provider, context);
                 if (options.registry.get(provider.descriptor.id) !== provider)
                     throw harnessError("runtime-unavailable", `Harness ${provider.descriptor.id} is no longer registered`);
-                const runtime = enforceDelegation(await provider.createRuntime(
-                    prepared ? { ...context, ...prepared } : context,
-                ));
-                if (disposals.has(runtime)) {
-                    throw harnessError("runtime-unavailable", "Provider returned a released runtime");
-                }
-                const location = JSON.stringify([
-                    context.spaceId,
-                    context.projectId,
-                    context.cwd,
-                    provider.descriptor.id,
-                ]);
-                const priorLocation = runtimeLocations.get(runtime);
-                if (priorLocation !== undefined && priorLocation !== location) {
-                    throw harnessError(
-                        "runtime-unavailable",
-                        `Harness ${provider.descriptor.id} reused one runtime facade across workspace locations`,
-                    );
-                }
-                runtimeLocations.set(runtime, location);
-                Object.defineProperty(runtime, "harnessId", { value: provider.descriptor.id, configurable: true });
-                if (context.privateSession) Object.defineProperty(runtime, "privateSession", { value: true, configurable: true });
+                const runtime = await construct(provider, prepared.context);
                 if (cached.get(key) === created) {
                     created.runtime = runtime;
                     // Telemetry is observational; a failed observer cannot
@@ -996,7 +1106,70 @@ export function createHarnessPool(options: {
         }
         return available(entry);
     };
+    /** Drops a lease a chat was given but never acquired. */
+    const abandonClaim = async (sessionId: string, reason: string): Promise<void> => {
+        const entry = claims.get(sessionId);
+        const claim = entry?.standby;
+        if (!entry || !claim || claim.settling) return;
+        if (claim.timer) clearTimeout(claim.timer);
+        claims.delete(sessionId);
+        const key = harnessCacheKey(claim.context.spaceId, claim.context.projectId, claim.context.cwd, claim.sessionId, claim.harnessId);
+        if (cached.get(key) === entry) cached.delete(key);
+        retiringEntries.add(entry);
+        try {
+            if (!await standby!.releaseClaim(claim, reason))
+                failedRetirements.set(sessionId, [...(failedRetirements.get(sessionId) ?? []), entry]);
+        }
+        finally { retiringEntries.delete(entry); }
+    };
     return {
+        /**
+         * The id a new chat should take, when a process of `harnessId` is kept
+         * ready for exactly this Space, person, project and directory and has
+         * just answered that it is ready; otherwise undefined, and the chat
+         * starts as usual. The caller creates the chat under that id; its
+         * first runtime acquisition then confirms the match from the chat's
+         * own row (`settleClaim`). An id that never becomes a chat is released
+         * by `abandonStandby` or, failing that, after a bounded wait.
+         */
+        async claimStandby(input: { projectId: string; cwd?: string; harnessId: string; actorUserId?: string }): Promise<string | undefined> {
+            if (!standby?.has(input.harnessId)) return undefined;
+            const provider = options.registry.get(input.harnessId);
+            if (!provider?.standby) return undefined;
+            let claim: StandbyClaim | undefined;
+            try {
+                const base = await options.context(input.projectId, input.cwd);
+                options.registry.admit?.(base);
+                const { actorUserId: _actor, ...place } = base;
+                claim = await standby.claim(provider, { ...place, ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}) });
+            }
+            catch (error) {
+                options.standby?.trace?.(`${input.harnessId} process kept ready not offered: ${error instanceof Error ? error.message : String(error)}`);
+                return undefined;
+            }
+            if (!claim) return undefined;
+            const entry: HarnessCacheEntry = {
+                sessionId: claim.sessionId,
+                spaceId: claim.context.spaceId,
+                cwd: claim.context.cwd,
+                harnessId: claim.harnessId,
+                lifetime: "session",
+                createdAt: claim.createdAt,
+                pending: Promise.resolve(claim.runtime),
+                runtime: claim.runtime,
+                standby: claim,
+            };
+            cached.set(harnessCacheKey(claim.context.spaceId, claim.context.projectId, claim.context.cwd, claim.sessionId, claim.harnessId), entry);
+            claims.set(claim.sessionId, entry);
+            const sessionId = claim.sessionId;
+            entry.standby!.timer = setTimeout(() => { void abandonClaim(sessionId, "its chat never started"); }, options.standby?.adoptTimeoutMs ?? 60_000);
+            entry.standby!.timer.unref?.();
+            return sessionId;
+        },
+        /** The chat `claimStandby` named an id for was not created after all. */
+        abandonStandby: (sessionId: string) => abandonClaim(sessionId, "its chat was not created"),
+        /** The keeper itself, for the server's start-up reclaim and for tests. */
+        standby: standbyKeeper,
         /** Canonical leases protect native creation before event wiring binds
          * the session to the physical owner. Utility/catalog leases do not. */
         hasSessionLease(runtime: AgentRuntime): boolean {
@@ -1097,9 +1270,19 @@ export function createHarnessPool(options: {
                     throw harnessError("runtime-unavailable", `Harness ${existingId} is not registered`);
                 return get(await launchContext(provider), provider);
             }
-            const first = await options.registry.resolve(context, selection);
+            // A chat that was given a process kept ready brings that process's
+            // own readiness answer, seconds old, for exactly that harness.
+            const claim = claims.get(projection.id)?.standby;
+            const witness = claim && selection.mode === "pinned" && selection.harnessId === claim.harnessId
+                ? { witness: { harnessId: claim.harnessId, at: claim.verifiedAt } }
+                : undefined;
+            const first = await options.registry.resolve(context, selection, undefined, witness);
             try {
-                return await get(await launchContext(first), first);
+                const launch = await launchContext(first);
+                const runtime = await get(launch, first);
+                // A new chat just started here: the next one may want the same.
+                standby?.used(first, launch);
+                return runtime;
             }
             catch (error) {
                 if (selection.mode === "pinned")
@@ -1277,6 +1460,10 @@ export function createHarnessPool(options: {
         },
         async dispose() {
             await unregisterSubscription?.dispose();
+            for (const entry of claims.values()) if (entry.standby?.timer) clearTimeout(entry.standby.timer);
+            claims.clear();
+            // Waiting processes are released with proof; leases follow below.
+            await standby?.dispose();
             const seen = new Set<AgentRuntime>();
             const entries = [
                 ...cached.values(),
