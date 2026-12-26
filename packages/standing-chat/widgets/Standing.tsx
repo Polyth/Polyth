@@ -15,7 +15,7 @@ import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
 import Sheet from "../../../apps/web/src/components/mobile/Sheet.tsx";
 import type { LeanComposerProps } from "../../../apps/web/src/components/LeanComposer.tsx";
 import { useWindowBack } from "../../../apps/web/src/components/ui/windowBack.ts";
-import { ChevronDownIcon, BranchIcon, CloseIcon, Icon, IconButton, Menu, MoreIcon, ReplyIcon, SearchIcon, useSidePage, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
+import { BackIcon, ChevronDownIcon, BranchIcon, CloseIcon, Icon, IconButton, Menu, MoreIcon, ReplyIcon, SearchIcon, useSidePage, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
 import { dayOf, shiftDay, startOfDay } from "../src/days.ts";
 import { standingLabels } from "../src/labels.ts";
 import { entryKey, withLive } from "../src/live.ts";
@@ -94,7 +94,16 @@ export function Standing(props: StandingProps) {
   const phone = useShellMode() !== "wide";
   const [rem] = useState(() => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
   const beside = width === null || width >= WIDE_REM * rem;
-  const talking = !views || views.current === views.items[0]!.id;
+  // What stands behind ⋯: one page, and the pages under it. Beside the conversation where there is room, else in its place.
+  const isMore = (id: string): boolean => !!views?.more && (id === views.more || !!views.items.find((item) => item.id === id)?.tucked);
+  const more = !!views && isMore(views.current) ? views.items.find(({ id }) => id === views.current)! : null;
+  /** The view it was opened from: it leads back there. */
+  const cameFrom = useRef<string | null>(null);
+  if (views && !more) cameFrom.current = views.current;
+  const from = views && (views.items.some(({ id }) => id === cameFrom.current) ? cameFrom.current! : views.items[0]!.id);
+  const column = !!more && beside;
+  const current = column ? from! : views?.current;
+  const talking = !views || current === views.items[0]!.id;
 
   const scroll = useRef<StandingScroll | null>(null);
   const landing = useRef<Landing | null>(null);
@@ -249,9 +258,10 @@ export function Standing(props: StandingProps) {
     again.then((done) => { if (done === false) setExpecting(false); }, () => setExpecting(false));
   }, [stream]);
 
+  const talkingNow = useRef(talking);
+  talkingNow.current = talking;
   const toConversation = useCallback(() => {
-    const { views: all } = latest.current;
-    if (all && all.current !== all.items[0]!.id) all.onChange(all.items[0]!.id);
+    if (!talkingNow.current) latest.current.views!.onChange(latest.current.views!.items[0]!.id);
   }, []);
   const compose = useCallback((next: { text?: string; hint?: string } = {}) => {
     toConversation();
@@ -411,19 +421,49 @@ export function Standing(props: StandingProps) {
   const main = useRef<HTMLDivElement>(null);
   const talkPage = useRef<HTMLDivElement>(null);
   const sidePage = useRef<HTMLDivElement>(null);
-  const aside = !!views?.beside && views.current === views.beside;
+  const viewsAt = useRef<HTMLElement>(null);
+  const aside = !!views?.beside && current === views.beside;
   const { moving, owns } = useSidePage({
     enabled: !!views?.beside && (talking || aside) && !covered && !paged && !listed && !history.open,
     open: aside,
+    marker: { element: () => viewsAt.current, property: "--standing-at" },
     surface: () => main.current, first: () => talkPage.current, side: () => sidePage.current,
     onChange: (open) => { if (open) views!.onChange(views!.beside!); else toConversation(); },
   });
   useBackStep(covered, onOverBack);
+  // ⋯ and its page. A page under it leads back to it, and it leads back to where it was opened.
+  const moreSign = useRef<HTMLButtonElement>(null);
+  const morePage = useRef<HTMLDivElement>(null);
+  const closeMore = (): void => views!.onChange(more!.id === views!.more ? from! : views!.more!);
+  const moreShown = !!more && !(column && (history.open || paged));
+  const pressMore = (): void => {
+    acting.set(null);
+    closeList();
+    if (moreShown) { views!.onChange(from!); return; }
+    // What covers it goes; what was open in it is still open.
+    history.setOpen(false);
+    closePage();
+    if (!more) views!.onChange(views!.more!);
+  };
+  const wasMore = useRef(more?.id ?? null);
+  useLayoutEffect(() => {
+    const was = wasMore.current;
+    const now = more?.id ?? null;
+    wasMore.current = now;
+    if (was === now) return;
+    const focused = document.activeElement;
+    // The keyboard's place goes with the page, unless it is already somewhere else.
+    if (focused && focused !== document.body && focused.isConnected && !morePage.current?.contains(focused)) return;
+    if (now && now !== views!.more) morePage.current?.querySelector<HTMLElement>(".standing-more-back")?.focus({ preventScroll: true });
+    else if (now && was) [...morePage.current?.querySelectorAll<HTMLElement>("[data-leads]") ?? []].find((row) => row.dataset.leads === was)?.focus();
+    else if (was) moreSign.current?.focus({ preventScroll: true });
+  });
   const close = useRef<(() => boolean) | null>(null);
   close.current = () => {
     if (acting.get()) { acting.set(null); return true; }
     if (paged) { closePage(); return true; }
     if (listed === "open") { closeList(); return true; }
+    if (more && (!column || morePage.current?.contains(document.activeElement) || document.activeElement === moreSign.current)) { closeMore(); return true; }
     if (away && talking) { goBack(); return true; }
     return false;
   };
@@ -452,7 +492,7 @@ export function Standing(props: StandingProps) {
     page.addEventListener("matter-escape", onEscape);
     return () => page.removeEventListener("matter-escape", onEscape);
   }, []);
-  const lent = useWindowBack(paged && !beside ? closePage : listed === "open" ? closeList : away && talking ? goBack : !talking ? toConversation : null);
+  const lent = useWindowBack(paged && !beside ? closePage : listed === "open" ? closeList : more && !column ? closeMore : away && talking ? goBack : !talking ? toConversation : null);
 
   // ---- the page ----
   const aimed = aim && aim !== "new" ? matters?.byId.get(aim.matter) : undefined;
@@ -537,6 +577,10 @@ export function Standing(props: StandingProps) {
   // Signs share the name's line: where it is short, search is the menu's first word.
   const signs = !!views?.items.every(({ icon }) => icon);
   const tucked = signs && !beside;
+  // There the head floats over the stream, as every chat's does on a phone: two islands of the shell's glass.
+  const islands = tucked;
+  const island = islands ? " ui-glass-island ui-glass-island--chrome" : "";
+  const shownViews = views?.items.filter((item) => !item.tucked) ?? [];
   const tuckedViews = views?.items.filter((item) => item.tucked) ?? [];
   const entriesOfMenu: readonly MenuEntry[] = [
     ...(tucked ? [{ id: "search", label: historyTitle, icon: SearchIcon, onSelect: () => openHistory() } satisfies MenuEntry] : []),
@@ -546,7 +590,7 @@ export function Standing(props: StandingProps) {
     ...(tuckedViews.length && menu?.length ? ["separator" as const] : []),
     ...menu ?? [],
   ];
-  const opened = tuckedViews.find(({ id }) => id === views!.current);
+  const opened = views?.more ? undefined : tuckedViews.find(({ id }) => id === views!.current);
   const working = (talk.working || expecting) && !asked;
   // The live line tells it at the end of today; from anywhere else the name does.
   const doing = working && (!talking || place.endHidden) ? talk.doing ?? thinking : null;
@@ -570,6 +614,8 @@ export function Standing(props: StandingProps) {
   const hasMatters = !!matters?.items.length;
   // A view from the menu has no sign of its own in the head: its name stands under who it is about.
   const line = opened && !offline && !(waits && status) ? opened.label : words ?? (hasMatters ? matters!.title : undefined);
+  // In the islands there are signs alone; these two are said nowhere else.
+  const says = offline || !!opened;
   const onPage = paged ?? homeward;
   const pageOf = (wide: boolean) => (onPage && wide === beside ? (
     <MatterPage
@@ -577,24 +623,36 @@ export function Standing(props: StandingProps) {
       back={listed === "open" && !beside ? matters!.title : views?.items[0]!.label ?? tr("standing.page.back")}
     />
   ) : null);
+  // Its own first line says where a page under ⋯ leads back to.
+  const moreContent = more && (
+    <>
+      {more.id !== views!.more && (
+        <div className="standing-more-head">
+          {!lent && <IconButton size="lg" className="standing-more-back" icon={BackIcon} label={tr("common.back")} onClick={closeMore} />}
+          <h2>{more.label}</h2>
+        </div>
+      )}
+      {views!.render(more.id, column)}
+    </>
+  );
   const inked = !offline && (waits ? !!status : !doing && yours > 0);
   const toAwaited = awaits ? () => void jump({ day: awaits.day ?? today, id: awaits.id }) : undefined;
   const leads = !offline && waits && status ? awaits?.inStatus : undefined;
   return (
     <StandingProvider value={value}>
       <MattersProvider value={matters}>
-      <div ref={root} className={`standing${className ? ` ${className}` : ""}`} data-kind={kind} data-bubbles={bubbles || undefined} data-tint={tint} data-list={listed ?? undefined}
+      <div ref={root} className={`standing${className ? ` ${className}` : ""}`} data-kind={kind} data-bubbles={bubbles || undefined} data-tint={tint} data-list={listed ?? undefined} data-islands={islands || undefined}
         data-life={life} data-still={(talking && place.endHidden) || undefined}
         onFocus={(event) => { if ((event.target as Element).closest(".standing-compose, .matter-dock")) setListens(true); }}
         onBlur={(event) => { if (!(event.relatedTarget as Element | null)?.closest?.(".standing-compose, .matter-dock")) setListens(false); }}
       >
         <header className="standing-head" inert={covered || (!!paged && !beside)}>
           <div className="standing-head-inner" data-views={views ? (signs ? "icons" : "") : undefined}>
-            <div className="standing-id">
+            <div className={`standing-id${island}`}>
               {headStart}
               <div className="standing-who" data-door={hasMatters || undefined}>
                 <span className="standing-ringed">{createElement(who.mark, { working })}{matters && <MatterRing items={matters.items} />}</span>
-                <div className="standing-titles">
+                <div className="standing-titles" data-says={says || undefined}>
                   <h1 className="standing-name">{who.name}</h1>
                   {line && (
                     <p className="standing-status" data-waits={inked || undefined} data-leads={!!leads || undefined}>
@@ -616,23 +674,31 @@ export function Standing(props: StandingProps) {
                 )}
               </div>
             </div>
-            {views && (
-              <nav className="standing-views" aria-label={views.label}>
-                {views.items.filter((item) => !item.tucked).map(({ id, label, icon, marked }) => (
-                  <button
-                    key={id} type="button" className="standing-view" aria-current={id === views.current ? "page" : undefined} data-marked={marked || undefined}
-                    {...(icon ? { "aria-label": label, title: label } : {})} onClick={() => views.onChange(id)}
-                  >{icon ? <Icon icon={icon} size="lg" /> : label}</button>
-                ))}
-              </nav>
-            )}
-            <div className="standing-actions" data-marked={tuckedViews.some(({ marked }) => marked) || undefined}>
-              {!tucked && <IconButton size="lg" icon={SearchIcon} label={historyTitle} aria-expanded={history.open} onClick={() => history.setOpen(!history.open)} />}
-              {!!entriesOfMenu.length && (
-                <Menu label={tr("standing.more")} entries={entriesOfMenu} align="end">
-                  {(trigger) => <IconButton size="lg" icon={MoreIcon} label={tr("standing.more")} {...trigger} />}
-                </Menu>
+            <div className={`standing-signs${island}`}>
+              {views && (
+                <nav ref={viewsAt} className="standing-views" aria-label={views.label} data-at={more && !column ? shownViews.length : shownViews.findIndex(({ id }) => id === current)} data-moving={moving || undefined}>
+                  {islands && shownViews.length === 2 && <span className="standing-flow" aria-hidden="true" />}
+                  {shownViews.map(({ id, label, icon, marked }) => (
+                    <button
+                      key={id} type="button" className="standing-view" aria-current={id === current ? "page" : undefined} data-marked={marked || undefined}
+                      {...(icon ? { "aria-label": label, title: label } : {})} onClick={() => views.onChange(id)}
+                    >{icon ? <Icon icon={icon} size="lg" /> : label}</button>
+                  ))}
+                </nav>
               )}
+              <div className="standing-actions" data-marked={tuckedViews.some(({ marked }) => marked) || undefined}>
+                {!tucked && <IconButton size="lg" icon={SearchIcon} label={historyTitle} aria-expanded={history.open} onClick={() => history.setOpen(!history.open)} />}
+                {views?.more ? (
+                  <IconButton
+                    ref={moreSign} size="lg" className="standing-more-sign" icon={MoreIcon} label={views.items.find(({ id }) => id === views.more)!.label}
+                    aria-expanded={moreShown} onClick={pressMore}
+                  />
+                ) : !!entriesOfMenu.length && (
+                  <Menu label={tr("standing.more")} entries={entriesOfMenu} align="end">
+                    {(trigger) => <IconButton size="lg" icon={MoreIcon} label={tr("standing.more")} {...trigger} />}
+                  </Menu>
+                )}
+              </div>
             </div>
           </div>
         </header>
@@ -662,10 +728,10 @@ export function Standing(props: StandingProps) {
               </div>
             )}
             {(aside || moving) && (
-              <div key="beside" ref={sidePage} className="standing-scroll standing-side-page" inert={!aside}><div className="standing-column standing-page">{views!.render(views!.beside!)}</div></div>
+              <div key="beside" ref={sidePage} className="standing-scroll standing-side-page" inert={!aside}><div className="standing-column standing-page">{views!.render(views!.beside!, false)}</div></div>
             )}
             {!talking && !aside && (
-              <div key={views!.current} className="standing-scroll"><div className="standing-column standing-page">{views!.render(views!.current)}</div></div>
+              <div key={current} className="standing-scroll" ref={more ? morePage : undefined}><div className="standing-column standing-page" data-more={!!more || undefined}>{more ? moreContent : views!.render(current!, false)}</div></div>
             )}
           </div>
           {panel && !sheet ? (
@@ -676,7 +742,9 @@ export function Standing(props: StandingProps) {
               </div>
               {panel}
             </aside>
-          ) : pageOf(true) ?? (side && (
+          ) : pageOf(true) ?? (column ? (
+            <aside key={more!.id} ref={morePage} className="standing-side" data-more aria-label={more!.label}>{moreContent}</aside>
+          ) : side && (
             <aside className="standing-side" data-own aria-label={side.title}>
               <div className="standing-side-head">
                 <h2 className="standing-side-title">{side.title}</h2>

@@ -2,6 +2,7 @@
 // name and words travel, the rest comes in under them. One clock for all of
 // it, so that it can turn round half way. Only transform and opacity.
 import { motionIsReduced } from "../../../../apps/web/src/motionPresence.ts";
+import { coveredTop } from "../scroll.ts";
 
 const TRAVEL_MS = 240;
 /** Pulled further than this, or flicked, it goes back. */
@@ -15,12 +16,14 @@ const EDGE = 24;
 /** The line of a matter as the person sees it now, or null when it is out of view. */
 export function lineInView(root: Element | null | undefined, id: string): HTMLElement | null {
   const list = root?.querySelector(".matters:not([data-leaving])");
-  const frame = (list ?? root?.querySelector(".standing-scroll"))?.getBoundingClientRect();
-  if (!frame) return null;
+  const scroller = list ?? root?.querySelector(".standing-scroll");
+  const frame = scroller?.getBoundingClientRect();
+  if (!scroller || !frame) return null;
+  const from = frame.top + coveredTop(scroller);
   return [...root!.querySelectorAll<HTMLElement>(".matter")].findLast((line) => {
     if (line.dataset.of !== id || (list && !list.contains(line))) return false;
     const { top, bottom, height } = (line.querySelector(".matter-open") ?? line).getBoundingClientRect();
-    return height > 0 && top >= frame.top - 4 && bottom <= frame.bottom + 4;
+    return height > 0 && top >= from - 4 && bottom <= frame.bottom + 4;
   }) ?? null;
 }
 

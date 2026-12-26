@@ -252,8 +252,8 @@ test("writing to the agent starts a run with the words; its memory is editable i
   assert.equal(said().at(-1), "Check PR #412 again", "the words show at once, until their run carries them");
 
   // Memory stands behind the three dots.
-  await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.startsWith("Memory"))!.click(); await delay(40); });
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".standing-more-sign")!.click(); await delay(20); });
+  await act(async () => { view.container.querySelector<HTMLButtonElement>('[data-leads="memory"]')!.click(); await delay(40); });
   const text = view.container.querySelector<HTMLTextAreaElement>(".agent-memory-text")!;
   assert.equal(text.value, "- prefers short reports");
   assert.equal(buttonNamed(view.container, "Save"), undefined, "nothing to save yet");

@@ -57,6 +57,9 @@ export interface StandingScrollOptions {
   still?(): boolean;
 }
 
+/** How much of the scroller's top lies under what floats over it. */
+export const coveredTop = (scroller: Element): number => Number.parseFloat(scroller.ownerDocument.defaultView?.getComputedStyle(scroller).scrollPaddingTop ?? "") || 0;
+
 export function createStandingScroll(scroller: HTMLElement, { onChange, still = () => true }: StandingScrollOptions = {}): StandingScroll {
   let state: StandingScrollState = { endHidden: false, left: false, day: null };
   let opened = false;
@@ -71,25 +74,28 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
   let extent = 0;
   let gliding: ReturnType<typeof setTimeout> | null = null;
 
-  const top = (element: Element): number => element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  const bottom = (element: Element): number => element.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
-  const view = (): number => scroller.clientHeight;
+  /** The view begins under what floats over the scroller; read again whenever the page is laid out anew. */
+  let covered = coveredTop(scroller);
+  const start = (): number => scroller.getBoundingClientRect().top + covered;
+  const top = (element: Element): number => element.getBoundingClientRect().top - start();
+  const bottom = (element: Element): number => element.getBoundingClientRect().bottom - start();
+  const view = (): number => scroller.clientHeight - covered;
   const most = (): number => scroller.scrollHeight - scroller.clientHeight;
   const height = (element: Element): number => element.getBoundingClientRect().height;
   /** Dates that stick to the top cover this much of the view now. */
   const lead = (): number => {
-    let covered = 0;
-    for (const date of scroller.querySelectorAll("[data-standing-date]")) if (top(date) <= 1) covered = Math.max(covered, bottom(date));
-    return covered;
+    let taken = 0;
+    for (const date of scroller.querySelectorAll("[data-standing-date]")) if (top(date) <= 1) taken = Math.max(taken, bottom(date));
+    return taken;
   };
   /** What will cover it with this element in view: the dates of the parts it is in. */
   const leadOf = (element: Element): number => {
-    let covered = 0;
+    let taken = 0;
     for (let part = element.closest("[data-part]"); part; part = part.parentElement?.closest("[data-part]") ?? null) {
       const date = part.querySelector("[data-standing-date]");
-      if (date) covered = Math.max(covered, height(date));
+      if (date) taken = Math.max(taken, height(date));
     }
-    return covered;
+    return taken;
   };
   /** How far the end is below the view; negative while there is room under it. */
   const below = (): number => {
@@ -169,6 +175,7 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     getState: () => state,
     open(spot) {
       opened = true;
+      covered = coveredTop(scroller);
       left = false;
       answer = null;
       if (spot && scroll.restore(spot)) return;
@@ -194,6 +201,7 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     },
     settle() {
       if (!opened || gliding) return;
+      covered = coveredTop(scroller);
       const was = resting;
       const rested = was?.element.isConnected ? was.element : rowOf(was?.key);
       if (was && rested) by(top(rested) - was.top);

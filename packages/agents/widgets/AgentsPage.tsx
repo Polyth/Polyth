@@ -1,14 +1,12 @@
 import { rootProjects } from "@polyth/contracts";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { api, type AgentDraftDto, type AgentEventSourceDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import { openSettingsPage, useStore } from "../../../apps/web/src/store.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
-import { Button, confirmAlert, Notice, Skeleton } from "../../../apps/web/src/components/ui/index.ts";
-import { cadencesEqual } from "../src/cadenceView.ts";
-import { cadenceOfTask } from "../src/plannerTask.ts";
+import { Button, CheckIcon, confirmAlert, Icon, Notice, Skeleton } from "../../../apps/web/src/components/ui/index.ts";
 import { agentIdFrom } from "../src/agentFile.ts";
 import AgentEditor from "./AgentEditor.tsx";
 import AgentStart from "./AgentStart.tsx";
@@ -18,7 +16,6 @@ import PageBar from "./PageBar.tsx";
 import {
   activationBlockers,
   applyModelDraft,
-  draftFromTask,
   draftFromTemplate,
   draftToInput,
   emptyDraft,
@@ -29,17 +26,16 @@ import { onAgentSeed, takeAgentSeed, type AgentSeed } from "./agentSeed.ts";
 import { reviewLoopVersion } from "./plannerTaskActions.ts";
 import { resolveScheduleProjectId } from "./scheduleData.ts";
 import { agentsSnapshot, putAgent, refreshAgents, useAgents } from "./agentsStore.ts";
+import {
+  changeAgentSettings, discardAgentSettings, followAgentRoute, moveAgentWakes, saveAgentSettings, undoAgentSettings, useAgentSettings, writeAgentCharter,
+} from "./agentSettingsStore.ts";
 import { AGENTS_PAGE_ID, NEW_AGENT_RESOURCE, openAgent } from "./agentActions.ts";
 
 const message = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
 
-// Unsaved settings outlive leaving the page: navigation belongs to the
-// navigator, which never asks, so a half-edited agent waits here instead of
-// being lost. Kept in memory for this window only.
-const unsaved = new Map<string, { draft: AgentDraftState; baseline: string }>();
-
 /** Webhook URLs issued by the last save; shown once, never refetchable. */
 type HookUrls = Record<string, string>;
+const NO_HOOKS: HookUrls = {};
 
 /** The agents' page in place of Chat: an agent's own screen, the start of a
  *  new agent, or (without a resource) what waits for the person across all
@@ -114,23 +110,12 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
   };
 
   // ---- an existing agent's settings ------------------------------------------
-  const [, bumpSettings] = useState(0);
-  const settingsOf = useCallback((task: ScheduleTaskDto) => {
-    const saved = unsaved.get(task.id);
-    if (saved) return saved;
-    const draft = draftFromTask(task, getLocale());
-    return { draft, baseline: JSON.stringify(draft) };
-  }, []);
-  const setSettingsDraft = (task: ScheduleTaskDto, next: AgentDraftState) => {
-    const baseline = settingsOf(task).baseline;
-    if (JSON.stringify(next) === baseline) unsaved.delete(task.id);
-    else unsaved.set(task.id, { draft: next, baseline });
-    bumpSettings((value) => value + 1);
-  };
-  const resetSettings = (task: ScheduleTaskDto) => {
-    unsaved.delete(task.id);
-    bumpSettings((value) => value + 1);
-  };
+  const settings = useAgentSettings(agent);
+  useEffect(() => { if (agent) followAgentRoute(agent); }, [agent]);
+  // Leaving the page is leaving the field: what was written is saved.
+  const shown = useRef(agent);
+  shown.current = agent;
+  useEffect(() => () => { if (shown.current) void saveAgentSettings(shown.current); }, [agentId]);
   const otherAgents = useMemo(
     () => (agents ?? [])
       .filter((item) => item.id !== agentId)
@@ -138,26 +123,9 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
     [agents, agentId],
   );
 
-  const saveSettings = async (task: ScheduleTaskDto, enabled: boolean) => {
-    const { draft } = settingsOf(task);
-    if (activationBlockers(draft).length || fileError) return;
-    const input = draftToInput(draft, enabled);
-    // Re-sending an unchanged one-shot cadence would re-arm a finished run.
-    const original = cadenceOfTask(task);
-    if (original && input.cadence && cadencesEqual(original, input.cadence)) delete input.cadence;
-    let saved: (ScheduleTaskDto & { webhookTokens?: Record<string, string> }) | null = null;
-    if (!await act(async () => { saved = await api.scheduleUpdate(task.id, input); }) || !saved) return;
-    const next: ScheduleTaskDto & { webhookTokens?: Record<string, string> } = saved;
-    rememberHooks(next.id, next.webhookTokens);
-    unsaved.delete(task.id);
-    putAgent(next);
-    bumpSettings((value) => value + 1);
-    void refreshAgents();
-  };
-
   // A webhook address is stored only as a fingerprint: a lost one is replaced
   // by saving the wake under a new id, which issues a new address. Only the
-  // saved wakes are sent, so unsaved edits stay unsaved.
+  // saved wakes are sent; what cannot be saved yet waits as it was.
   const renewHook = async (task: ScheduleTaskDto, triggerId: string) => {
     const ok = await confirmAlert(tr("agents.webhookNewConfirm"), {
       title: tr("agents.webhookNewTitle"),
@@ -165,7 +133,7 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
     });
     if (!ok) return;
     // A new id, unused by the saved wakes and by any unsaved one.
-    const taken = new Set([...(task.eventTriggers ?? []), ...(unsaved.get(task.id)?.draft.eventTriggers ?? [])].map((trigger) => trigger.id));
+    const taken = new Set([...(task.eventTriggers ?? []), ...(settings?.draft.eventTriggers ?? [])].map((trigger) => trigger.id));
     const base = triggerId.replace(/-r\d+$/, "").slice(0, 34);
     let id = base;
     for (let n = 2; taken.has(id); n += 1) id = `${base}-r${n}`;
@@ -174,16 +142,9 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
     let saved: (ScheduleTaskDto & { webhookTokens?: Record<string, string> }) | null = null;
     if (!await act(async () => { saved = await api.scheduleUpdate(task.id, { eventTriggers: renamed(task.eventTriggers ?? []) }); }) || !saved) return;
     const next: ScheduleTaskDto & { webhookTokens?: Record<string, string> } = saved;
-    // An unsaved draft follows the wake to its new id.
-    const pending = unsaved.get(task.id);
-    if (pending) {
-      const draft = { ...pending.draft, eventTriggers: renamed(pending.draft.eventTriggers) };
-      const baseline = JSON.parse(pending.baseline) as AgentDraftState;
-      unsaved.set(task.id, { draft, baseline: JSON.stringify({ ...baseline, eventTriggers: renamed(baseline.eventTriggers) }) });
-    }
-    rememberHooks(next.id, next.webhookTokens);
     putAgent(next);
-    bumpSettings((value) => value + 1);
+    moveAgentWakes(next, renamed);
+    rememberHooks(next.id, next.webhookTokens);
     void refreshAgents();
   };
 
@@ -213,7 +174,7 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
     let written: (ScheduleTaskDto & { filePath: string }) | null = null;
     if (await act(async () => { written = await api.scheduleFileAction(task.id, action); }) && written) {
       const saved: ScheduleTaskDto & { filePath: string } = written;
-      unsaved.delete(task.id);
+      discardAgentSettings(task);
       putAgent(saved);
       void refreshAgents();
     }
@@ -282,14 +243,14 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
             onFileError={setFileError}
             {...(host ? { host } : {})}
             footer={(
-              <>
+              <div className="agent-footer">
                 {blockers.length > 0 && <span className="agent-footer-reason">{blockers[0]}</span>}
                 <Button variant="ghost" disabled={busy} onClick={() => setNewDraft(null)}>{tr("common.back")}</Button>
                 <Button disabled={busy || blockers.length > 0} onClick={() => void createAgent(false)}>{tr("agents.saveDraft")}</Button>
                 <Button variant="primary" busy={busy} disabled={busy || blockers.length > 0} onClick={() => void createAgent(true)}>
                   {tr("scheduleview.activate")}
                 </Button>
-              </>
+              </div>
             )}
           />
         </div>
@@ -309,9 +270,10 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
         "loading",
       );
     }
-    const settings = settingsOf(agent);
-    const dirty = unsaved.has(agent.id);
-    const blockers = [...(fileError ? [tr("agents.blockerFile")] : []), ...activationBlockers(settings.draft)];
+    const { draft, charter, busy: saving, error: refused, held, dirty, undo } = settings!;
+    const repository = agent.source === "loop-file";
+    const onTokens = (tokens: Record<string, string> | undefined) => rememberHooks(agent.id, tokens);
+    const save = (again?: boolean) => { if (!fileError) void saveAgentSettings(agent, { onTokens, ...(again ? { again } : {}) }); };
     const project = projects.find((item) => item.id === agent.projectId);
     return frame(
       <AgentScreen
@@ -324,30 +286,42 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
         {...(agent.source === "loop-file" && /[\\/]\.agents[\\/]loops[\\/]/.test(agent.sourcePath ?? "")
           && (agent as ScheduleTaskDto & { trustState?: string }).trustState === "trusted-current-version"
           ? { onConvert: () => void writeFile(agent, "convert") } : {})}
-        settingsDirty={dirty}
+        settingsDirty={dirty || !!fileError}
         eventSources={sources}
-        settings={(
+        settings={(slots) => (
           <AgentEditor
-            draft={settings.draft}
-            onChange={(next) => setSettingsDraft(agent, next)}
+            key={agent.id}
+            draft={draft}
+            onChange={(next) => changeAgentSettings(agent, next)}
+            onSettled={() => save()}
+            charter={charter}
+            onCharter={(text) => writeAgentCharter(agent, text)}
             projects={rootProjects(projects) as typeof projects}
             task={agent}
-            readOnly={agent.source === "loop-file"}
+            readOnly={repository}
             otherAgents={otherAgents}
             sources={sources}
-            hookUrls={hooks?.agentId === agent.id ? hooks.urls : {}}
-            fileId={agent.loopId ?? agentIdFrom(settings.draft.name)}
+            hookUrls={hooks?.agentId === agent.id ? hooks.urls : NO_HOOKS}
+            fileId={agent.loopId ?? agentIdFrom(draft.name)}
             onFileError={setFileError}
             onRenewHook={(triggerId) => renewHook(agent, triggerId)}
             {...(host ? { host } : {})}
-            footer={agent.source === "loop-file" || !dirty ? null : (
-              <>
-                <span className="agent-footer-reason">{blockers[0] ?? tr("agents.unsavedChanges")}</span>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => resetSettings(agent)}>{tr("agents.discardChanges")}</Button>
-                <Button size="sm" variant="primary" busy={busy} disabled={busy || blockers.length > 0} onClick={() => void saveSettings(agent, agent.enabled)}>
-                  {tr("agents.applyToNextRuns")}
-                </Button>
-              </>
+            slots={slots}
+            footer={(
+              <div className="agent-saved" role="status">
+                {refused || held ? (
+                  <div className="agent-footer">
+                    <span className="agent-footer-reason">{refused ? tr("agents.fileErrorValue", { error: refused }) : `${tr("agents.notSavedYet")} · ${held}`}</span>
+                    <Button size="sm" variant="ghost" disabled={saving} onClick={() => discardAgentSettings(agent)}>{tr("agents.discardChanges")}</Button>
+                    {refused && <Button size="sm" variant="primary" busy={saving} disabled={saving} onClick={() => save(true)}>{tr("common.retry")}</Button>}
+                  </div>
+                ) : undo && (
+                  <div className="agent-footer" data-quiet>
+                    <span className="agent-footer-reason"><Icon icon={CheckIcon} size="sm" />{tr("agents.saved")}</span>
+                    <Button size="sm" variant="ghost" onClick={() => void undoAgentSettings(agent, onTokens)}>{tr("agents.undo")}</Button>
+                  </div>
+                )}
+              </div>
             )}
           />
         )}

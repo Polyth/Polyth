@@ -61,9 +61,12 @@ export interface StandingViews {
   current: string;
   /** The view that stands beside the conversation: on a phone a swipe leads there and back. */
   beside?: string;
+  /** The view behind ⋯, in place of a menu. ⋯ opens and closes it; the other tucked views are pages under it, whose Back leads
+   *  to it. Where the conversation has room it stands beside it, as History does. */
+  more?: string;
   onChange(id: string): void;
-  /** The page of any other view. */
-  render(id: string): ReactNode;
+  /** The page of any other view; `beside`: it stands beside the conversation, under the head that names who this is. */
+  render(id: string, beside: boolean): ReactNode;
 }
 
 export interface StandingHistoryOptions {
@@ -144,7 +147,7 @@ export interface StandingProps {
   /** It waits for the person. */
   waits?: boolean;
   views?: StandingViews;
-  /** The menu behind ⋯. */
+  /** The menu behind ⋯, when no view stands there (`views.more`). */
   menu?: readonly MenuEntry[];
   history?: StandingHistoryOptions;
   /** Put the owner's open matters into today, or take out what they already show. */

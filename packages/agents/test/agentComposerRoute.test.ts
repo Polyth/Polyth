@@ -127,13 +127,16 @@ async function agentPage(start: ScheduleTaskDto, patch: (body: Record<string, un
       await act(async () => { (header.context!.onSelectHarness as (next: HarnessSelection) => void)({ mode: "pinned", harnessId: id }); await delay(0); });
       await act(async () => { this.trigger()!.click(); await delay(20); });
     },
-    async open(view: string) {
-      await act(async () => { container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((candidate) => candidate.textContent?.startsWith(view))!;
-      await act(async () => { item.click(); await delay(40); });
+    /** One row of the page behind the three dots. */
+    async open(part: string) {
+      const more = container.querySelector<HTMLButtonElement>(".standing-more-sign")!;
+      if (more.getAttribute("aria-expanded") !== "true") await act(async () => { more.click(); await delay(40); });
+      const head = container.querySelector<HTMLButtonElement>(`[data-part="${part}"] .agent-fold-head`)!;
+      if (head.getAttribute("aria-expanded") !== "true") await act(async () => { head.click(); await delay(40); });
     },
     async talk() {
-      await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="Conversation"]')!.click(); await delay(40); });
+      const more = container.querySelector<HTMLButtonElement>(".standing-more-sign")!;
+      if (more.getAttribute("aria-expanded") === "true") await act(async () => { more.click(); await delay(40); });
     },
     async type(selector: string, value: string) {
       const field = container.querySelector<HTMLTextAreaElement>(selector)!;
@@ -147,7 +150,7 @@ async function agentPage(start: ScheduleTaskDto, patch: (body: Record<string, un
   };
 }
 
-const settingSwitch = (root: ParentNode) => root.querySelector<HTMLButtonElement>('.agent-composer-route [role="switch"]');
+const settingSwitch = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[data-part="model"] [role="switch"]');
 const button = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === name);
 
 test("the setting is kept by create and update, comes back in the list, and is absent until asked for", async (t) => {
@@ -203,21 +206,19 @@ test("another harness lets go of the model it cannot run", () => {
   assert.deepEqual(routeWithModel(route, undefined), { harness: { mode: "pinned", harnessId: "claude-code" } }, "the default model of the same harness");
 });
 
-test("off, the composer is as lean as before; the setting turned on and saved brings the picker with the agent's route", async () => {
+test("off, the composer is as lean as before; the setting turned on brings the picker with the agent's route", async () => {
   const page = await agentPage(agent());
   try {
     assert.ok(page.container.querySelector(".lean-composer"));
     assert.equal(page.trigger(), null);
     assert.equal(page.container.querySelector(".lean-composer-controls"), null, "no row is kept for it");
 
-    await page.open("Settings");
+    await page.open("model");
     const toggle = settingSwitch(page.container)!;
     assert.ok(toggle, "it stands in the ordinary settings");
     assert.equal(toggle.getAttribute("aria-checked"), "false");
-    await act(async () => { toggle.click(); await delay(10); });
-    assert.equal(page.patches().length, 0, "settings are saved with their button");
-    await act(async () => { button(page.container, "Apply to next runs")!.click(); await delay(60); });
-    assert.equal(page.patches().at(-1)!.composerRoute, true);
+    await act(async () => { toggle.click(); await delay(60); });
+    assert.deepEqual(page.patches(), [{ composerRoute: true }], "it saves itself, alone");
     assert.equal(page.saved().composerRoute, true);
     assert.equal(settingSwitch(page.container)!.getAttribute("aria-checked"), "true");
 
@@ -246,7 +247,7 @@ test("a model or a harness chosen in the composer is the agent's saved route, in
     assert.equal(page.saved().model!.modelID, "gpt-codex");
     assert.equal(page.saved().composerRoute, true);
 
-    await page.open("Settings");
+    await page.open("model");
     assert.match(page.container.querySelector(".agent-model")!.textContent ?? "", /GPT Codex/);
   } finally { await page.close(); }
 });
@@ -292,16 +293,41 @@ test("quick choices are saved in their order, and the last one stays", async () 
 test("settings left unsaved follow the route chosen in the composer instead of undoing it", async () => {
   const page = await agentPage(agent({ composerRoute: true }));
   try {
-    await page.open("Settings");
+    await page.open("charter");
     await page.type(".agent-charter", "Check stock twice.");
     await page.talk();
     await page.pickModel("Claude Sonnet");
     await page.settle();
-    await page.open("Settings");
+    await page.open("model");
     await page.settle();
     assert.match(page.container.querySelector(".agent-model")!.textContent ?? "", /Claude Sonnet/);
-    await act(async () => { button(page.container, "Apply to next runs")!.click(); await delay(60); });
+    await page.open("charter");
+    await act(async () => { button(page.container, "Done")!.click(); await delay(60); });
+    assert.deepEqual(page.patches().at(-1), { prompt: "Check stock twice." }, "the route is not sent again");
     assert.equal(page.saved().prompt, "Check stock twice.");
+    assert.equal(page.saved().model!.modelID, "sonnet");
+  } finally { await page.close(); }
+});
+
+test("a change the server refused follows the composer's route and is still not sent by itself", async () => {
+  let refused = false;
+  const page = await agentPage(agent({ composerRoute: true }), () => {
+    if (refused) return undefined;
+    refused = true;
+    return Promise.resolve(response({ error: "boom", message: "Scheduler is busy." }, 500));
+  });
+  try {
+    await page.open("notify");
+    await act(async () => { page.container.querySelector<HTMLInputElement>('[data-part="notify"] input[value="off"]')!.click(); await delay(60); });
+    assert.match(page.container.querySelector(".agent-saved")!.textContent ?? "", /Scheduler is busy/);
+    await page.talk();
+    await page.pickModel("Claude Sonnet");
+    await page.settle(80);
+    assert.equal(page.patches().length, 2, "the refused change and the route");
+    await page.open("notify");
+    assert.match(page.container.querySelector(".agent-saved")!.textContent ?? "", /Scheduler is busy/);
+    await act(async () => { button(page.container, "Retry")!.click(); await delay(60); });
+    assert.deepEqual(page.patches().at(-1), { notify: "off" }, "the route is not sent again");
     assert.equal(page.saved().model!.modelID, "sonnet");
   } finally { await page.close(); }
 });
@@ -310,7 +336,8 @@ test("a repository agent's route is its file's: neither the setting nor the pick
   const page = await agentPage(agent({ composerRoute: true, source: "loop-file", sourcePath: ".agents/agents/stock.md", trustState: "trusted-current-version" } as Partial<ScheduleTaskDto>));
   try {
     assert.equal(page.trigger(), null);
-    await page.open("Settings");
+    await page.open("charter");
+    assert.ok(page.container.querySelector('[data-part="model"]'), "the model is told");
     assert.equal(settingSwitch(page.container), null);
   } finally { await page.close(); }
 });

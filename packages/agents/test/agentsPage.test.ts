@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { Window } from "happy-dom";
@@ -57,6 +57,10 @@ const { resetAgentStreams } = await import("../widgets/agentStanding.ts");
 
 const delay = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// A failed test leaves its page behind, and the next one would press its buttons.
+const left = new Set<() => Promise<void>>();
+afterEach(async () => { for (const unmount of [...left]) await unmount(); });
+
 async function mounted(component: ReactNode) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -65,13 +69,13 @@ async function mounted(component: ReactNode) {
     root.render(component);
     await delay(20);
   });
-  return {
-    container,
-    unmount: async () => {
-      await act(async () => { root.unmount(); });
-      container.remove();
-    },
+  const unmount = async () => {
+    left.delete(unmount);
+    await act(async () => { root.unmount(); });
+    container.remove();
   };
+  left.add(unmount);
+  return { container, unmount };
 }
 
 /** The agents' page as the host shows it: navigation in and out of it goes
@@ -174,18 +178,19 @@ const buttonNamed = (root: ParentNode, name: string | RegExp): HTMLButtonElement
     return typeof name === "string" ? label === name : name.test(label);
   });
 
-/** Settings start simple; the switch shows the advanced parts. */
-async function showAdvanced(root: ParentNode): Promise<void> {
-  const toggle = root.querySelector<HTMLButtonElement>('.agent-advanced-switch [role="switch"]')!;
-  if (toggle.getAttribute("aria-checked") !== "true") await act(async () => { toggle.click(); await delay(10); });
+/** A row of the settings, opened: "Fine-tuning" first when the row stands in it. */
+async function openRow(root: ParentNode, part: string): Promise<HTMLElement> {
+  const row = () => root.querySelector<HTMLElement>(`.agent-fold[data-part="${part}"]`);
+  if (!row()) await act(async () => { root.querySelector<HTMLButtonElement>(".agent-fine > .agent-fold-title > button")!.click(); await delay(10); });
+  const head = row()!.querySelector<HTMLButtonElement>(".agent-fold-head")!;
+  if (head.getAttribute("aria-expanded") !== "true") await act(async () => { head.click(); await delay(10); });
+  return row()!;
 }
 
-/** An agent's Memory or Settings: views of its page, opened from the three dots. */
-async function openAgentPart(root: ParentNode, name: string): Promise<void> {
-  await act(async () => { root.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
-  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((candidate) => candidate.textContent?.startsWith(name))!;
-  assert.ok(item, `the page's menu offers ${name}`);
-  await act(async () => { item.click(); await delay(30); });
+/** The page behind an agent's three dots, or a page that opens from it. */
+async function openAgentPart(root: ParentNode, name: "Settings" | "Memory"): Promise<void> {
+  await act(async () => { root.querySelector<HTMLButtonElement>(".standing-more-sign")!.click(); await delay(30); });
+  if (name === "Memory") await act(async () => { root.querySelector<HTMLButtonElement>('[data-leads="memory"]')!.click(); await delay(30); });
 }
 
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -313,14 +318,12 @@ test("a template becomes an active agent in two interactions, and its page opens
 
   await act(async () => { buttonNamed(view.container, /Nightly release captain/)!.click(); await delay(20); });
   assert.equal(page.opened.at(-1)?.resource, "new", "a new agent opens on its own page");
-  const name = view.container.querySelector<HTMLInputElement>(".agent-section[data-section=identity] input");
+  const name = (await openRow(view.container, "look")).querySelector<HTMLInputElement>("input");
   assert.equal(name?.value, "Nightly release captain", "the template fills the form");
   assert.equal(view.container.querySelector(".agents-bar-title")?.textContent, "Nightly release captain", "the page is titled by the draft");
   assert.equal(document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA", false,
     "no field takes focus on open");
-  assert.equal(view.container.querySelectorAll(".agent-section-head, .agent-event-toggle, .agent-section-body[hidden]").length, 0,
-    "no section folds: every field is in view");
-  assert.ok(view.container.querySelector(".agent-section[data-section=wakes] .agent-section-lead"), "each section says what it decides");
+  assert.match(view.container.querySelector('[data-part="when"] .agent-fold-value')?.textContent ?? "", /02:30|2:30/, "a folded row says what it is set to");
 
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(30); });
   const created = server.writes.find((write) => write.url === "/api/schedule")!;
@@ -347,7 +350,7 @@ test("the nightly release captain template is nightly, activatable, and charters
   await act(async () => { await delay(30); });
 
   await act(async () => { buttonNamed(view.container, /Nightly release captain/)!.click(); await delay(20); });
-  const name = view.container.querySelector<HTMLInputElement>(".agent-section[data-section=identity] input");
+  const name = (await openRow(view.container, "look")).querySelector<HTMLInputElement>("input");
   assert.equal(name?.value, "Nightly release captain", "the template fills the form");
   assert.equal(buttonNamed(view.container, "Activate")?.disabled, false,
     "the template draft is activatable without editing anything");
@@ -388,7 +391,7 @@ test("the nightly bug triage template is nightly, triages private reports and ke
 
   assert.ok(buttonNamed(view.container, /Nightly bug triage/), "the empty home offers the template next to the captain");
   await act(async () => { buttonNamed(view.container, /Nightly bug triage/)!.click(); await delay(20); });
-  const name = view.container.querySelector<HTMLInputElement>(".agent-section[data-section=identity] input");
+  const name = (await openRow(view.container, "look")).querySelector<HTMLInputElement>("input");
   assert.equal(name?.value, "Nightly bug triage", "the template fills the form");
   assert.equal(buttonNamed(view.container, "Activate")?.disabled, false,
     "the template draft is activatable without editing anything");
@@ -450,7 +453,7 @@ test("drafting from a description pre-fills the form, and missing fields explain
   assert.equal(request.body.projectId, "ag-draft");
   assert.equal(request.body.description, "Every morning summarise the repo");
   assert.match(view.container.textContent ?? "", /Drafted from your description/);
-  const name = view.container.querySelector<HTMLInputElement>(".agent-section[data-section=identity] input")!;
+  const name = (await openRow(view.container, "look")).querySelector<HTMLInputElement>("input")!;
   assert.equal(name.value, "Morning digest");
 
   await act(async () => { typeInto(name, ""); await delay(0); });
@@ -471,7 +474,7 @@ test("an unusable draft says so and offers to fill the agent in by hand", async 
   await act(async () => { buttonNamed(view.container, "Draft the agent")!.click(); await delay(30); });
   assert.match(view.container.textContent ?? "", /could not be used/);
   await act(async () => { buttonNamed(view.container, "Fill in by hand")!.click(); await delay(10); });
-  const charter = view.container.querySelector<HTMLTextAreaElement>(".agent-charter textarea, textarea.agent-charter")!;
+  const charter = (await openRow(view.container, "charter")).querySelector<HTMLTextAreaElement>("textarea")!;
   assert.equal(charter.value, "Watch the deploys", "the description becomes the starting instructions");
   await view.unmount();
 });
@@ -506,7 +509,7 @@ test("the day of month can be cleared while typing in the wake section", async (
   const view = await mounted(agentsPage().element);
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Dependency watch/)!.click(); await delay(20); });
-  const wakes = view.container.querySelector(".agent-section[data-section=wakes]")!;
+  const wakes = await openRow(view.container, "when");
   const monthly = [...wakes.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Monthly");
   await act(async () => { monthly?.click(); await delay(0); });
   const day = wakes.querySelector<HTMLInputElement>("input.planner-day-input")!;
@@ -526,7 +529,7 @@ test("an event wake is added from the menu, previews the last day and is saved w
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Troubleshooter/)!.click(); await delay(20); });
 
-  const wakes = view.container.querySelector(".agent-section[data-section=wakes]")!;
+  const wakes = await openRow(view.container, "wakes");
   await act(async () => { buttonNamed(wakes, "Add a wake")!.click(); await delay(20); });
   const failed = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /session in this project fails/.test(item.textContent ?? ""));
   assert.ok(failed, "the menu offers a session-failed wake");
@@ -686,8 +689,10 @@ test("an agent's settings say where the level applies", async () => {
   const view = await mounted(agentsPage("agent-level").element);
   await act(async () => { await delay(30); });
   await openAgentPart(view.container, "Settings");
-  assert.match(view.container.textContent ?? "", /Applies to every new session of this agent/);
-  assert.match(view.container.textContent ?? "", /Auto-approve/);
+  const allowed = await openRow(view.container, "allowed");
+  assert.match(allowed.textContent ?? "", /Applies to every new session of this agent/);
+  assert.match(allowed.textContent ?? "", /Auto-approve/);
+  assert.equal(allowed.querySelector<HTMLInputElement>("input:checked")!.value, "routine");
   await view.unmount();
 });
 
@@ -761,11 +766,11 @@ test("pausing an agent shows Paused at once and restores it when the server refu
   const phase = () => view.container.querySelector(".agent-screen")?.getAttribute("data-phase");
   await act(async () => { await delay(30); });
   assert.equal(phase(), "idle");
-  await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(10); });
-  const pause = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Pause wakes")!;
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".standing-more-sign")!.click(); await delay(10); });
+  const pause = buttonNamed(view.container, "Pause")!;
   await act(async () => { pause.click(); await delay(20); });
   assert.equal(phase(), "paused", "paused before the server answers");
-  assert.ok(buttonNamed(view.container, "Resume checks"), "the paused entry offers to resume checks");
+  assert.ok(buttonNamed(view.container, "Resume"), "the same place offers to resume");
   await act(async () => { refuse(); await delay(30); });
   assert.equal(pauses.length, 1, "sent once");
   assert.equal(phase(), "idle", "restored after the refusal");
@@ -781,7 +786,8 @@ test("a webhook wake shows its URL once after saving, and integration sources ar
   const view = await mounted(agentsPage().element);
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Troubleshooter/)!.click(); await delay(20); });
-  const wakes = () => view.container.querySelector(".agent-section[data-section=wakes]")!;
+  const wakes = () => view.container.querySelector('[data-part="wakes"]')!;
+  await openRow(view.container, "wakes");
   await act(async () => { buttonNamed(wakes(), "Add a wake")!.click(); await delay(20); });
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   assert.ok(items.some((item) => /When Monitoring reports/.test(item.textContent ?? "")), "registered sources are offered");
@@ -790,8 +796,8 @@ test("a webhook wake shows its URL once after saving, and integration sources ar
 
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(40); });
   // The new agent's page opens on Settings so the one-time URL is in view.
-  assert.equal(view.container.querySelector(".standing-status")?.textContent, "Settings", "the page opens on Settings");
-  assert.ok(view.container.querySelector(".agent-section[data-section=wakes] .agent-hook"), "the one-time URL is on the page");
+  assert.equal(view.container.querySelector(".standing-more-sign")?.getAttribute("aria-expanded"), "true", "the page opens on Settings");
+  assert.ok(view.container.querySelector('[data-part="wakes"] .agent-hook'), "the one-time URL is on the page");
   const hook = view.container.querySelector(".agent-hook")!;
   assert.match(hook.querySelector("code")!.textContent ?? "", /\/hooks\/schedule\/tok_x{40}$/);
   assert.match(hook.textContent ?? "", /shown only once/);
@@ -831,7 +837,7 @@ test("Edit as a file mirrors the form both ways and blocks saving while the file
   const view = await mounted(agentsPage().element);
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Nightly release captain/)!.click(); await delay(20); });
-  await showAdvanced(view.container);
+  await openRow(view.container, "file");
   await act(async () => { buttonNamed(view.container, "Edit as a file")!.click(); await delay(10); });
   const text = view.container.querySelector<HTMLTextAreaElement>(".agent-file textarea")!;
   assert.match(text.value, /^---\nformat: agent\/v1\nid: nightly-release-captain\nname: Nightly release captain\n/);
@@ -857,12 +863,10 @@ test("the dry run lists the latest events and why each would or would not wake t
   const view = await mounted(agentsPage().element);
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Troubleshooter/)!.click(); await delay(20); });
-  const wakes = view.container.querySelector(".agent-section[data-section=wakes]")!;
+  const wakes = await openRow(view.container, "wakes");
   await act(async () => { buttonNamed(wakes, "Add a wake")!.click(); await delay(20); });
   const failed = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /session in this project fails/.test(item.textContent ?? ""))!;
   await act(async () => { failed.click(); await delay(500); });
-  assert.equal(wakes.querySelector(".agent-dry-run-events") === null, true, "simple settings keep to the one-line preview");
-  await showAdvanced(view.container);
   const dry = wakes.querySelector(".agent-dry-run-events")!;
   const lines = [...dry.querySelectorAll("li")].map((li) => li.textContent ?? "");
   assert.match(lines[0]!, /Deploy staging.*would wake the agent/);
@@ -879,11 +883,10 @@ test("a wake script is written, tested on recent events and saved with the wake"
   const view = await mounted(agentsPage().element);
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Troubleshooter/)!.click(); await delay(20); });
-  const wakes = view.container.querySelector(".agent-section[data-section=wakes]")!;
+  const wakes = await openRow(view.container, "wakes");
   await act(async () => { buttonNamed(wakes, "Add a wake")!.click(); await delay(20); });
   const failed = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /session in this project fails/.test(item.textContent ?? ""))!;
   await act(async () => { failed.click(); await delay(20); });
-  await showAdvanced(view.container);
   await act(async () => { wakes.querySelector<HTMLButtonElement>(".agent-script-toggle")!.click(); await delay(10); });
   const editor = wakes.querySelector<HTMLTextAreaElement>(".agent-script textarea")!;
   assert.match(editor.placeholder, /return \{ action: "run"/, "the placeholder shows a working example");
@@ -908,9 +911,8 @@ test("backup models are added, ordered and saved; Full access is chosen with a w
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Troubleshooter/)!.click(); await delay(20); });
 
-  const identity = () => view.container.querySelector(".agent-section[data-section=identity]")!;
-  assert.equal(buttonNamed(identity(), "Add backup model") === undefined, true, "backups are an advanced setting");
-  await showAdvanced(view.container);
+  const identity = () => view.container.querySelector('[data-part="model"]')!;
+  await openRow(view.container, "model");
   await act(async () => { buttonNamed(identity(), "Add backup model")!.click(); await delay(20); });
   assert.equal(identity().querySelectorAll(".agent-backup").length, 1);
   assert.equal(buttonNamed(view.container, "Activate")!.disabled, true, "an empty backup blocks saving");
@@ -919,23 +921,25 @@ test("backup models are added, ordered and saved; Full access is chosen with a w
   assert.equal(identity().querySelectorAll(".agent-backup").length, 0);
 
   // Two complete backups through the file view, then reordered in the form.
+  await openRow(view.container, "file");
   await act(async () => { buttonNamed(view.container, "Edit as a file")!.click(); await delay(10); });
   const text = view.container.querySelector<HTMLTextAreaElement>(".agent-file textarea")!;
   const backups = 'fallbackModels: [{"model":"openai/gpt-5","harness":"codex"},{"model":"anthropic/claude-sonnet","harness":"claude"}]';
   await act(async () => { typeInto(text, text.value.replace(/\n---\n/, `\n${backups}\n---\n`)); await delay(10); });
   assert.equal(view.container.querySelector(".agent-file-error"), null);
   await act(async () => { buttonNamed(view.container, "Edit as a form")!.click(); await delay(20); });
+  await openRow(view.container, "model");
   assert.equal(identity().querySelectorAll(".agent-backup").length, 2);
   assert.equal(buttonNamed(identity(), "Move up: Backup 1")!.disabled, true);
   await act(async () => { buttonNamed(identity(), "Move down: Backup 1")!.click(); await delay(10); });
 
-  const abilities = view.container.querySelector(".agent-section[data-section=skills]")!;
-  const trigger = [...abilities.querySelectorAll<HTMLButtonElement>("button[aria-haspopup]")].find((button) => /Project default/.test(button.textContent ?? ""))!;
-  await act(async () => { trigger.click(); await delay(20); });
-  const full = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => /Full access/.test(option.textContent ?? ""));
-  assert.ok(full, "Full access is offered");
-  await act(async () => { full!.click(); await delay(20); });
-  assert.match(abilities.textContent ?? "", /run any command, change files and use the network without asking/);
+  const allowed = await openRow(view.container, "allowed");
+  const full = () => allowed.querySelector<HTMLInputElement>('input[value="all"]')!;
+  await act(async () => { full().click(); await delay(20); });
+  assert.match(allowed.textContent ?? "", /run any command, change files and use the network without asking/);
+  assert.equal(full().checked, false, "it is not chosen before the person confirms");
+  await act(async () => { buttonNamed(allowed, "Allow everything")!.click(); await delay(20); });
+  assert.equal(full().checked, true);
 
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(30); });
   const created = server.writes.find((write) => write.url === "/api/schedule")!;
@@ -947,26 +951,111 @@ test("backup models are added, ordered and saved; Full access is chosen with a w
   await view.unmount();
 });
 
-test("settings start simple and the advanced switch shows memory, limits and backups; the choice is remembered", async () => {
+test("settings are folded rows, one open at a time; fine-tuning opens on demand and is remembered", async () => {
   resetRegistry();
+  localStorage.removeItem("polyth.agents.advancedSettings");
   seedProject("ag-simple", "Simple");
   activateProject("ag-simple");
   fakeServer();
   const view = await mounted(agentsPage().element);
   await act(async () => { await delay(30); });
   await act(async () => { buttonNamed(view.container, /Nightly release captain/)!.click(); await delay(20); });
-  const sections = () => [...view.container.querySelectorAll(".agent-section")].map((section) => section.getAttribute("data-section"));
-  assert.deepEqual(sections(), ["identity", "charter", "wakes", "reports", "skills"]);
-  assert.equal(buttonNamed(view.container, "Edit as a file") === undefined, true, "the file view is an advanced tool");
-  assert.ok(buttonNamed(view.container, "Show advanced settings"), "simple settings end on what more there is");
-  await act(async () => { buttonNamed(view.container, "Show advanced settings")!.click(); await delay(10); });
-  assert.deepEqual(sections(), ["identity", "charter", "wakes", "reports", "skills", "context", "budget"]);
-  assert.ok(buttonNamed(view.container, "Edit as a file"));
+  const rows = () => [...view.container.querySelectorAll<HTMLElement>(".agent-fold")].map((row) => row.dataset.part);
+  const open = () => [...view.container.querySelectorAll<HTMLElement>(".agent-fold")].filter((row) => row.querySelector(".agent-fold-panel")).map((row) => row.dataset.part);
+  assert.deepEqual(rows(), ["look", "charter", "when", "model", "allowed", "notify"]);
+  assert.deepEqual(open(), [], "nothing is open: every row says its value");
+  await openRow(view.container, "when");
+  await openRow(view.container, "notify");
+  assert.deepEqual(open(), ["notify"], "one opens, the other closes");
+  await openRow(view.container, "limits");
+  assert.deepEqual(rows(), ["look", "charter", "when", "model", "allowed", "notify", "wakes", "memory", "failures", "limits", "file"]);
   assert.equal(localStorage.getItem("polyth.agents.advancedSettings"), "1");
   await view.unmount();
 });
 
-test("a saved webhook wake whose address is gone gets a new one, and unsaved edits stay unsaved", async () => {
+/** A saved agent with its settings page open. */
+async function settingsOf(project: string, extra: Partial<ScheduleTaskDto> = {}) {
+  resetRegistry();
+  seedProject(project, "Settings");
+  activateProject(project);
+  const id = `agent-${project}`;
+  const server = fakeServer([{ ...taskFor(project, "Watch the prices."), id, title: "Price watcher", runs: 1, ...extra }]);
+  const view = await mounted(agentsPage(id).element);
+  await act(async () => { await delay(30); });
+  await openAgentPart(view.container, "Settings");
+  const patches = () => server.writes.filter((write) => write.url === `/api/schedule/${id}`).map((write) => write.body);
+  const saved = () => view.container.querySelector(".agent-saved")?.textContent ?? "";
+  return { view, patches, saved };
+}
+
+test("a choice in the settings is saved at once, alone, and can be taken back", async (t) => {
+  const { view, patches, saved } = await settingsOf("ag-auto");
+  t.after(() => view.unmount());
+  const notify = await openRow(view.container, "notify");
+  await act(async () => { notify.querySelector<HTMLInputElement>('input[value="off"]')!.click(); await delay(40); });
+  assert.deepEqual(patches(), [{ notify: "off" }], "only what was changed is sent");
+  assert.match(saved(), /Saved/);
+  await act(async () => { buttonNamed(view.container.querySelector(".agent-saved")!, "Undo")!.click(); await delay(40); });
+  assert.equal(patches().length, 2);
+  assert.notEqual(patches()[1]!.notify, "off");
+  assert.equal(view.container.querySelector<HTMLInputElement>('[data-part="notify"] input[value="off"]')!.checked, false);
+});
+
+test("a name is saved when the field is left, instructions only when confirmed, full access only when agreed to", async (t) => {
+  const { view, patches } = await settingsOf("ag-words");
+  t.after(() => view.unmount());
+  const name = (await openRow(view.container, "look")).querySelector<HTMLInputElement>("input")!;
+  await act(async () => { name.focus(); typeInto(name, "Price guard"); await delay(20); });
+  assert.deepEqual(patches(), [], "nothing is sent while it is being typed");
+  await act(async () => { name.blur(); await delay(40); });
+  assert.deepEqual(patches(), [{ title: "Price guard" }]);
+
+  const words = () => view.container.querySelector<HTMLTextAreaElement>('[data-part="charter"] textarea')!;
+  await openRow(view.container, "charter");
+  await act(async () => { words().focus(); typeInto(words(), "Watch the prices twice."); words().blur(); await delay(40); });
+  assert.equal(patches().length, 1, "leaving the field does not save half a thought");
+  assert.ok(view.container.querySelector(".standing-actions[data-marked]"), "the sign of the page is marked");
+  await openRow(view.container, "when");
+  await openRow(view.container, "charter");
+  assert.equal(words().value, "Watch the prices twice.", "the words wait in the closed row");
+  await act(async () => { buttonNamed(view.container.querySelector('[data-part="charter"]')!, "Done")!.click(); await delay(40); });
+  assert.deepEqual(patches()[1], { prompt: "Watch the prices twice." });
+
+  const allowed = await openRow(view.container, "allowed");
+  await act(async () => { allowed.querySelector<HTMLInputElement>('input[value="all"]')!.click(); await delay(40); });
+  assert.equal(patches().length, 2, "a press alone gives nothing away");
+  await act(async () => { buttonNamed(allowed, "Allow everything")!.click(); await delay(40); });
+  assert.deepEqual(patches()[2], { permissions: "all" });
+});
+
+test("a refused change stays on the page, says why and is sent again or dropped", async (t) => {
+  const { view, saved } = await settingsOf("ag-refuse");
+  t.after(() => view.unmount());
+  const served = globalThis.fetch;
+  let refuse = true;
+  let asked = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== "PATCH") return served(input, init);
+    asked += 1;
+    return refuse ? response({ error: "Scheduler is busy" }, 409) : served(input, init);
+  }) as typeof fetch;
+  const notify = await openRow(view.container, "notify");
+  const off = () => notify.querySelector<HTMLInputElement>('input[value="off"]')!;
+  await act(async () => { off().click(); await delay(40); });
+  assert.match(saved(), /Scheduler is busy/);
+  assert.equal(off().checked, true, "the choice is still there");
+  assert.equal(asked, 1, "it is not sent again by itself");
+  await act(async () => { buttonNamed(view.container, "Discard changes")!.click(); await delay(20); });
+  assert.equal(off().checked, false);
+  assert.equal(saved(), "");
+  await act(async () => { off().click(); await delay(40); });
+  refuse = false;
+  await act(async () => { buttonNamed(view.container, "Retry")!.click(); await delay(40); });
+  assert.match(saved(), /Saved/);
+  assert.equal(asked, 3);
+});
+
+test("a saved webhook wake whose address is gone gets a new one, and nothing else is saved with it", async () => {
   resetRegistry();
   seedProject("ag-renew", "Renew");
   activateProject("ag-renew");
@@ -978,12 +1067,12 @@ test("a saved webhook wake whose address is gone gets a new one, and unsaved edi
   const view = await mounted(agentsPage("agent-renew").element);
   await act(async () => { await delay(30); });
   await openAgentPart(view.container, "Settings");
+  await openRow(view.container, "wakes");
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".agent-wake-title")!.click(); await delay(10); });
   const hook = () => view.container.querySelector(".agent-hook")!;
   assert.match(hook().textContent ?? "", /shown only once/);
   assert.match(hook().textContent ?? "", /POST/, "it says how to call the address");
 
-  const name = view.container.querySelector<HTMLInputElement>(".agent-section[data-section=identity] input")!;
-  await act(async () => { typeInto(name, "Deploy guard"); await delay(0); });
   await act(async () => { buttonNamed(hook(), "Get a new address")!.click(); await delay(10); });
   await act(async () => { resolveAlert(true); await delay(30); });
   const patch = server.writes.find((write) => write.url === "/api/schedule/agent-renew")!;
@@ -992,7 +1081,5 @@ test("a saved webhook wake whose address is gone gets a new one, and unsaved edi
   assert.equal(sent.id, "webhook-r2", "a new id issues a new address");
   assert.equal(sent.hasToken, undefined);
   assert.match(hook().querySelector("code")!.textContent ?? "", /\/hooks\/schedule\/tok_y{40}$/);
-  assert.equal(name.value, "Deploy guard", "the unsaved name is still there");
-  assert.match(view.container.querySelector(".agent-footer")?.textContent ?? "", /Unsaved changes/i);
   await view.unmount();
 });

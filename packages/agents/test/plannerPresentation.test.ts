@@ -43,7 +43,7 @@ test("project picking delegates to the shared canonical project picker", async (
 
 test("the agent editor offers the composer's harness and model execution picker", async () => {
   const editor = await read("../widgets/AgentEditor.tsx");
-  assert.match(editor, /import ModelPicker from "@polyth\/models\/model-picker"/);
+  assert.match(editor, /import ModelPicker, \{ modelChipDisplay \} from "@polyth\/models\/model-picker"/);
   assert.match(editor, /slot="modelPicker\.header"/);
 });
 

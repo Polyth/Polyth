@@ -42,7 +42,7 @@
   background: var(--standing-surface);
   color: var(--text);
 }
-.standing-head { flex: none; padding-block-start: max(var(--space-3), var(--safe-top, 0px)); }
+.standing-head { position: relative; flex: none; padding-block-start: max(var(--space-3), var(--safe-top, 0px)); }
 .standing-head-inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -445,6 +445,12 @@
 .standing-side-head { display: flex; flex: none; align-items: center; justify-content: space-between; min-block-size: calc(max(var(--control-h), var(--hit-min)) + var(--space-2)); }
 .standing-side-head > .ui-icon-btn { margin-inline-end: calc(var(--space-3) * -1); }
 .standing-side-title { margin: 0; font-size: var(--font-window-title); font-weight: 650; }
+/* The page behind ⋯ is worked in, not only read: a little wider than what is looked up. */
+.standing-side[data-more] { inline-size: calc(clamp(21rem, 40%, 26rem) + var(--page-lane-inline-end, 0px)); padding-block-start: var(--space-2); }
+.standing-more-head { display: flex; align-items: center; gap: var(--space-1); min-block-size: max(var(--control-h), var(--hit-min)); }
+.standing-more-head > h2 { margin: 0; font-size: var(--font-window-title); font-weight: 650; }
+.standing-more-back { margin-inline-start: calc(var(--space-3) * -1); }
+.standing-more-back > svg:dir(rtl) { scale: -1 1; }
 .standing-history { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
 .sheet-body > .standing-history { padding: 0 var(--space-2) var(--space-4); }
 /* As tall with two results as with twenty: it does not jump while one types. */

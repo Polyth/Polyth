@@ -1,0 +1,142 @@
+/* The page behind an agent's three dots, and the same rows for a new agent:
+   what can be done, then what it is set to. Lines part the rows; nothing here
+   has a plate of its own. */
+.agents-page {
+  --agent-fold-lead: calc(var(--icon-lg) + var(--space-4));
+  --agent-fold-line: 1px solid var(--surface-divider);
+}
+.agent-editor { display: flex; flex-direction: column; min-inline-size: 0; }
+.agent-editor :is(.agent-field-error, .agent-control-note p) { margin: 0; }
+.agent-editor .agent-field-error { color: var(--red); font-size: var(--agents-hint); line-height: 1.45; }
+
+/* Bare words and signs: a shared button's hover and press plates are not theirs. */
+.agent-editor :is(.agent-fold-head, .agent-wake-title, .agent-act):active:where(:not(:disabled)) { background: none; box-shadow: none; }
+@media (hover: hover) { .agent-editor :is(.agent-fold-head, .agent-wake-title, .agent-act):hover:where(:not(:disabled)) { background: none; box-shadow: none; } }
+
+/* ---- a row ---------------------------------------------------------------- */
+.agent-folds { min-inline-size: 0; }
+.agent-folds + .agent-folds { margin-block-start: var(--space-5); padding-block-start: var(--space-2); border-block-start: var(--agent-fold-line); }
+.agent-folds > :is(.agent-fold, .agent-row) + :is(.agent-fold, .agent-row) { border-block-start: var(--agent-fold-line); }
+.agent-fold-title { margin: 0; font: inherit; }
+.agent-fold-head {
+  display: grid;
+  grid-template-columns: var(--icon-lg) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: calc(var(--control-h-lg) + var(--space-3));
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.agent-fold-head > .ui-icon { color: var(--text-dim); }
+.agent-fold-head > .agent-fold-sign, .agent-wake-title > .agent-fold-sign { color: var(--muted); transition: rotate var(--motion-normal) var(--motion-ease); }
+:is(.agent-fold-head, .agent-wake-title)[aria-expanded="true"] > .agent-fold-sign { rotate: 180deg; }
+.agent-control-who > .agent-fold-title > [aria-expanded="false"] > .agent-fold-sign { rotate: none; }
+.agent-row > .agent-fold-sign:dir(rtl) { scale: -1 1; }
+.agent-fold-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
+@media (hover: hover) { .agent-fold-head:hover:where(:not(:disabled)) > .agent-fold-sign { color: var(--text); } }
+.agent-fold-words { display: grid; min-inline-size: 0; }
+.agent-fold-label { color: var(--muted); font-size: var(--agents-hint); line-height: 1.4; }
+.agent-fold-value {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--font-body);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The finer ones, and the ones that lead away: a name, and its value at the end of the line while it fits. */
+.agent-fold[data-line] .agent-fold-head, .agent-row, .agent-fine > .agent-fold-title > .agent-fold-head { min-block-size: var(--control-h-lg); }
+:is(.agent-fold[data-line], .agent-row, .agent-fine > .agent-fold-title) .agent-fold-words { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); }
+:is(.agent-fold[data-line], .agent-row, .agent-fine > .agent-fold-title) .agent-fold-label { color: inherit; font-size: var(--font-body); }
+:is(.agent-fold[data-line], .agent-row, .agent-fine > .agent-fold-title) .agent-fold-value { font-size: var(--agents-hint); }
+:is(.agent-row .agent-fold-value, .agent-fold-value[data-standard]) { color: var(--muted); }
+.agent-fine > .agent-fold-title .agent-fold-label { font-weight: 600; }
+.agent-row[data-danger], .agent-row[data-danger] > .ui-icon { color: var(--red); }
+
+/* ---- what is in it -------------------------------------------------------- */
+.agent-fold-panel { display: grid; grid-template-rows: 1fr; animation: agent-fold-open var(--motion-normal) var(--motion-ease); }
+@keyframes agent-fold-open { from { grid-template-rows: 0fr; opacity: 0; } }
+.agent-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  min-block-size: 0;
+  /* Room for the ring around a field at the edge. */
+  margin: 0 -4px 0 calc(var(--agent-fold-lead) - 4px);
+  padding: var(--space-1) 4px var(--space-5);
+  border: 0;
+}
+[dir="rtl"] .agent-fold-body { margin: 0 calc(var(--agent-fold-lead) - 4px) 0 -4px; }
+@media (prefers-reduced-motion: no-preference) { .agent-fold-panel > .agent-fold-body { animation: agent-fold-clip var(--motion-normal); } }
+/* Clipped only while it opens: a focus ring and a menu may leave it. */
+@keyframes agent-fold-clip { from, to { overflow: hidden; } }
+@media (prefers-reduced-motion: reduce) { .agent-fold-panel { animation: none; } }
+.agent-fold-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.agent-fold-actions > .ui-btn--ghost:first-child { margin-inline-start: calc(var(--control-pad-x-sm) * -1); }
+.agent-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center; gap: var(--space-1) var(--space-3); min-block-size: max(var(--control-h-sm), var(--hit-min)); }
+.agent-line-label { font-size: var(--font-label); }
+.agent-line > .agent-field-hint { grid-column: 1 / -1; }
+.agent-line > :is(.picker-select, .planner-project-picker) { max-inline-size: 14rem; }
+/* The value is the control: no box around what stands beside its name. */
+.agent-line .picker-select .picker-chip { justify-content: flex-end; padding-inline: 0; border-color: transparent; background: none; }
+.agent-line > .agent-limit { inline-size: 8rem; text-align: end; font-variant-numeric: tabular-nums; }
+
+/* ---- one of a few --------------------------------------------------------- */
+.agent-choice { display: flex; flex-direction: column; }
+.agent-choice-one { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--icon-md); align-items: center; gap: var(--space-3); min-block-size: var(--control-h-lg); padding-block: var(--space-2); cursor: pointer; }
+.agent-choice-one + .agent-choice-one { border-block-start: var(--agent-fold-line); }
+.agent-choice-one > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.agent-choice-one:has(:disabled) { color: var(--muted); cursor: default; }
+.agent-choice-one:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
+.agent-choice-one > span { display: grid; gap: 2px; min-inline-size: 0; }
+.agent-choice-label { font-size: var(--font-label); }
+.agent-choice-one[data-chosen] .agent-choice-label { font-weight: 600; }
+.agent-choice-one > .ui-icon { color: var(--accent-text); visibility: hidden; }
+.agent-choice-one[data-chosen] > .ui-icon { visibility: visible; }
+
+/* ---- an event wake -------------------------------------------------------- */
+.agent-wake { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: var(--agent-fold-line); }
+.agent-wake-title { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-inline-size: 0; min-block-size: inherit; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--font-label); text-align: start; cursor: pointer; }
+.agent-wake-title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
+
+/* ---- who, and what can be done now ---------------------------------------- */
+.agent-control-who { --agent-fold-lead: 0px; }
+.agent-control-who > .agent-fold-title > .agent-fold-head { grid-template-columns: auto minmax(0, 1fr) auto; min-block-size: 64px; }
+.agent-control-who .standing-mark { inline-size: 52px; block-size: 52px; }
+.agent-control-who .standing-mark > svg { inline-size: 26px; block-size: 26px; }
+.agent-control-name { font-size: calc(var(--font-body) * 1.3); font-weight: 600; letter-spacing: -.01em; line-height: 1.25; overflow-wrap: anywhere; }
+.agent-control-status { color: var(--muted); font-size: var(--agents-hint); line-height: 1.4; }
+.agent-acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-block: var(--space-3); margin-inline: calc(var(--space-2) * -1); }
+.agent-act { display: grid; align-content: start; justify-items: center; gap: var(--space-1); min-inline-size: 0; padding: 2px 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--font-meta); line-height: 1.3; text-align: center; cursor: pointer; }
+.agent-act-disc { display: grid; place-items: center; inline-size: 46px; block-size: 46px; border: 1px solid var(--control-border); border-radius: var(--radius-circle); transition: scale var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
+.agent-act-label { max-inline-size: 100%; hyphens: auto; overflow-wrap: break-word; }
+.agent-act[data-main] { color: var(--text); }
+.agent-act[data-main] > .agent-act-disc { border-color: transparent; background: var(--accent); color: var(--accent-ink, var(--bg)); }
+.agent-act[data-main] > .agent-act-disc > .ui-icon { fill: currentColor; }
+.agent-act:disabled { opacity: .55; cursor: default; }
+.agent-act:active:where(:not(:disabled)) > .agent-act-disc { scale: .95; }
+.agent-act:focus-visible { outline: none; }
+.agent-act:focus-visible > .agent-act-disc { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) { .agent-act:hover:where(:not(:disabled, [data-main])) > .agent-act-disc { background: var(--surface-overlay-hover); } }
+.agent-control-say { display: flex; flex-direction: column; gap: var(--space-3); margin-block-end: var(--space-4); }
+.agent-control-note { display: grid; justify-items: start; gap: var(--space-2); margin: var(--space-3) 0; color: var(--text-dim); font-size: var(--font-label); line-height: 1.45; }
+.agent-control-note strong { display: block; color: var(--text); font-weight: 600; }
+
+/* ---- saved, in passing ---------------------------------------------------- */
+.agent-saved { display: contents; }
+.agents-page .agent-footer[data-quiet] { flex-wrap: nowrap; align-self: center; padding-block: 0; animation: agent-saved-in var(--motion-normal) var(--motion-ease); }
+.agents-page .agent-footer[data-quiet] > .agent-footer-reason { flex-basis: auto; display: inline-flex; align-items: center; gap: var(--space-2); }
+.agents-page .agent-footer[data-quiet] > * { flex: none; }
+@keyframes agent-saved-in { from { opacity: 0; translate: 0 var(--space-2); } }
+@media (prefers-reduced-motion: reduce) { .agents-page .agent-footer[data-quiet] { animation: none; } }

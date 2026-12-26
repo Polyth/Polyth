@@ -18,18 +18,86 @@
 /* ---- the head: the name and its views in one line --------------------------- */
 .standing-head-inner[data-views="icons"] { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0; }
 .standing-head-inner[data-views="icons"] > .standing-id { grid-column: 1; }
-.standing-head-inner[data-views="icons"] > .standing-views { flex-wrap: nowrap; gap: 0; }
+.standing-head-inner[data-views="icons"] .standing-views { flex-wrap: nowrap; gap: 0; }
 .standing-head-inner[data-views="icons"] .standing-view { position: relative; display: grid; place-items: center; inline-size: max(var(--control-h), var(--hit-min)); border-radius: var(--radius-control); }
 /* Where one is: a dot, not a colour. */
 .standing-head-inner[data-views="icons"] .standing-view[aria-current="page"]::after,
 .standing-view[data-marked]::before { content: ""; position: absolute; inline-size: 4px; block-size: 4px; border-radius: var(--radius-circle); background: var(--text); }
 .standing-head-inner[data-views="icons"] .standing-view[aria-current="page"]::after { inset-block-end: calc(50% - var(--icon-lg) / 2 - 7px); inset-inline-start: calc(50% - 2px); }
 .standing-view[data-marked]::before { inset-block-start: calc(50% - var(--icon-lg) / 2 - 2px); inset-inline-end: calc(50% - var(--icon-lg) / 2 - 2px); inline-size: 6px; block-size: 6px; background: var(--accent); }
+/* ⋯ whose page is open beside the conversation has the same dot. */
+.standing:not([data-islands]) .standing-more-sign[aria-expanded="true"] { position: relative; color: var(--text); }
+.standing:not([data-islands]) .standing-more-sign[aria-expanded="true"]::before { content: ""; position: absolute; inset-block-end: calc(50% - var(--icon-lg) / 2 - 7px); inset-inline-start: calc(50% - 2px); inline-size: 4px; block-size: 4px; border-radius: var(--radius-circle); background: var(--text); }
 /* Something in a view from the menu is not kept yet: the same dot on the menu's sign. */
 .standing-actions[data-marked] { position: relative; }
 .standing-actions[data-marked]::after { content: ""; position: absolute; inset-block-start: calc(50% - var(--icon-lg) / 2 - 2px); inset-inline-end: calc(max(var(--control-h), var(--hit-min)) / 2 - var(--icon-lg) / 2 - 2px); inline-size: 6px; block-size: 6px; border-radius: var(--radius-circle); background: var(--accent); pointer-events: none; }
 .standing-head-inner[data-views="icons"] .standing-status:not([data-leads]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .standing-head-inner[data-views="icons"] .standing-name { -webkit-line-clamp: 1; }
+
+/* ---- narrow: two islands over the stream ------------------------------------- */
+/* The place and the size of every chat's islands on a phone. The stream passes under them and fades out;
+   `--standing-over` is what they cover, and scroll.ts reads it from the scroll padding. */
+.standing-signs { display: contents; }
+.standing[data-islands] {
+  --standing-island: max(var(--hit-min), var(--mobile-island-height));
+  --standing-island-top: calc(var(--safe-top, 0px) + var(--conversation-chrome-inset));
+  /* The room of one sign, the same for all of them. */
+  --standing-sign: max(var(--control-h), var(--hit-min));
+  --standing-over: calc(var(--standing-island-top) + var(--standing-island) + var(--space-2));
+}
+.standing[data-islands] > .standing-head { position: absolute; inset: 0 0 auto; z-index: 3; padding-block-start: var(--standing-island-top); pointer-events: none; }
+.standing[data-islands] > .standing-head::before { content: ""; position: absolute; inset: 0; block-size: var(--standing-over); background: linear-gradient(var(--standing-surface) var(--standing-island-top), transparent); }
+.standing[data-islands] .standing-head-inner {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-inline:
+    calc(max(var(--conversation-chrome-inset), var(--safe-left, 0px)) + var(--page-head-lane-inline-start, 0px))
+    calc(max(var(--conversation-chrome-inset), var(--safe-right, 0px)) + var(--page-head-lane-inline-end, 0px));
+}
+.standing[data-islands] :is(.standing-id, .standing-signs) { display: flex; gap: 0; box-sizing: border-box; min-block-size: var(--standing-island); padding: 0; box-shadow: none; pointer-events: auto; }
+.standing[data-islands] .standing-signs { flex: none; }
+.standing[data-islands] .standing-who { justify-content: center; min-inline-size: var(--standing-sign); }
+.standing[data-islands] .standing-actions { margin: 0; }
+.standing[data-islands] .standing-head .ui-icon-btn { inline-size: var(--standing-sign); block-size: var(--standing-sign); margin: 0; }
+.standing[data-islands] .standing-head button > .ui-icon { transition: scale var(--motion-fast) var(--motion-ease); }
+.standing[data-islands] .standing-head button:active:where(:not(:disabled)) > .ui-icon { scale: .92; }
+.standing[data-islands] .standing-body :is(.standing-scroll, .matters) { padding-block-start: var(--standing-over); scroll-padding-block-start: var(--standing-over); }
+
+/* The mark says who it is and that it works, the stream says the rest: the name stays for a screen reader.
+   No connection and a view from the menu are said nowhere else, so they stand beside the mark. */
+.standing[data-islands] .standing-name { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); white-space: nowrap; }
+.standing[data-islands] .standing-titles:not([data-says]) { position: absolute; }
+.standing[data-islands] .standing-titles:not([data-says]) > .standing-status { display: none; }
+.standing[data-islands] .standing-titles[data-says] { padding-inline-end: var(--space-4); }
+.standing[data-islands] .standing-titles[data-says] > .standing-status { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+
+/* Which view is open: a light that flows from one sign to the other. Its front edge goes first
+   and its back edge follows, so halfway it holds both; under a finger it is where the pages are. */
+@property --standing-at { syntax: "<number>"; inherits: true; initial-value: 0; }
+.standing[data-islands] .standing-views { position: relative; transition: --standing-at var(--motion-stack) ease-in-out; }
+.standing-views[data-moving] { transition: none; }
+.standing-views[data-at="1"] { --standing-at: 1; }
+/* The page behind ⋯: the light goes on to its sign. */
+.standing-views[data-at="2"] { --standing-at: 2; }
+.standing[data-islands] .standing-more-sign { position: relative; z-index: 1; }
+.standing-flow {
+  position: absolute;
+  inset-block: calc(50% - var(--standing-sign) / 2 + var(--space-1));
+  inset-inline:
+    calc(var(--space-1) + (clamp(0, var(--standing-at) * 2 - 1, 1) + max(0, var(--standing-at) * 2 - 3)) * var(--standing-sign))
+    calc(var(--space-1) + (1 - min(1, var(--standing-at) * 2) - clamp(0, var(--standing-at) * 2 - 2, 1)) * var(--standing-sign));
+  border-radius: calc(var(--radius-island) - var(--space-1));
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  transition: opacity var(--motion-normal) var(--motion-ease);
+}
+/* A view from the menu is open: neither. */
+.standing-views[data-at="-1"] > .standing-flow { opacity: 0; }
+.standing[data-islands] .standing-view { z-index: 1; transition: color var(--motion-normal) var(--motion-ease); }
+.standing[data-islands] .standing-view[aria-current="page"] { color: var(--text); }
+.standing[data-islands] .standing-view[aria-current="page"]::after { content: none; }
+@media (forced-colors: active) { .standing-flow { background: Highlight; } }
 
 /* ---- days: one quiet word in the middle ------------------------------------- */
 .standing[data-bubbles] :is(.standing-date, .standing-fold[data-row]) { position: static; min-block-size: 0; background: none; color: var(--muted); font-size: var(--standing-small); font-weight: 400; line-height: var(--font-meta-lh); }

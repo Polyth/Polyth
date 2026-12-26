@@ -22,7 +22,7 @@ import { OPEN_DAYS, type StandingFoldedDays } from "./folded.ts";
 import { markFound } from "./found.ts";
 import { StandingPast } from "./Past.tsx";
 import { StandingAct, StandingIcon, StandingMishap, StandingWait } from "./pieces.tsx";
-import { createStandingScroll, type StandingScroll, type StandingScrollState } from "./scroll.ts";
+import { coveredTop, createStandingScroll, type StandingScroll, type StandingScrollState } from "./scroll.ts";
 import type { StandingStreamState } from "./stream.ts";
 import type { StandingEnd } from "./talk.ts";
 import type { StandingProps, StandingTarget } from "./types.ts";
@@ -228,7 +228,7 @@ export function StandingPane({
     if (!row || typeof IntersectionObserver !== "function") { onAbove(!!awaited && !row && !!awaits?.day && awaits.day < today); return; }
     const watch = new IntersectionObserver(([seen]) => {
       if (seen) onAbove(!seen.isIntersecting && seen.boundingClientRect.bottom <= (seen.rootBounds?.top ?? 0) + 1);
-    }, { root: scroller.current, rootMargin: "-44px 0px 0px" });
+    }, { root: scroller.current, rootMargin: `-${44 + (scroller.current ? coveredTop(scroller.current) : 0)}px 0px 0px` });
     watch.observe(row);
     return () => watch.disconnect();
   }, [awaited, awaits?.day, today, shown, state.open, state.entries, onAbove]);

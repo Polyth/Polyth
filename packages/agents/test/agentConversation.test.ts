@@ -218,7 +218,7 @@ const answered = () => watcher({
 /** One line of an open menu. */
 const menuLine = (name: RegExp) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => name.test(item.textContent ?? ""))!;
 
-test("nobody is asked where a message goes; a clean start is chosen in the menu, shown above the field and taken once", async () => {
+test("nobody is asked where a message goes; a clean start is chosen behind the three dots, shown above the field and taken once", async () => {
   resetRegistry();
   localStorage.clear();
   const writes = fakeServer([answered()]);
@@ -226,9 +226,8 @@ test("nobody is asked where a message goes; a clean start is chosen in the menu,
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(150); });
   const chip = () => view.container.querySelector(".lean-composer-chip");
-  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
   const say = async (words: string) => {
-    await act(async () => { typeInto(box, words); await delay(0); });
+    await act(async () => { typeInto(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!, words); await delay(0); });
     await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
     return writes.filter((write) => write.url.endsWith("/run")).at(-1)!.body;
   };
@@ -238,8 +237,9 @@ test("nobody is asked where a message goes; a clean start is chosen in the menu,
   assert.equal(usual.continuation, undefined, "the message carries no choice");
   assert.match(String(usual.clientId), /\S+/, "the browser submission id goes with the words");
 
-  await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions [aria-haspopup="menu"]')!.click(); await delay(10); });
-  await act(async () => { menuLine(/Start with a clean slate/).click(); await delay(30); });
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".standing-more-sign")!.click(); await delay(10); });
+  const anew = [...view.container.querySelectorAll<HTMLButtonElement>(".agent-act")].find((button) => button.textContent === "New conversation")!;
+  await act(async () => { anew.click(); await delay(30); });
   assert.match(chip()?.textContent ?? "", /clean slate/);
   const fresh = await say("Something else");
   assert.equal(fresh.continuation, "new");
