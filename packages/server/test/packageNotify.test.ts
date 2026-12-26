@@ -26,7 +26,7 @@ function fixture(t: { after(fn: () => void): void }) {
     projection: async (id) => sessions[id],
     registerSessionRecipient: (id, recipient) => notifications.registerSessionRecipient(id, recipient),
     recipientForSession: (id, account) => notifications.recipientForSession(id, account),
-    report: (id, kind, statusText, key) => reported.push(`${id}:${kind}:${statusText}:${key}`),
+    report: (id, kind, statusText, key, title) => reported.push([id, kind, statusText, key, ...(title ? [title] : [])].join(":")),
     warn: (message) => warnings.push(message),
   });
   return { notifications, notify, reported, warnings };
@@ -38,6 +38,13 @@ test("the named person becomes the owner of a session nobody owns, and is told",
   assert.deepEqual(reported, ["run:completed:needs you: disk at 94%:r1"]);
   assert.deepEqual(warnings, []);
   assert.equal((await notifications.recipientForSession("run", { spaceId: "spc" }))?.userId, "u-ida");
+});
+
+test("who speaks goes on to the notice, for a chat and for a delegated child", async (t) => {
+  const { notify, reported } = fixture(t);
+  await notify("run", { kind: "completed", statusText: "x", title: "Stock", key: "r1", recipient: { userId: "u-ida" } });
+  await notify("child", { kind: "completed", statusText: "x", title: "Stock", key: "r2" });
+  assert.deepEqual(reported, ["run:completed:x:r1:Stock", "child:completed:x:r2:Stock"]);
 });
 
 test("a recorded owner is never replaced by the named person", async (t) => {

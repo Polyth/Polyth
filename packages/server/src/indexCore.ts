@@ -3018,7 +3018,7 @@ export async function boot(opts: BootOptions = {}) {
     projection: (sessionId) => store.projection(sessionId),
     registerSessionRecipient: (sessionId, recipient) => notifications.registerSessionRecipient(sessionId, recipient),
     recipientForSession: (sessionId, account) => notifications.recipientForSession(sessionId, account),
-    report: (sessionId, kind, statusText, key) => pushNotifier.report(sessionId, kind, statusText, key),
+    report: (sessionId, kind, statusText, key, title) => pushNotifier.report(sessionId, kind, statusText, key, title),
   });
   services.provide(SESSION_ATTENTION_SERVICE, {
     waitingForPerson: (sessionId) => {

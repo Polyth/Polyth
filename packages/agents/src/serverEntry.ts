@@ -47,7 +47,7 @@ import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.
 import { createLibrarian, keepsCells, LIBRARIAN_DAILY_CALLS, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
 import type { AgentMemoryOverviewDto, AgentSegmentDto } from "@polyth/session/web-api";
 import { createAgentBook } from "./book.ts";
-import { createAgentMatters } from "./agentMatters.ts";
+import { createAgentMatters, runWords } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
@@ -2288,26 +2288,25 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (!attention?.notify || !sessionId) return;
     // The run's session was started by server work, not typed by a person,
     // so it has no notification owner of its own: the agent's owner is told.
-    const recipient = task.ownerUserId ? { recipient: { userId: task.ownerUserId } } : {};
+    const from = { title: task.title?.trim() || "Agent", ...(task.ownerUserId ? { recipient: { userId: task.ownerUserId } } : {}) };
     if (reason === "tripped") {
       attention.notify(sessionId, {
         kind: "failed",
-        statusText: `stopped and will not wake until you resume it: ${failureWords(run)}`,
+        statusText: `Stopped and will not wake until you resume it: ${failureWords(run)}`,
         key: `tripped:${run.runId}`,
-        ...recipient,
+        ...from,
       });
       return;
     }
     if (reason === "failed") {
-      attention.notify(sessionId, { kind: "failed", statusText: `did not finish: ${failureWords(run)}`, key: `failed:${run.runId}`, ...recipient });
+      attention.notify(sessionId, { kind: "failed", statusText: `Did not finish: ${failureWords(run)}`, key: `failed:${run.runId}`, ...from });
       return;
     }
-    const headline = run.headline ?? "has an update";
     attention.notify(sessionId, {
       kind: "completed",
-      statusText: run.signal === "alert" ? `needs you: ${headline}` : headline,
+      statusText: runWords(task, run),
       key: run.runId,
-      ...recipient,
+      ...from,
     });
   };
   const abortForAgent = async (sessionId: string): Promise<void> => {

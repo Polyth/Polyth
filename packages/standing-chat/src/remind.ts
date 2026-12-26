@@ -1,6 +1,7 @@
 // When a matter that waits for the person speaks again, and when it keeps
 // silent. Pure: the owner gives the matters, the clock and the quiet hours,
 // writes down what is told and only then sends it.
+import { plainLine } from "@polyth/session/search-text";
 import { dayOf, shiftDay, startOfDay } from "./days.ts";
 import { en, type StandingChatMessageKey } from "./i18n/en.ts";
 import { uk } from "./i18n/uk.ts";
@@ -132,6 +133,33 @@ function dueAt({ since, from, deadline }: RemindMatter, { first, later }: Matter
   return awake(Math.min(...moments), clock);
 }
 
+/** What a counterpart keeps of its morning notice. */
+export interface MorningTold {
+  /** The last day whose morning was looked at, whether or not there was anything to say. */
+  day: string;
+  /** When its notice was heard; that names it. */
+  at?: number;
+  /** It told of more than matters. */
+  others?: boolean;
+  /** They asked for it later. */
+  later?: number;
+}
+
+/** A server that was down at the hour still says good morning this long. */
+const MORNING_LASTS = 3 * HOUR;
+
+/** Whether the notice of the day is to be put together now: once, as the quiet
+ *  hours end, and again when the person asked for it later. */
+export function morningDue(told: MorningTold | undefined, clock: RemindClock): boolean {
+  const { now, timeZone, quiet } = clock;
+  if (isQuiet(now, clock)) return false;
+  if (told?.later !== undefined) return told.later <= now;
+  const today = dayOf(now, timeZone);
+  if (told?.day === today) return false;
+  const begins = momentOf(today, quiet?.to ?? 0, timeZone);
+  return now >= begins && now < begins + MORNING_LASTS;
+}
+
 /** `sounds`: when this counterpart was heard before, over whatever matter. */
 export function planReminder(matters: readonly RemindMatter[], sounds: readonly number[], clock: RemindClock): RemindPlan {
   const { now, timeZone } = clock;
@@ -185,10 +213,30 @@ export function planReminder(matters: readonly RemindMatter[], sounds: readonly 
 // ---- its words ----
 
 /** `locale` is the person's; uk and en are written, others read English. */
-export function remindWords({ lines }: RemindNotice, locale: string): { body: string; open: string; later: string } {
+function sayIn(locale: string): (key: StandingChatMessageKey, values?: Record<string, string>) => string {
   const words: Readonly<Record<string, string>> = locale.toLowerCase().startsWith("uk") ? uk : en;
-  const say = (key: StandingChatMessageKey, values: Record<string, string> = {}): string =>
-    words[key]!.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole);
+  return (key, values = {}) => words[key]!.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole);
+}
+
+const MORNING_NAMED = 3;
+/** Three of these, the greeting and the end fit into one notice. */
+const MORNING_ITEM = 48;
+
+/** The day in one notice: up to three things, a few words each. */
+export function morningWords(items: ReadonlyArray<{ title: string; last?: boolean }>, locale: string): { body: string; open: string; later: string } {
+  const say = sayIn(locale);
+  // What stands after a dash is why; the page tells it.
+  const short = ({ title }: { title: string }): string => plainLine(title.split(/\s[—–]\s/)[0]!, MORNING_ITEM).replace(/[.;,]+$/u, "");
+  const shown = items.slice(0, MORNING_NAMED).map(short);
+  const more = items.length - shown.length;
+  const said = say("standing.remind.morning", { titles: [...shown, ...(more ? [say("standing.remind.more", { count: String(more) })] : [])].join(" · ") });
+  const last = items.filter((item) => item.last);
+  const end = !last.length ? "" : last.length === items.length ? say("standing.remind.last") : say("standing.remind.lastOf", { titles: last.map(short).join(", ") });
+  return { body: end ? `${said}${/[.!?…]$/u.test(said) ? "" : "."} ${end}` : said, open: say("standing.remind.open"), later: say("standing.remind.later") };
+}
+
+export function remindWords({ lines }: RemindNotice, locale: string): { body: string; open: string; later: string } {
+  const say = sayIn(locale);
   const names = (some: readonly RemindLine[]): string => some.map(({ title }) => title).join(", ");
   const [one] = lines;
   const shown = lines.slice(0, NAMED);

@@ -228,6 +228,7 @@ export const zhCN: StandingChatMessages = {
   "standing.remind.later": "稍后",
   "standing.remind.many": "等你处理：{titles}",
   "standing.remind.more": "还有 {count} 个",
+  "standing.remind.morning": "你好！今天：{titles}",
   "standing.remind.open": "打开",
   "standing.remind.permission": "{title}：需要你的许可",
   "standing.remind.question": "{title}：有一个问题要问你",

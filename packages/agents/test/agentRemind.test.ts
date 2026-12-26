@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { JsonObject, RouteRequest, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { SERVER_TURN_STOPPED_BUS, SERVER_VOICE_NOTICES, SESSION_ATTENTION_SERVICE, serverServiceKey } from "@polyth/plugins";
+import { runWords } from "../src/agentMatters.ts";
 import registerPackage from "../src/serverEntry.ts";
 import type { ScheduleTask, ScheduleTaskInput } from "../src/index.ts";
 
@@ -57,7 +58,7 @@ async function server(t: TestContext, extra: Partial<ScheduleTaskInput> = {}) {
   const pkg = registerPackage(host as never);
   await pkg.onEnable!();
   t.after(async () => { await pkg.onDisable!(); assert.equal(press, undefined); });
-  const schedule = services.get(serverServiceKey("agents").id) as { create(input: unknown): ScheduleTask };
+  const schedule = services.get(serverServiceKey("agents").id) as { create(input: unknown): ScheduleTask; get(id: string): ScheduleTask };
   const agent = schedule.create({
     projectId: "p", spaceId: "home", ownerUserId: "olena", title: "Склад", prompt: "Стеж за залишками.",
     kind: "cron", cadence: { kind: "cron", expression: "0 12 1 1 *", timeZone: "Europe/Kyiv" }, ...extra,
@@ -70,7 +71,7 @@ async function server(t: TestContext, extra: Partial<ScheduleTaskInput> = {}) {
   };
   const settle = async () => { for (let turn = 0; turn < 40; turn += 1) await new Promise((done) => { setImmediate(done); }); };
   return {
-    agent, notices, read, ask, told, settle, dir, claimed: (id: string) => claimed!(id),
+    agent, task: () => schedule.get(agent.id), notices, read, ask, told, settle, dir, claimed: (id: string) => claimed!(id),
     /** A question stands in the chat, and the host asks whose notice it is. */
     asks(sessionId: string, chat: Partial<SessionProjection> = {}, kind = "question") {
       this.happens(sessionId, kind === "question" ? "question/asked" : "permission/requested", { status: "waiting", attention: { questions: kind === "question" ? 1 : 0, permissions: kind === "question" ? 0 : 1, unread: 0 }, ...chat });
@@ -103,7 +104,7 @@ test("a night's six matters: one notice in the morning, one a day later, and nev
   assert.equal(one.notices.length, 0);
   await one.minute("2026-12-22T08:00+02:00");
   assert.deepEqual(one.notices.map(({ to, title, body, sessionId, projectId, actions, tap }) => ({ to, title, body, sessionId, projectId, actions, tap })), [{
-    to: { userId: "olena", spaceId: "home" }, title: "Склад", body: "Чекає на тебе: Лист майстерні, Рахунок за глину, Вітрина, Печі, ще 2",
+    to: { userId: "olena", spaceId: "home" }, title: "Склад", body: "Привіт! На сьогодні: Лист майстерні · Рахунок за глину · Вітрина · ще 3",
     sessionId: undefined, projectId: "p", actions: [{ id: "open", title: "Відкрити", mode: "open" }, { id: "later", title: "Пізніше", mode: "background" }],
     tap: "open",
   }]);
@@ -111,7 +112,7 @@ test("a night's six matters: one notice in the morning, one a day later, and nev
   await one.minute("2026-12-22T15:00+02:00");
   await one.minute("2026-12-23T08:00+02:00");
   assert.equal(one.notices.length, 2);
-  assert.match(one.notices[1]!.body, /ще 2\. Більше не нагадаю\.$/);
+  assert.match(one.notices[1]!.body, /ще 3\. Більше не нагадаю\.$/);
   for (const day of [24, 25, 28]) await one.minute(`2026-12-${day}T09:00+02:00`);
   assert.equal(one.notices.length, 2);
 });
@@ -164,7 +165,7 @@ test("a question and a permission by day: told at once, once, in place of the ho
   await one.minute("2026-12-22T11:00+02:00");
   assert.equal(one.notices.length, 2);
   await one.minute("2026-12-23T08:00+02:00");
-  assert.equal(one.notices[2]!.body, "Чекає на тебе: Печі, Лист. Востаннє нагадую: Печі.");
+  assert.equal(one.notices[2]!.body, "Привіт! На сьогодні: Печі · Лист. Востаннє нагадую: Печі.");
 });
 
 test("a question at night waits for the morning; the host keeps it until it is told", async (t) => {
@@ -175,7 +176,7 @@ test("a question at night waits for the morning; the host keeps it until it is t
   await one.minute("2026-12-22T03:00+02:00");
   assert.deepEqual([one.notices.length, one.told], [0, []]);
   await one.minute("2026-12-22T08:00+02:00");
-  assert.deepEqual([one.notices.map(({ body }) => body), one.told], [["Лист: є запитання до тебе"], [sessionId]]);
+  assert.deepEqual([one.notices.map(({ body }) => body), one.told], [["Привіт! На сьогодні: Лист"], [sessionId]]);
 });
 
 test("the host tells what is not a matter's, and a matter's when its records cannot be read; a muted one nobody", async (t) => {
@@ -201,4 +202,96 @@ test("an agent that is to be silent never sounds, nor do its matters' chats", as
   assert.deepEqual([one.notices.length, one.claimed(sessionId), one.asks(sessionId)], [0, true, "done"]);
   await one.minute("2026-12-22T10:10+02:00");
   assert.equal(one.notices.length, 0);
+});
+
+const asked = (...texts: string[]) => [{ runId: "r1", status: "ok", trigger: "schedule", startedAt: at("2026-12-21T12:00+02:00"), needs: texts.map((text) => ({ text })) }] as unknown as ScheduleTask["history"];
+const setAside = (text: string) => [{ id: "n1", text, at: 1, by: "user" }] as unknown as ScheduleTask["nextWake"];
+
+test("the morning: what its reports ask, once a day, with no matters at all; the page of the agent opens", async (t) => {
+  const one = await server(t);
+  one.task().history = asked("Перевірити ключ npm", "Оновити угоду Apple");
+  await one.minute("2026-12-22T07:59+02:00");
+  assert.equal(one.notices.length, 0);
+  await one.minute("2026-12-22T08:00+02:00");
+  assert.deepEqual(one.notices.map(({ title, body, sessionId }) => [title, body, sessionId]), [["Склад", "Привіт! На сьогодні: Перевірити ключ npm · Оновити угоду Apple", undefined]]);
+  assert.deepEqual(await one.press(one.notices[0]!, "open"), { status: "done", open: { projectId: "p", intent: `agent:${one.agent.id}` } });
+  for (const time of ["08:01", "09:30", "14:00"]) await one.minute(`2026-12-22T${time}+02:00`);
+  assert.equal(one.notices.length, 1);
+  await one.minute("2026-12-23T08:00+02:00");
+  assert.equal(one.notices.length, 2);
+  one.task().history![0]!.needs!.forEach((need) => { need.done = { at: 1, by: "user" }; });
+  await one.minute("2026-12-24T08:00+02:00");
+  assert.equal(one.notices.length, 2, "settled: nothing to say");
+});
+
+test("the morning: a matter and a request in one notice, the matter first and not reminded of again that day", async (t) => {
+  const one = await server(t);
+  const { sessionId } = await one.begin("Лист майстерні");
+  await one.minute("2026-12-21T23:00+02:00");
+  one.happens(sessionId, "assistant/message", answer);
+  one.task().history = asked("Перевірити ключ npm");
+  await one.minute("2026-12-22T08:00+02:00");
+  assert.deepEqual([one.notices.map(({ body }) => body), one.told], [["Привіт! На сьогодні: Лист майстерні · Перевірити ключ npm"], [sessionId]]);
+  await one.minute("2026-12-22T12:00+02:00");
+  assert.equal(one.notices.length, 1);
+});
+
+test("the morning is one of the day's two: after it a single matter still sounds, the next waits", async (t) => {
+  const one = await server(t);
+  one.task().history = asked("Перевірити ключ npm");
+  const [first, second] = [await one.begin("Лист"), await one.begin("Печі")];
+  await one.minute("2026-12-22T08:00+02:00");
+  one.happens(first.sessionId, "assistant/message", answer);
+  await one.minute("2026-12-22T10:00+02:00");
+  one.happens(second.sessionId, "assistant/message", answer);
+  await one.minute("2026-12-22T11:00+02:00");
+  assert.deepEqual(one.notices.map(({ body }) => body), ["Привіт! На сьогодні: Перевірити ключ npm", "Лист: готово, чекає на тебе"]);
+  await one.minute("2026-12-23T08:00+02:00");
+  assert.match(one.notices[2]!.body, /Печі/);
+});
+
+test("the morning later: three hours on it comes again, and is kept over a restart in between", async (t) => {
+  const one = await server(t);
+  one.task().history = asked("Перевірити ключ npm");
+  await one.minute("2026-12-22T08:00+02:00");
+  assert.equal((await one.press(one.notices[0]!, "later", "bohdan")).status, "stale");
+  assert.deepEqual(await one.press(one.notices[0]!, "later"), { status: "done" });
+  assert.equal((await one.press(one.notices[0]!, "later")).status, "stale");
+  assert.equal(JSON.parse(readFileSync(join(one.dir, "home", "packages", "agents", "matters", `${one.agent.id}.morning`), "utf8")).day, "2026-12-22");
+  await one.minute("2026-12-22T10:59+02:00");
+  assert.equal(one.notices.length, 1);
+  await one.minute("2026-12-22T11:01+02:00");
+  await one.minute("2026-12-22T15:00+02:00");
+  assert.equal(one.notices.length, 2);
+});
+
+test("the morning by «Notify me»: what is set aside only on every update and only for a wake of today; silent, paused or stopped: nothing", async (t) => {
+  const bodies = async (extra: Partial<ScheduleTaskInput>, change: (task: ScheduleTask) => void = () => undefined): Promise<string[]> => {
+    let said: string[] = [];
+    await t.test(JSON.stringify(extra), async (inner) => {
+      const one = await server(inner, extra);
+      one.task().history = asked("Перевірити ключ npm");
+      one.task().nextWake = setAside("Звірити залишки глини — по всіх складах");
+      change(one.task());
+      await one.minute("2026-12-22T08:00+02:00");
+      said = one.notices.map(({ body }) => body);
+    });
+    return said;
+  };
+  const today = (task: ScheduleTask) => { task.nextRunAt = at("2026-12-22T18:00+02:00"); };
+  assert.deepEqual(await bodies({}, today), ["Привіт! На сьогодні: Перевірити ключ npm"]);
+  assert.deepEqual(await bodies({ notify: "updates" }, today), ["Привіт! На сьогодні: Перевірити ключ npm · Звірити залишки глини"]);
+  assert.deepEqual(await bodies({ notify: "updates" }), ["Привіт! На сьогодні: Перевірити ключ npm"], "its next wake is another day");
+  assert.deepEqual(await bodies({ notify: "off" }, today), []);
+  assert.deepEqual(await bodies({ enabled: false }), []);
+  assert.deepEqual(await bodies({}, (task) => { task.tripped = { at: 1, reason: "failures" } as unknown as ScheduleTask["tripped"]; }), []);
+});
+
+test("a finished run in the agent's language", () => {
+  const uk = { title: "Склад", prompt: "Стеж за залишками." };
+  const en = { title: "Stock", prompt: "Watch the stock." };
+  assert.equal(runWords(uk, { headline: "Замовити глину", signal: "alert" }), "Чекає на тебе: Замовити глину");
+  assert.equal(runWords(en, { headline: "Order clay", signal: "alert" }), "Needs you: Order clay");
+  assert.equal(runWords(en, { headline: "Order clay", signal: "update" }), "Order clay");
+  assert.deepEqual([runWords(uk, {}), runWords(en, {}), runWords(en, { signal: "alert" })], ["Є новини", "Has an update", "Needs you"]);
 });

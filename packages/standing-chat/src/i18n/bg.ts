@@ -228,6 +228,7 @@ export const bg: StandingChatMessages = {
   "standing.remind.later": "По-късно",
   "standing.remind.many": "Чака те: {titles}",
   "standing.remind.more": "още {count}",
+  "standing.remind.morning": "Здравей! За днес: {titles}",
   "standing.remind.open": "Отвори",
   "standing.remind.permission": "{title}: трябва твоето разрешение",
   "standing.remind.question": "{title}: има въпрос към теб",

@@ -342,6 +342,8 @@ export interface RemindInput extends RemindClock {
   facts?(open: OpenMatter, state: RemindState): RemindFacts | Promise<RemindFacts>;
   /** Chats that may have woken since they came to rest. */
   woken?: ReadonlySet<string>;
+  /** When the counterpart was heard over anything but its matters: it counts for the day. */
+  heard?: readonly number[];
 }
 
 /** Of those that rest, this many are asked at each look, in turn. */
@@ -354,7 +356,7 @@ const looks = new WeakMap<MatterStore, number>();
 
 /** One look at a conversation's matters: what is to be said now is already
  *  written down as told when this returns. The caller only sends it. */
-export async function takeReminder({ matters, sessions, facts, woken, ...clock }: RemindInput): Promise<{ notice: RemindNotice | null; next: number | null }> {
+export async function takeReminder({ matters, sessions, facts, woken, heard = [], ...clock }: RemindInput): Promise<{ notice: RemindNotice | null; next: number | null }> {
   const all = matters.list();
   const resting = all.filter(({ rest }) => rest);
   const begin = resting.length ? (looks.get(matters) ?? 0) % resting.length : 0;
@@ -398,7 +400,7 @@ export async function takeReminder({ matters, sessions, facts, woken, ...clock }
     const { told, muted, lookedAt } = record;
     return [{ ...one, ...(told ? { told } : {}), ...(muted ? { muted } : {}), ...(lookedAt !== undefined ? { lookedAt } : {}) }];
   });
-  const plan = planReminder(waiting, [...records.values()].flatMap(({ sounds }) => sounds ?? []), clock);
+  const plan = planReminder(waiting, [...heard, ...[...records.values()].flatMap(({ sounds }) => sounds ?? [])], clock);
   matters.told(plan.told);
   return { notice: plan.notice, next: plan.next };
 }

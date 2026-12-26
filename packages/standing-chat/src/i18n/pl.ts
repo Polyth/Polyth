@@ -228,6 +228,7 @@ export const pl: StandingChatMessages = {
   "standing.remind.later": "Później",
   "standing.remind.many": "Czeka na Państwa: {titles}",
   "standing.remind.more": "jeszcze {count}",
+  "standing.remind.morning": "Dzień dobry! Na dziś: {titles}",
   "standing.remind.open": "Otwórz",
   "standing.remind.permission": "{title}: potrzebna zgoda",
   "standing.remind.question": "{title}: jest pytanie",

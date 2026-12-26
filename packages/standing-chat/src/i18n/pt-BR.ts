@@ -228,6 +228,7 @@ export const ptBR: StandingChatMessages = {
   "standing.remind.later": "Depois",
   "standing.remind.many": "Aguardando você: {titles}",
   "standing.remind.more": "mais {count}",
+  "standing.remind.morning": "Oi! Para hoje: {titles}",
   "standing.remind.open": "Abrir",
   "standing.remind.permission": "{title}: precisa da sua permissão",
   "standing.remind.question": "{title}: uma pergunta para você",

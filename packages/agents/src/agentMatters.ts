@@ -2,16 +2,20 @@
 // are one file per agent beside its Space's document; a matter runs with the
 // agent's route, profile and approvals, and never with more than the run that
 // began it. Server-only.
-import { rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   AgentCapabilityContribution, HarnessContext, SessionEvent, SessionOrigin, SessionProjection, SessionService, ToolExecutionContext, TurnAdmission,
 } from "@polyth/contracts";
 import {
-  lastEvents, matterPrompt, matterTellTool, matterTitle, matterTools, MESSAGE_EVENTS, openMatters, openMattersBlock, personMessage, remindWords, takeReminder, turnMessage,
-  type MatterLog, type MatterStart, type MatterStore, type OpenMatter, type PersonWords, type QuietHours, type RemindFacts, type RemindState, type StandingMatters,
+  lastEvents, laterAt, matterPrompt, matterTellTool, matterTitle, matterTools, MESSAGE_EVENTS, morningDue, morningWords, openMatters, openMattersBlock, personMessage,
+  remindWords, takeReminder, turnMessage,
+  type MatterLog, type MatterStart, type MatterStore, type MorningTold, type OpenMatter, type PersonWords, type QuietHours, type RemindFacts, type RemindNotice, type RemindState, type StandingMatters,
 } from "@polyth/standing-chat/server";
+import { dayOf } from "@polyth/standing-chat";
 import type { ServerVoiceNotices, TurnContextInput } from "@polyth/plugins";
+import { atomicWriteSync } from "@polyth/plugins/atomic-write";
+import { openNeeds, sameNeed } from "./agentReport.ts";
 import { AGENT_MATTER_PURPOSE } from "./agentSession.ts";
 import { agentTimeZone } from "./book.ts";
 import { RUN_RESUMED_EVENT } from "./runSettlement.ts";
@@ -52,9 +56,29 @@ type NoticePress = Parameters<Parameters<NonNullable<ServerVoiceNotices["onActio
 type NoticeAnswer = Awaited<ReturnType<Parameters<NonNullable<ServerVoiceNotices["onAction"]>>[1]>>;
 
 /** No language is kept for an agent: its own words and its matters' names tell it. */
-function localeOf({ title, prompt }: ScheduleTask, names: readonly string[]): string {
+export function localeOf({ title, prompt }: Pick<ScheduleTask, "title" | "prompt">, names: readonly string[]): string {
   const words = [title, prompt, ...names].join(" ");
   return /[іїєґ]/i.test(words) || (/[а-я]/i.test(words) && !/[ыэъё]/i.test(words)) ? "uk" : "en";
+}
+
+/** A finished run as a notification says it, in the agent's language: its headline, and that it waits for the person when it does. */
+export function runWords(task: Pick<ScheduleTask, "title" | "prompt">, { headline, signal }: Pick<ScheduleRunRecord, "headline" | "signal">): string {
+  const uk = localeOf(task, headline ? [headline] : []) === "uk";
+  if (signal !== "alert") return headline ?? (uk ? "Є новини" : "Has an update");
+  if (!headline) return uk ? "Чекає на тебе" : "Needs you";
+  return `${uk ? "Чекає на тебе" : "Needs you"}: ${headline}`;
+}
+
+/** An agent that is paused or stopped has no day ahead, and a scheduled message is no agent. */
+const hasMorning = (task: ScheduleTask): boolean => task.enabled && !task.tripped && task.target?.mode !== "existing-session" && !task.sessionId;
+
+/** What an agent's day holds beside its matters: what its reports still ask of
+ *  the person and, for who hears of every update, what is set aside for a wake
+ *  that comes today. */
+export function dayOfAgent(task: ScheduleTask, { now, timeZone }: { now: number; timeZone: string }): string[] {
+  const needs = openNeeds(task.history, now, Number.MAX_SAFE_INTEGER).map(({ text }) => text);
+  const wakes = task.notify === "updates" && typeof task.nextRunAt === "number" && dayOf(task.nextRunAt, timeZone) === dayOf(now, timeZone);
+  return [...needs, ...(wakes ? (task.nextWake ?? []).map(({ text }) => text) : [])];
 }
 
 /** What stands in a chat for the state it waits in. */
@@ -135,6 +159,29 @@ export function createAgentMatters(deps: AgentMattersDeps) {
     let store = stores.get(file);
     if (!store) stores.set(file, store = openMatters(file));
     return store;
+  };
+
+  /** What each agent's morning notice was, kept beside its matters. */
+  const mornings = new Map<string, MorningTold | undefined>();
+  const morningFile = (task: ScheduleTask): string => fileOf(task).replace(/\.json$/, ".morning");
+  const morningOf = (task: ScheduleTask): MorningTold | undefined => {
+    const file = morningFile(task);
+    if (!mornings.has(file)) {
+      let told: MorningTold | undefined;
+      try {
+        const value = JSON.parse(readFileSync(file, "utf8")) as MorningTold | null;
+        if (typeof value?.day === "string") told = value;
+      } catch { /* none yet, or damaged: the next one starts anew */ }
+      mornings.set(file, told);
+    }
+    return mornings.get(file);
+  };
+  const keepMorning = (task: ScheduleTask, told: MorningTold): void => {
+    const file = morningFile(task);
+    // Known at once: a disk that refuses it must not ring every minute.
+    mornings.set(file, told);
+    mkdirSync(dirname(file), { recursive: true });
+    atomicWriteSync(file, JSON.stringify(told));
   };
 
   const whileMaking = async <T>(kind: "run" | "matter", projectId: string, work: () => Promise<T>): Promise<T> => {
@@ -269,26 +316,43 @@ export function createAgentMatters(deps: AgentMattersDeps) {
     (task.notify !== "off" && task.ownerUserId && task.spaceId ? { userId: task.ownerUserId, spaceId: task.spaceId } : null);
   const clockOf = (task: ScheduleTask) => ({ now: clock(), timeZone: agentTimeZone(task), quiet: AGENT_QUIET_HOURS });
 
-  const remindOf = async (task: ScheduleTask, ended: ReadonlySet<string>): Promise<void> => {
+  /** `sweep`: the look of the minute, which also says good morning. */
+  const remindOf = async (task: ScheduleTask, ended: ReadonlySet<string>, sweep = false): Promise<void> => {
     const account = reminded(task);
     const notices = deps.notices?.();
     const matters = storeOf(task);
-    if (!account || !notices || !matters.list().length) return;
-    const { sessions } = await deps.sessionsOf(task);
-    const { notice } = await takeReminder({ matters, sessions, facts: factsOf(account.userId), woken: ended, ...clockOf(task) });
-    if (!notice) return;
-    const words = remindWords(notice, localeOf(task, notice.lines.map(({ title }) => title)));
-    const [one] = notice.lines;
+    if (!account || !notices) return;
+    const time = clockOf(task);
+    const before = morningOf(task);
+    const morning = sweep && hasMorning(task) && morningDue(before, time);
+    let notice: RemindNotice | null = null;
+    if (matters.list().length) {
+      const { sessions } = await deps.sessionsOf(task);
+      ({ notice } = await takeReminder({ matters, sessions, facts: factsOf(account.userId), woken: ended, heard: before?.at !== undefined ? [before.at] : [], ...time }));
+    } else if (!morning) return;
+    const lines = notice?.lines ?? [];
+    const others = morning ? dayOfAgent(task, time).filter((text) => !lines.some(({ title }) => sameNeed(title, text))) : [];
+    let at = notice?.at ?? time.now;
+    if (!notice) for (const heard = new Set(matters.list().flatMap(({ sounds }) => sounds ?? [])); heard.has(at);) at += 1;
+    // Written down before it goes out, also when there is nothing to say.
+    if (morning) {
+      const said = lines.length + others.length ? { at, ...(others.length ? { others: true } : {}) } : {};
+      keepMorning(task, { day: dayOf(time.now, time.timeZone), ...said });
+    }
+    if (!lines.length && !others.length) return;
+    const items = [...lines, ...others.map((title) => ({ title }))];
+    const locale = localeOf(task, items.map(({ title }) => title));
+    const words = morning ? morningWords(items, locale) : remindWords(notice!, locale);
     const records = new Map(matters.list().map((matter) => [matter.id, matter]));
-    const only = notice.lines.length === 1 ? records.get(one!.id) : undefined;
+    const only = items.length === 1 && lines.length ? records.get(lines[0]!.id) : undefined;
     await notices.deliver(account, {
-      key: `${OWNER}:matters:${encodeURIComponent(task.id)}:${notice.at}`,
+      key: `${OWNER}:matters:${encodeURIComponent(task.id)}:${at}`,
       title: (task.title?.trim() || "Agent").slice(0, NOTICE_TITLE), body: words.body, projectId: task.projectId,
       ...(only ? { sessionId: only.sessionId } : {}),
       actions: [{ id: "open", title: words.open, mode: "open" }, { id: "later", title: words.later, mode: "background" }],
       tap: "open",
     });
-    for (const { id } of notice.lines) if (records.has(id)) deps.told?.(records.get(id)!.sessionId);
+    for (const { id } of lines) if (records.has(id)) deps.told?.(records.get(id)!.sessionId);
   };
 
   return {
@@ -302,7 +366,7 @@ export function createAgentMatters(deps: AgentMattersDeps) {
       woken = new Set();
       try {
         for (const task of deps.tasks()) {
-          await remindOf(task, ended).catch((error: unknown) => console.error(`[schedule] reminder of ${task.id} failed`, error));
+          await remindOf(task, ended, true).catch((error: unknown) => console.error(`[schedule] reminder of ${task.id} failed`, error));
         }
       } finally { looking = false; }
     },
@@ -329,8 +393,17 @@ export function createAgentMatters(deps: AgentMattersDeps) {
       const task = kind === "matters" ? deps.task(decodeURIComponent(id ?? "")) : undefined;
       if (!task || task.ownerUserId !== account.userId || task.spaceId !== account.spaceId) return { status: "stale" };
       const store = storeOf(task);
-      if (actionId === "later") return { status: store.later(Number(at), clockOf(task)) ? "done" : "stale" };
+      const told = morningOf(task);
+      const morning = told?.at === Number(at) ? told : undefined;
+      if (actionId === "later") {
+        const time = clockOf(task);
+        const matters = store.later(Number(at), time);
+        if (morning) keepMorning(task, { day: morning.day, later: laterAt(time) });
+        return { status: matters || morning ? "done" : "stale" };
+      }
       if (actionId !== "open") return { status: "stale" };
+      // What its reports ask stands on the agent's page, not among its matters.
+      if (morning?.others) return { status: "done", open: { projectId: task.projectId, intent: `agent:${task.id}` } };
       const about = store.list().filter(({ sounds }) => sounds?.includes(Number(at)));
       const only = about.length === 1 ? about[0]! : undefined;
       if (only) store.looked([only.id], clock());
@@ -370,6 +443,8 @@ export function createAgentMatters(deps: AgentMattersDeps) {
       const file = fileOf(task);
       stores.delete(file);
       rmSync(file, { force: true });
+      mornings.delete(morningFile(task));
+      rmSync(morningFile(task), { force: true });
       rmSync(file.replace(/\.json$/, ".results"), { recursive: true, force: true });
       for (const chats of [matterChats, runChats]) for (const [sessionId, id] of chats) if (id === task.id) chats.delete(sessionId);
     },

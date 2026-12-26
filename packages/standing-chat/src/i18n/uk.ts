@@ -228,6 +228,7 @@ export const uk: StandingChatMessages = {
   "standing.remind.later": "Пізніше",
   "standing.remind.many": "Чекає на тебе: {titles}",
   "standing.remind.more": "ще {count}",
+  "standing.remind.morning": "Привіт! На сьогодні: {titles}",
   "standing.remind.open": "Відкрити",
   "standing.remind.permission": "{title}: потрібен твій дозвіл",
   "standing.remind.question": "{title}: є запитання до тебе",

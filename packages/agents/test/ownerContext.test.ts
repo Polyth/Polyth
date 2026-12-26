@@ -144,7 +144,7 @@ test("an alert reaches the agent's owner: the run's session has no owner of its 
   assert.equal(run.signal, "alert");
   assert.deepEqual(notified, [{
     sessionId: run.sessionId,
-    input: { kind: "completed", statusText: "needs you: disk / at 94%", key: run.runId, recipient: { userId: "u-ida" } },
+    input: { kind: "completed", statusText: "Needs you: disk / at 94%", key: run.runId, title: "Agent", recipient: { userId: "u-ida" } },
   }]);
 
   // An ownerless (system) agent names nobody; the host keeps whatever owner the session has.

@@ -836,10 +836,13 @@ export interface ServerSessionAttention {
    *  `recipient` names the person a session started by server work (an
    *  agent's run) acts for: it becomes the session's notification owner when
    *  none is recorded yet, only while that person is a member of the
-   *  session's Space. A recorded owner is never replaced. */
+   *  session's Space. A recorded owner is never replaced. `title` names who
+   *  speaks: it stands in place of "Polyth — chat title", and `statusText` is
+   *  then the whole body, without the chat's title before it. */
   notify?(sessionId: string, input: {
     kind: "completed" | "failed";
     statusText: string;
+    title?: string;
     key: string;
     recipient?: { userId: string };
   }): void;

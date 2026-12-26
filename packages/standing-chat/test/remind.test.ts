@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { JsonObject, RouteRequest, SessionProjection, SessionService } from "@polyth/contracts";
-import { laterAt, planReminder, remindWords, type MatterTold, type QuietHours, type RemindMatter } from "../src/remind.ts";
+import { laterAt, morningDue, morningWords, planReminder, type MorningTold, remindWords, type MatterTold, type QuietHours, type RemindMatter } from "../src/remind.ts";
 import { openMatters, standingRoutes, takeReminder, type StandingMatters } from "../src/server.ts";
 import { fakeSessions } from "./fakeSaid.ts";
 
@@ -238,4 +238,29 @@ test("mute and unmute by the route: in what the page reads, kept over a new stat
   assert.deepEqual(["told", "sounds", "lookedAt", "move"].filter((key) => key in shown!), []);
   assert.equal("muted" in (await ask("POST", `matters/${id}/unmute`)).body, false);
   assert.equal((await ask("POST", "matters/none/mute")).status, 404);
+});
+
+test("good morning: once a day as the quiet hours end, also where the clock changes, and not in the afternoon", () => {
+  const due = (iso: string, told?: MorningTold, timeZone = KYIV) => morningDue(told, { now: at(iso), timeZone, quiet: NIGHT });
+  assert.deepEqual(["07:59", "08:00", "10:59", "11:00", "23:00"].map((time) => due(`2026-12-22T${time}+02:00`)), [false, true, true, false, false]);
+  assert.equal(due("2026-12-22T08:30+02:00", { day: "2026-12-22" }), false);
+  assert.equal(due("2026-12-22T08:30+02:00", { day: "2026-12-21" }), true);
+  // Kyiv goes to summer time on 28 March 2027: eight is then an hour earlier in UTC.
+  assert.deepEqual(["2027-03-27T06:00Z", "2027-03-28T04:59Z", "2027-03-28T05:00Z"].map((iso) => due(iso)), [true, false, true]);
+  assert.equal(due("2026-12-22T13:00Z", undefined, "America/New_York"), true);
+  const later = { day: "2026-12-22", later: at("2026-12-22T13:00+02:00") };
+  assert.deepEqual(["12:59", "13:00", "23:00"].map((time) => due(`2026-12-22T${time}+02:00`, later)), [false, true, false]);
+});
+
+test("good morning in words: three things, a few words each, in one notice", () => {
+  const body = (titles: string[], locale = "uk") => morningWords(titles.map((title) => ({ title })), locale).body;
+  assert.equal(body(["Перевірити ключ npm"]), "Привіт! На сьогодні: Перевірити ключ npm");
+  assert.equal(body(["Check the key", "Sign the letter", "Call Ida"], "de"), "Hi! For today: Check the key · Sign the letter · Call Ida");
+  assert.equal(body(["а", "б", "в", "г", "ґ"]), "Привіт! На сьогодні: а · б · в · ще 2");
+  assert.equal(body(["Order clay. — the shop closes on Friday"], "en"), "Hi! For today: Order clay");
+  assert.equal(morningWords([{ title: "Лист", last: true }], "uk").body, "Привіт! На сьогодні: Лист. Більше не нагадаю.");
+  const long = "Переглянути та погодити новий договір постачання з майстернею на весь наступний рік";
+  const said = body([long, long, long, long]);
+  assert.ok(said.length <= 200, String(said.length));
+  assert.match(said, /^Привіт! На сьогодні: Переглянути та погодити новий договір… · /);
 });

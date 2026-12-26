@@ -12,6 +12,7 @@ import type { NotificationAccount } from "./notifications.ts";
 interface PackageNotifyInput {
   kind: "completed" | "failed";
   statusText: string;
+  title?: string;
   key: string;
   recipient?: { userId: string };
 }
@@ -21,7 +22,7 @@ interface PackageNotifyDeps {
   /** Idempotent; refuses an account without access to the Space. */
   registerSessionRecipient(sessionId: string, recipient: NotificationAccount): Promise<boolean>;
   recipientForSession(sessionId: string, account: Pick<NotificationAccount, "spaceId">): Promise<NotificationAccount | undefined>;
-  report(sessionId: string, kind: "completed" | "failed", statusText: string, key: string): void;
+  report(sessionId: string, kind: "completed" | "failed", statusText: string, key: string, title?: string): void;
   warn?(message: string): void;
 }
 
@@ -32,7 +33,7 @@ export function createPackageNotify(deps: PackageNotifyDeps): (sessionId: string
     // A delegated child is reported through its parent; a fork's `parentId`
     // is only lineage, so a fork is a chat of its own.
     if (!proj?.spaceId || (proj.parentId && !proj.forkOf)) {
-      deps.report(sessionId, input.kind, input.statusText, input.key);
+      deps.report(sessionId, input.kind, input.statusText, input.key, input.title);
       return;
     }
     const userId = input.recipient?.userId;
@@ -44,6 +45,6 @@ export function createPackageNotify(deps: PackageNotifyDeps): (sessionId: string
       warn(`[polyth] notification "${input.key}" for session ${sessionId} has no recipient; nobody is told`);
       return;
     }
-    deps.report(sessionId, input.kind, input.statusText, input.key);
+    deps.report(sessionId, input.kind, input.statusText, input.key, input.title);
   };
 }

@@ -31,12 +31,13 @@ export function openAgent(host: WebPackageHost, agent: Pick<ScheduleTaskDto, "id
   return host.navigation.openPage?.(AGENTS_PAGE_ID, agent.id, { projectId: agent.projectId }) ?? false;
 }
 
-/** «Відкрити» on a reminder (`AgentMatters.pressed`): the page of the matter it is about, or the list when it is about several. */
+/** «Відкрити» on a reminder (`AgentMatters.pressed`): the page of the matter it is about, the list when it is about several,
+ *  or the agent's own page when its reports ask for something too. */
 export function openAgentIntent(host: WebPackageHost, { projectId, intent }: PackageIntent): boolean {
-  const [, one, matter, several] = /^(?:matter:(.+):([^:]+)|matters:(.+))$/.exec(intent) ?? [];
-  const id = one ?? several;
+  const [, one, matter, several, agent] = /^(?:matter:(.+):([^:]+)|matters:(.+)|agent:(.+))$/.exec(intent) ?? [];
+  const id = one ?? several ?? agent;
   if (!id) return false;
-  requestAgentPage(id, "conversation", matter ? { id: matter } : "list");
+  requestAgentPage(id, "conversation", matter ? { id: matter } : several ? "list" : undefined);
   return host.navigation.openPage?.(AGENTS_PAGE_ID, id, { projectId }) ?? false;
 }
 

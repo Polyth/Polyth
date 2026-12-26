@@ -513,6 +513,12 @@ test("notifier: a package that claims a session's turns reports them itself", as
     ["completed", "agent", "agent:report:run-1"],
   ]);
   assert.equal(sent[2]!.body, "Morning digest — needs you: build broken");
+
+  // Who speaks is named: the words stand alone, and a headline is not cut short.
+  const words = `Needs you: ${"order more clay ".repeat(9)}`.trim();
+  notifier.report("agent", "completed", words, "run-2", "Stock");
+  await settle();
+  assert.deepEqual([sent[3]!.title, sent[3]!.body, sent[3]!.key], ["Stock", words, "agent:report:run-2"]);
 });
 
 test("notifier binds pending request identity and quick answers to attention pushes", async () => {

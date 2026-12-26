@@ -464,6 +464,8 @@ export function buildPushPayload(kind: PushKind, opts: {
   sessionTitle: string;
   projectName?: string;
   statusText?: string;
+  /** Who speaks, in place of "Polyth — session title". */
+  title?: string;
   key?: string;
   projectId?: string;
   requestId?: string;
@@ -491,7 +493,7 @@ export function buildPushPayload(kind: PushKind, opts: {
     sessionId: opts.sessionId,
     // A limit is one account-wide condition, not one chat's news: the notice
     // names the limit once instead of naming each chat it stopped.
-    title: limit ? clip("Polyth — limit reached", MAX_VAR_CHARS + 10) : clip(`Polyth — ${session}`, MAX_VAR_CHARS + 10),
+    title: limit ? clip("Polyth — limit reached", MAX_VAR_CHARS + 10) : opts.title ? clip(opts.title, MAX_VAR_CHARS) : clip(`Polyth — ${session}`, MAX_VAR_CHARS + 10),
     body: opts.content
       ? clip(opts.content, MAX_BODY_CHARS)
       : clip(limit ? status : `${session} — ${status}`, MAX_BODY_CHARS),
@@ -878,8 +880,9 @@ export function createPushNotifier(deps: {
   attention(sessionId: string, kind: "permission" | "question", requestId?: string, questions?: JsonObject[]): void;
   turnStopped(sessionId: string, reason: "completed" | "aborted" | "error"): void;
   waitingForPerson(sessionId: string): void;
-  /** A package-owned outcome notification for a top-level session. */
-  report(sessionId: string, kind: "completed" | "failed", statusText: string, key: string): void;
+  /** A package-owned outcome notification for a top-level session. With a
+   *  `title` (who speaks) `statusText` is the whole body. */
+  report(sessionId: string, kind: "completed" | "failed", statusText: string, key: string, title?: string): void;
 } {
   const fire = (p: Promise<unknown>): void => {
     void p.catch((err: unknown) => console.error("[polyth] push send failed", err));
@@ -1063,14 +1066,14 @@ export function createPushNotifier(deps: {
         }));
       })());
     },
-    report(sessionId, kind, statusText, key) {
+    report(sessionId, kind, statusText, key, title) {
       fire((async () => {
         const proj = await deps.projection(sessionId);
         if (!proj || delegated(proj)) return;
         await deps.send(buildPushPayload(kind, {
           sessionId,
           sessionTitle: proj.title,
-          statusText,
+          ...(title ? { title, content: statusText } : { statusText }),
           key: `${sessionId}:report:${key}`,
           projectId: proj.projectId,
         }));
