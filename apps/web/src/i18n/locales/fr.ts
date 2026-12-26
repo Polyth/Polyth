@@ -2773,6 +2773,7 @@ export const fr: AppMessages = {
   "timeline.incompleteEmpty": "L’agent s’est arrêté sans répondre",
   "timeline.incompleteAutoContinued": "Polyth lui a demandé de continuer.",
   "timeline.incompleteContinue": "Lui demander de continuer",
+  "timeline.stoppedByChat": "Arrêté par une autre conversation",
   "timeline.isolatedFromBranch": "Isolé depuis {branch}",
   "timeline.uncommittedStayed": "Fichiers non commités laissés en place : {count}",
   "timeline.taskCreated": "Tâche créée",

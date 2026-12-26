@@ -2773,6 +2773,7 @@ export const bg: AppMessages = {
   "timeline.incompleteEmpty": "Агентът спря, без да отговори",
   "timeline.incompleteAutoContinued": "Polyth го помоли да продължи.",
   "timeline.incompleteContinue": "Помоли да продължи",
+  "timeline.stoppedByChat": "Спряно от друг чат",
   "timeline.isolatedFromBranch": "Изолирана от {branch}",
   "timeline.uncommittedStayed": "Оставени некомитнати файлове: {count}",
   "timeline.taskCreated": "Задачата е създадена",

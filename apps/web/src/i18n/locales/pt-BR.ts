@@ -2773,6 +2773,7 @@ export const ptBR: AppMessages = {
   "timeline.incompleteEmpty": "O agente parou sem responder",
   "timeline.incompleteAutoContinued": "O Polyth pediu para ele continuar.",
   "timeline.incompleteContinue": "Pedir para continuar",
+  "timeline.stoppedByChat": "Interrompido por outro chat",
   "timeline.isolatedFromBranch": "Isolado de {branch}",
   "timeline.uncommittedStayed": "Arquivos sem commit deixados para trás: {count}",
   "timeline.taskCreated": "Tarefa criada",

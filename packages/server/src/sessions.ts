@@ -16466,7 +16466,7 @@ export function createSessionService(deps: {
           return endPause(sessionId, "stopped", source, bySessionId);
         }
         await abortTurnUnderLock(
-          sessionId, "user", "Command stopped by user.", source,
+          sessionId, "user", bySessionId ? "Command stopped by another chat." : "Command stopped by user.", source,
           undefined, false, false, bySessionId,
         );
         return false;

@@ -111,6 +111,20 @@ test("a viewer who can open the chat sees its live title as a link; anyone else 
   assert.equal(denied.innerHTML, `<span class="chat-mention chat-mention-plain">${tr("timeline.chatMention.unavailable")}</span>`);
 });
 
+test("a turn another chat stopped names that chat as a link and offers to continue", async () => {
+  const { default: TurnIncompleteNotice } = await import("../src/components/TurnIncompleteNotice.tsx");
+  setSessions("p", [row("s-ok", "Bug triage")]);
+  let continued = 0;
+  const box = await mount(createElement(TurnIncompleteNotice, {
+    notice: { kind: "notice", id: "n1", eventSeq: 9, topic: "turn-stopped-by-chat", bySessionId: "s-ok", time: 1 },
+    onContinue: () => { continued += 1; },
+  }));
+  assert.equal(box.querySelector(".turn-incomplete-fact")?.textContent, tr("timeline.stoppedByChat"));
+  assert.equal(box.querySelector("a.chat-mention")?.textContent, "Bug triage");
+  await act(async () => { box.querySelector<HTMLButtonElement>("button.turn-incomplete-continue")!.click(); });
+  assert.equal(continued, 1);
+});
+
 test("a token in message text renders the chip and never the embedded label for a viewer who cannot open it", async () => {
   setSessions("p", [row("s-ok", "Live title")]);
   const box = await mount(createElement("div", null, renderMarkdown(

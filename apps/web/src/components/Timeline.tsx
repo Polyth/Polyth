@@ -1478,7 +1478,7 @@ function PendingPrompt({ send }: { send: PendingSend }) {
 
 function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false, turnFiles, turnFrom, turnUntil }: {
   m: RenderMessage;
-  /** A turn-incomplete notice that is the chat's newest row of an idle turn. */
+  /** A turn-incomplete or stopped-by-chat notice that is the chat's newest row of an idle turn. */
   canContinue?: boolean;
   announce?: Announce;
   plan?: NonNullable<RenderModel["tasks"]>;
@@ -1579,7 +1579,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
   // `session.timeline.event`. The model keeps this row as a hidden prompt
   // boundary (grouping, regenerate, search and export), so render nothing.
   if (m.kind === "github-conflict") return null;
-  if (m.kind === "notice" && m.topic === "turn-incomplete") {
+  if (m.kind === "notice" && (m.topic === "turn-incomplete" || m.topic === "turn-stopped-by-chat")) {
     return <TurnIncompleteNotice
       notice={m}
       entering={entering}
@@ -1637,7 +1637,8 @@ function sameMessage(a: RenderMessage, b: RenderMessage): boolean {
   if (a.kind === "notice" && b.kind === "notice") {
     return a.topic === b.topic && a.branch === b.branch && a.commit === b.commit
       && a.incompleteKind === b.incompleteKind && a.autoContinued === b.autoContinued
-      && a.fromProject === b.fromProject && a.toProject === b.toProject && a.person === b.person;
+      && a.fromProject === b.fromProject && a.toProject === b.toProject && a.person === b.person
+      && a.bySessionId === b.bySessionId;
   }
   if (a.kind === "person-message" && b.kind === "person-message") {
     return a.text === b.text && a.carryToAgent === b.carryToAgent && a.replyToSeq === b.replyToSeq
@@ -3962,7 +3963,8 @@ export default function Timeline({
   fenceReplies.replace(replyMap);
   useLayoutEffect(() => { fenceReplies.notify(); }, [fenceReplies, replyMap]);
   // Ordinary turn failures use the one host-owned transient surface. User
-  // aborts are intentional and stay silent; rate limits remain inline because
+  // aborts are intentional and stay silent (one by another agent chat has its
+  // own row, turn-stopped-by-chat); rate limits remain inline because
   // their resume/cancel state outlives a toast.
   useEffect(() => {
     if (companion || !transientTurnKey || !turn || turn.status !== "failed") return;
@@ -4953,7 +4955,7 @@ export default function Timeline({
                 turnUntil={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.until : undefined}
                  announce={announce}
                  onRevert={revert}
-                canContinue={r.kind === "notice" && r.topic === "turn-incomplete" && r.id === latestRowId
+                canContinue={r.kind === "notice" && (r.topic === "turn-incomplete" || r.topic === "turn-stopped-by-chat") && r.id === latestRowId
                   && !turnInProgress && pendingSends.length === 0}
 
                 onFork={fork}

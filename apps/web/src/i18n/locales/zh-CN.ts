@@ -2773,6 +2773,7 @@ export const zhCN: AppMessages = {
   "timeline.incompleteEmpty": "智能体未回复就停止了",
   "timeline.incompleteAutoContinued": "Polyth 已请它继续。",
   "timeline.incompleteContinue": "让它继续",
+  "timeline.stoppedByChat": "已被另一个聊天停止",
   "timeline.isolatedFromBranch": "已从 {branch} 隔离",
   "timeline.uncommittedStayed": "留在原处的未提交文件：{count}",
   "timeline.taskCreated": "已创建任务",

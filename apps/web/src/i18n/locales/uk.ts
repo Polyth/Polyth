@@ -2773,6 +2773,7 @@ export const uk: AppMessages = {
   "timeline.incompleteEmpty": "Агент зупинився, нічого не відповівши",
   "timeline.incompleteAutoContinued": "Polyth попросив його продовжити.",
   "timeline.incompleteContinue": "Попросити продовжити",
+  "timeline.stoppedByChat": "Роботу зупинив інший чат",
   "timeline.isolatedFromBranch": "Ізольовано від гілки {branch}",
   "timeline.uncommittedStayed": "Незакомічених файлів залишилося: {count}",
   "timeline.taskCreated": "Завдання створено",

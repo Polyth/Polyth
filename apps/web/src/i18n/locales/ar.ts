@@ -2773,6 +2773,7 @@ export const ar: AppMessages = {
   "timeline.incompleteEmpty": "توقف الوكيل دون أن يرد",
   "timeline.incompleteAutoContinued": "طلب Polyth منه المتابعة.",
   "timeline.incompleteContinue": "اطلب منه المتابعة",
+  "timeline.stoppedByChat": "أوقفته محادثة أخرى",
   "timeline.isolatedFromBranch": "معزول من {branch}",
   "timeline.uncommittedStayed": "ملفات غير مودعة بقيت دون تعديل: {count}",
   "timeline.taskCreated": "تم إنشاء المهمة",

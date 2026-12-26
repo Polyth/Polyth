@@ -2776,6 +2776,7 @@ export const en = {
   "timeline.incompleteEmpty": "The agent stopped without answering",
   "timeline.incompleteAutoContinued": "Polyth asked it to continue.",
   "timeline.incompleteContinue": "Ask it to continue",
+  "timeline.stoppedByChat": "Stopped by another chat",
   "timeline.isolatedFromBranch": "Isolated from {branch}",
   "timeline.uncommittedStayed": "Uncommitted files left behind: {count}",
   "timeline.taskCreated": "Task created",

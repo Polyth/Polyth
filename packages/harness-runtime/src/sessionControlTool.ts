@@ -84,6 +84,7 @@ const DESCRIPTION =
   + "Your own project needs no per-call approval. project.list lists the Space's projects; projectId targets another, needing target-specific approval (once, session, or always for this source project). "
   + "session.watch signals completion without polling; session.watches/unwatch list and remove. "
   + "session.send to a busy chat, delivery: queue (default) waits its turn, interrupt stops the turn and runs yours next, steer joins the running turn; an idle chat starts at once. "
+  + "session.cancel ends a chat's running work: only when the person clearly asked to stop that chat, or it is your own child's wrong or obsolete work; if their words can mean anything else, ask first. "
   + "session.messages: user and assistant messages, one per line, newest limit (20), narrowed by query (text contains), paged by beforeSeq/afterSeq; counts matches older/newer. "
   + "session.find, one chat per line, newest first: query words (title, branch, worktree) and filters is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child (-is: negates), iso:<state>, label:, harness:, model:, parent:<id|me>, id:<prefix>, since:3d, text:\"in a message\", in:all. "
   + "session.debug: bounded, redacted diagnostics. "
@@ -110,7 +111,7 @@ export const polythSessionsSkill = {
     kind: "skill" as const,
     owner: "harness-runtime",
     scope: "deployment" as const,
-    revision: "14",
+    revision: "15",
     name: "polyth-sessions",
     title: "Polyth sessions",
     description: "Orchestrate Polyth sessions and delegated subagents in any project.",
@@ -121,6 +122,7 @@ Messaging another chat (session.send with sessionId + text) — pick parameters.
 - interrupt: stop the chat's running turn now and run your message next. Use it when the running work is wrong, obsolete or blocking you. Partial work from the stopped turn stays in history.
 - steer: add the message to the running turn without stopping it, for a mid-course correction; a harness that cannot steer stops the turn instead.
 An idle chat starts your message at once in every mode. The result's outcome says what happened (started, queued, interrupting or steered). Interrupt and steer cannot target your own session.
+Stopping another chat (session.cancel) throws away its running turn. Do it when the person clearly asked to stop that chat, or when your own child's work is wrong or obsolete. When their message is ambiguous or mostly about something else, ask before you cancel. Afterwards name the chat you stopped by its link, say why, and that session.send continues it.
 Workspace choice (agent.spawn parameters.isolation), decided per child:
 - shared (default): the child runs in your checkout, sees your uncommitted edits and writes straight into them. Use it for read-only exploration and review, small sequential edits, or work that needs your uncommitted files.
 - isolated: the child gets its own git worktree on a polyth/isolate branch made from your last commit (commit first if it needs your edits). Use it for parallel implementers that could touch the same files, risky or experimental changes, and work you may want to throw away. The spawn result names the worktree and merge target; an isolated child wakes you when it terminates unless watchCaller=false.
