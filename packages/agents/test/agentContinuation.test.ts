@@ -1100,8 +1100,9 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
   const call = async (path: string, method: string, body?: Record<string, unknown>) => {
     let payload: Record<string, unknown> = {};
     let status = 0;
+    const url = new URL(`http://x${path}`);
     await pkg.routes!({
-      path, method, url: new URL(`http://x${path}`), body: async () => body ?? {},
+      path: url.pathname, method, url, body: async () => body ?? {},
       json: (code: number, value: Record<string, unknown>) => { status = code; payload = value; },
       space: { spaceId: "spc", userId: "u", role: "owner" },
     } as never);
@@ -2350,26 +2351,38 @@ test("a note a forgotten conversation left for the next wake reaches no prompt",
   assert.doesNotMatch(sent[2]!.text, /zorblat/);
 });
 
-test("an account that is being removed stops its agents before anything of theirs is erased", async (t) => {
-  const heard: Array<{ tell: (event: { userId: string }) => unknown; first: boolean }> = [];
-  const { agents, sent, hold, aborted, settled, until } = await host(t, {
-    "server.account-removed": {
-      subscribe: (tell: (event: { userId: string }) => unknown, options?: { first?: boolean }) => {
-        heard.push({ tell, first: options?.first === true });
-        return { dispose() {} };
-      },
+/** The host's word on accounts: `close` is what it does when an owner pauses or disables one. */
+function accountAccess() {
+  const closed = new Set<string>();
+  const listeners = new Set<(userId: string) => unknown>();
+  return {
+    service: {
+      active: (userId: string) => !closed.has(userId),
+      onClosed: (listener: (userId: string) => unknown) => { listeners.add(listener); return { dispose: () => { listeners.delete(listener); } }; },
     },
-  });
+    close: async (userId: string) => { closed.add(userId); for (const listener of listeners) await listener(userId); },
+    open: (userId: string) => { closed.delete(userId); },
+  };
+}
+
+test("a closed account stops its agents, what they were doing and what they had begun", async (t) => {
+  const accounts = accountAccess();
+  const { agents, sent, states, hold, aborted, call, settled, until } = await host(t, { "server.account-access": accounts.service });
   const make = (ownerUserId: string) => fresh(agents, { ownerUserId, manualOnly: false });
   const [working, waiting, someoneElses] = [make("u"), make("u"), make("v")];
   hold.on = true;
+  assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Watch the prices" })).status, 201);
+  assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Ask the hotel" })).status, 201);
+  const [atWork, atRest] = sent.map(({ sessionId }) => sessionId);
+  states.set(atWork!, { status: "working" });
+  states.set(atRest!, { status: "idle" });
   await agents.runNow(working.id, { input: "Find a train" });
-  await until(() => sent.length === 1);
+  await until(() => sent.length === 3);
   await agents.runNow(working.id, { input: "And the return?" }); // waits for the run
 
-  for (const { tell } of heard.filter((listener) => listener.first)) await tell({ userId: "u" });
+  await accounts.close("u");
   await until(() => agents.runsOf(working.id)[0]!.status !== "running");
-  assert.deepEqual(aborted, ["ses1"]);
+  assert.deepEqual(aborted.toSorted(), [atWork, sent[2]!.sessionId].toSorted());
   assert.equal(agents.runsOf(working.id)[0]!.stopped, true);
   assert.deepEqual([working, waiting, someoneElses].map(({ id }) => agents.get(id)!.enabled), [false, false, true]);
 
@@ -2377,8 +2390,29 @@ test("an account that is being removed stops its agents before anything of their
   for (const task of agents.list()) if (task.nextRunAt !== null) task.nextRunAt = Date.now();
   assert.equal(await agents.tick(), 1);
   await settled(someoneElses.id);
-  assert.equal(sent.length, 2, "only the other person's agent woke");
+  assert.equal(sent.length, 4, "only the other person's agent woke");
   assert.equal(agents.runsOf(someoneElses.id)[0]!.status, "ok");
+});
+
+test("an agent someone switches on while its owner's account is closed still does nothing", async (t) => {
+  const accounts = accountAccess();
+  const { agents, sent, settled } = await host(t, { "server.account-access": accounts.service });
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false });
+  const wake = async () => {
+    agents.setEnabled(agent.id, true).nextRunAt = Date.now();
+    await agents.tick();
+    await settled(agent.id);
+    return agents.runsOf(agent.id)[0]!;
+  };
+  await accounts.close("u");
+  const refused = await wake();
+  assert.equal(refused.status, "failed");
+  assert.match(refused.error!, /paused or disabled/);
+  assert.equal(sent.length, 0);
+
+  accounts.open("u");
+  assert.equal((await wake()).status, "ok", "it works again once the account is back and someone switches it on");
+  assert.equal(sent.length, 1);
 });
 
 test("an agent whose owner's account was removed keeps no record and reads no memory", async (t) => {

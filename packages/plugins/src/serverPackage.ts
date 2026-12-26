@@ -307,6 +307,20 @@ export interface ServerToolQuietBus {
 export const SERVER_TOOL_QUIET_BUS =
   serverServiceKey<ServerToolQuietBus>("session.tool-quiet");
 
+/** Whether a person's account can be used, for what works in their name without
+ *  them (an agent, a schedule): it asks before it starts something and stops
+ *  when told. Nothing of the person's goes. */
+export interface ServerAccountAccess {
+  /** False once the account is paused, disabled or removed. */
+  active(userId: string): boolean;
+  /** The account was just paused or disabled, or it is about to be removed:
+   *  a removal waits for the listeners before it erases anything. */
+  onClosed(listener: (userId: string) => void | Promise<void>): Disposable;
+}
+
+export const SERVER_ACCOUNT_ACCESS =
+  serverServiceKey<ServerAccountAccess>("server.account-access");
+
 /** A server account the owner is removing. Listeners run, and are awaited,
  *  before its credential goes, so access a package granted to the account
  *  (a paired phone, a token) ends with it. A failing listener is logged and
@@ -316,9 +330,7 @@ export interface ServerAccountRemovedEvent {
 }
 
 export interface ServerAccountRemovalBus {
-  /** `first`: before the person's chats are erased, for what still works in
-   *  their name and would write new ones. The rest hears after. */
-  subscribe(listener: (event: ServerAccountRemovedEvent) => void | Promise<void>, options?: { first?: boolean }): Disposable;
+  subscribe(listener: (event: ServerAccountRemovedEvent) => void | Promise<void>): Disposable;
 }
 
 export const SERVER_ACCOUNT_REMOVAL_BUS =

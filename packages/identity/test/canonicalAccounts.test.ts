@@ -43,6 +43,24 @@ test('disable is revision checked, revokes sessions, and preserves durable ident
   assert.throws(() => f.identity.accounts.setStatus(owner.token, account.id, 'active', disabled.revision), { code: 'invalid-transition' });
 });
 
+test('a paused or disabled account is told of once it is saved, and one that comes back is not', async t => {
+  const f = fixture(t);
+  const { owner } = await installed(f);
+  const { accounts } = f.identity;
+  const account = await accounts.createLocal(owner.token, { login: 'alice', name: 'Alice', password: 'alice test passphrase' });
+  const heard: string[] = [];
+  const forget = accounts.onClosed(userId => { heard.push(`${userId === account.id} ${accounts.byUser.current(userId).status}`); });
+
+  const paused = accounts.setStatus(owner.token, account.id, 'suspended', account.revision);
+  const back = accounts.setStatus(owner.token, account.id, 'active', paused.revision);
+  assert.throws(() => accounts.setStatus(owner.token, account.id, 'disabled', paused.revision), { code: 'conflict' });
+  assert.deepEqual(heard, ['true suspended']);
+  const leaving = accounts.setStatus(owner.token, account.id, 'offboarding', back.revision);
+  forget();
+  accounts.setStatus(owner.token, account.id, 'disabled', leaving.revision);
+  assert.deepEqual(heard, ['true suspended', 'true offboarding']);
+});
+
 test('last active instance owner cannot be disabled', async t => {
   const f = fixture(t);
   const { owner } = await installed(f);

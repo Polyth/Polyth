@@ -114,6 +114,7 @@ export function createAccounts(control: ControlPlane, passwords: PasswordService
     changeRequired.set(userId, { hash: credential.password_hash, required });
     return required;
   };
+  const closedListeners = new Set<(userId: string) => void>();
   return {
     activeOwnerUserId,
     /** The password was set by someone else (an owner creating or resetting
@@ -233,10 +234,17 @@ export function createAccounts(control: ControlPlane, passwords: PasswordService
         return get(userId);
       });
     },
+    /** Hears, once it is saved, that an account was paused or disabled. Its
+     *  sessions have ended by then; what works in the person's name without
+     *  one still has to. */
+    onClosed(listener: (userId: string) => void): () => void {
+      closedListeners.add(listener);
+      return () => { closedListeners.delete(listener); };
+    },
     setStatus(token: string, userId: string, status: IdentityUser['status'], revision: number) {
       expected(revision);
       if (!['active', 'suspended', 'offboarding', 'disabled'].includes(status)) throw controlError('invalid-input', 'Invalid account state');
-      return control.transaction(() => {
+      const saved = control.transaction(() => {
         const actor = owner(token), user = get(userId);
         if (user.managed) throw controlError('managed-identity', 'This account lifecycle is externally managed');
         if (user.revision !== revision) throw controlError('conflict', 'Account changed; refresh before saving');
@@ -255,6 +263,8 @@ export function createAccounts(control: ControlPlane, passwords: PasswordService
         control.bumpEpoch(); control.audit(actor, `identity.${status}`, userId);
         return get(userId);
       });
+      if (saved.status !== 'active') for (const listener of closedListeners) listener(userId);
+      return saved;
     },
     /**
      * Deleting an account for good, in two steps around the host's erase of

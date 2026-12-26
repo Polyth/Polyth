@@ -78,6 +78,7 @@ import {
   SERVER_TURN_STOPPED_BUS,
   SERVER_PERMISSION_WAITING_BUS,
   SERVER_TOOL_QUIET_BUS,
+  SERVER_ACCOUNT_ACCESS,
   SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_JOINED_SPACES,
   isJoinedSpaceId,
@@ -204,7 +205,7 @@ import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
-import { createAccountRemoval } from "./accountRemoval.ts";
+import { createAccountLifecycle } from "./accountLifecycle.ts";
 import { createStartTimeline, createStopTimeline } from "./stageTimeline.ts";
 import { limitsForUser, projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { setProjectPlacementRoot } from "./projectResourceAuthority.ts";
@@ -3062,8 +3063,9 @@ export async function boot(opts: BootOptions = {}) {
   // before the silence stop.
   const toolQuiet = createToolQuietBus({ projection: (sessionId) => store.projection(sessionId) });
   services.provide(SERVER_TOOL_QUIET_BUS, toolQuiet.service);
-  const accountRemoval = createAccountRemoval();
-  services.provide(SERVER_ACCOUNT_REMOVAL_BUS, accountRemoval.bus);
+  const accountLifecycle = createAccountLifecycle();
+  services.provide(SERVER_ACCOUNT_ACCESS, accountLifecycle.access);
+  services.provide(SERVER_ACCOUNT_REMOVAL_BUS, accountLifecycle.removal);
   const personDataMeasures = new Set<(userId: string) => number | Promise<number>>();
   services.provide(SERVER_PERSON_DATA_VOLUME, {
     contribute(measure) {
@@ -3962,7 +3964,7 @@ export async function boot(opts: BootOptions = {}) {
   /** Everything that was this one person's: nothing is handed to anyone, because
    *  nobody but them could ever open it (Spaces §14.5). Their private chats and
    *  rooms go first, while their ownership can still be read. */
-  const erasePerson = (userId: string): Promise<{ failed: number }> => accountRemoval.run(userId, async () => {
+  const erasePerson = (userId: string): Promise<{ failed: number }> => accountLifecycle.remove(userId, async () => {
     const { failed } = await erasePrivateChats(userId, {
       projects,
       deleteChat: async (session) => { await spaceServices(spaceGateway.resolveInternal(session.spaceId)).sessions.delete?.(session.id); },
@@ -4342,6 +4344,7 @@ export async function boot(opts: BootOptions = {}) {
       sessions.dispose();
       stopTimeline.mark("chats");
       personalMcpReprovision?.dispose();
+      await accountLifecycle.dispose();
       const physicalErrors = await openCodeRuntimes.disposeAll({ force: true }).then(
         () => undefined,
         (error: unknown) => error,
