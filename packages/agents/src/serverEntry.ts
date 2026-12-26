@@ -1386,7 +1386,20 @@ export async function applyPermissions(
 const profileOf = (task: ScheduleTask): { agentProfileId: string } | Record<string, never> =>
   task.agentProfile ? { agentProfileId: task.agentProfile } : {};
 
-export default function registerPackage(host: ServerPackageHost): ServerPackage {
+/** A conversation set to be compacted when full is compacted once the person
+ *  has been quiet this long after their run, not at once: the session holds
+ *  what is sent meanwhile behind its compaction, and the person most often
+ *  writes again right after an answer. Shorter than the shortest provider
+ *  cache (five minutes), so the summary still reads the conversation from it. */
+const COMPACT_QUIET_MS = 3 * 60_000;
+/** A conversation this full is compacted at once all the same: the harness
+ *  would soon do it itself, in the middle of a turn. */
+const COMPACT_NOW_FRACTION = 0.85;
+
+export default function registerPackage(
+  host: ServerPackageHost,
+  options: { compactQuietMs?: number; unsentRetryDelaysMs?: readonly number[] } = {},
+): ServerPackage {
   // projectId -> owning Space; refreshed from the canonical project list.
   const projectSpaces = new Map<string, string>();
   const rememberProjects = (projects: Array<{ id: string; spaceId?: string }>): void => {
@@ -1466,6 +1479,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     told: (sessionId) => { notificationClaim?.told?.(sessionId); },
   });
 
+  /** When `compactWhenFull` last compacted a session, by `spaceKey`. The
+   *  session's own mark of it is on its context gauge and is gone with the
+   *  harness's next measure, which may come before the next run looks. */
+  const compactedBy = new Map<string, number>();
+  /** When the session was last compacted, as far as its gauge or this package knows. */
+  const compactedAtOf = (task: ScheduleTask, sessionId: string, window: { compaction?: { lastAt?: number } } | undefined): number | undefined => {
+    const noted = compactedBy.get(spaceKey(task, sessionId));
+    const gauged = window?.compaction?.lastAt;
+    return noted === undefined ? gauged : Math.max(noted, gauged ?? 0);
+  };
+
   /** A session an agent's run may continue: one of its own, so it must still
    *  be in the agent's project and Space. */
   const threadSessionOf: ThreadSessionReader = async (task, sessionId) => {
@@ -1476,8 +1500,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     // growth from the same baseline.
     const baseTokens = librarianOf(task).baseline(task, sessionId, projection.contextWindow?.usedTokens);
     const forgotten = librarianEntry(task).cells.get(task.id, sessionId)?.state === "forgotten";
+    const compactedAt = compactedAtOf(task, sessionId, projection.contextWindow);
     return {
       ...projection,
+      ...(compactedAt !== undefined && projection.contextWindow?.compaction?.lastAt !== compactedAt ? {
+        contextWindow: {
+          ...(projection.contextWindow ?? { source: "unknown" as const, updatedAt: compactedAt }),
+          compaction: { ...projection.contextWindow?.compaction, lastAt: compactedAt },
+        },
+      } : {}),
       ...(baseTokens !== undefined ? { baseTokens } : {}),
       ...(forgotten ? { forgotten } : {}),
       ...(task.conversations === "auto" && mixed.has(spaceKey(task, sessionId)) ? { mixed: true } : {}),
@@ -1725,7 +1756,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (!opened.value) return nothing;
       const { cells } = librarianEntry(task);
       const shown = cells.shown(task.id, sessionId);
-      const compactedAt = created ? undefined : (await host.store.projection(sessionId))?.contextWindow?.compaction?.lastAt;
+      const compactedAt = created ? undefined : compactedAtOf(task, sessionId, (await host.store.projection(sessionId))?.contextWindow);
       const anew = created || unrecalled.has(sessionKey) || (compactedAt !== undefined && compactedAt > shown.at);
       const records = opened.value.recall(recallQuery(task, wake), {
         records: RECALL_NEW_RECORDS,
@@ -1768,10 +1799,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   /** Conversations `compactWhenFull` is at work on, by `spaceKey`. */
   const compacting = new Set<string>();
-  /** Compact a conversation set to be compacted when it is full, once a run in
-   *  it has ended: the next run then finds room, and none waits for the
-   *  summary. A message that comes meanwhile is queued by the session behind
-   *  the compaction. Never rejects. */
+  /** Compact a conversation set to be compacted when it is full, after a run
+   *  in it has ended (`compactWhenQuiet` says when): the next run then finds
+   *  room, and none waits for the summary. A message that comes meanwhile is
+   *  queued by the session behind the compaction. Never rejects. */
   const compactWhenFull = async (task: ScheduleTask, sessionId: string): Promise<void> => {
     if (task.whenFull !== "compact" || contextModeOf(task) !== "dedicated-session") return;
     // Before anything is awaited: a run that starts now must know of it.
@@ -1787,6 +1818,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // what it drops goes to the agent's memory.
       const before = keepsCells(task) ? await host.store.latestSeq(sessionId).catch(() => undefined) : undefined;
       await sessions.compact(sessionId);
+      compactedBy.delete(mark);
+      compactedBy.set(mark, Date.now());
+      if (compactedBy.size > NOTED_SESSIONS) compactedBy.delete(compactedBy.keys().next().value!);
       if (before === undefined) return;
       const appended = (await host.store.events(sessionId, before)).slice(-50);
       const data = appended.findLast((event) => event.type === "session/compacted")?.data as
@@ -1799,6 +1833,45 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     } finally {
       compacting.delete(mark);
     }
+  };
+
+  /** Compactions waiting for a quiet moment, by the agent's `spaceKey`. */
+  const quiet = new Map<string, { timer?: ReturnType<typeof setTimeout> }>();
+  const compactQuietMs = options.compactQuietMs ?? COMPACT_QUIET_MS;
+  /** The agent is spoken to again, or stops: what waited for quiet waits for the next run's end. */
+  const notQuiet = (task: ScheduleTask): void => {
+    const key = spaceKey(task);
+    clearTimeout(quiet.get(key)?.timer);
+    quiet.delete(key);
+  };
+  /** `compactWhenFull` after `run` ended: at once when nobody is in the
+   *  conversation (a wake of the agent's own) or it is nearly out of room,
+   *  otherwise once the person has been quiet for `compactQuietMs`. A run that
+   *  starts meanwhile goes first, and its own end decides again. */
+  const compactWhenQuiet = async (task: ScheduleTask, run: Pick<ScheduleRunRecord, "sessionId" | "input" | "trigger">): Promise<void> => {
+    const sessionId = run.sessionId;
+    if (!sessionId || task.whenFull !== "compact" || contextModeOf(task) !== "dedicated-session") return;
+    notQuiet(task);
+    const personal = run.trigger === "manual" || Boolean(run.input?.trim());
+    if (!personal || compactQuietMs <= 0) return compactWhenFull(task, sessionId);
+    const key = spaceKey(task);
+    const waiting: { timer?: ReturnType<typeof setTimeout> } = {};
+    quiet.set(key, waiting);
+    const fraction = (await host.store.projection(sessionId).catch(() => undefined))?.contextWindow?.fraction;
+    if (quiet.get(key) !== waiting) return;
+    if (typeof fraction === "number" && fraction >= COMPACT_NOW_FRACTION) {
+      quiet.delete(key);
+      return compactWhenFull(task, sessionId);
+    }
+    waiting.timer = setTimeout(() => {
+      if (quiet.get(key) !== waiting) return;
+      quiet.delete(key);
+      const current = schedule?.get(task.id);
+      // A run at work ends with its own decision.
+      if (!current || current.history?.some((entry) => entry.status === "running")) return;
+      void compactWhenFull(current, sessionId);
+    }, compactQuietMs);
+    waiting.timer.unref?.();
   };
 
   /** The notes set aside for the next wake, less those a run of a forgotten
@@ -1823,10 +1896,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return { ...rest, ...(next?.length ? { nextWake: next } : {}), ...(aside?.length ? { setAside: aside } : {}) };
   };
 
+  /** Runs whose prompt was handed to a session. Until then nothing was sent,
+   *  and a failed start says so (`startUnsent`). */
+  const sending = new Set<string>();
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
     run: async (task, runId, asked, cancel) => {
       const wake = withoutForgottenNotes(task, asked);
+      notQuiet(task);
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       const asOwner = await ownerSessions(task);
@@ -1986,8 +2063,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // machinery: the chat shows only what the person wrote, or nothing.
       const displayText = wake.input?.trim() ?? "";
       cancel?.throwIfAborted();
-      const delivered = await withRouteFailover(routes, route, (execution) => signedInAttempt(task, execution, () =>
-        sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task))));
+      const delivered = await withRouteFailover(routes, route, (execution) => signedInAttempt(task, execution, () => {
+        sending.add(runId);
+        return sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task));
+      }));
       route = delivered.route;
       const sent = delivered.value;
       recalled.sent();
@@ -2088,9 +2167,21 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           },
         } : {}),
       });
-      if (run.sessionId && !signal.aborted) void compactWhenFull(task, run.sessionId);
+      if (run.sessionId && !signal.aborted) void compactWhenQuiet(task, run).catch(() => {});
       return settlement;
     },
+  };
+  const startRun = runner.run;
+  runner.run = async (task, runId, wake, cancel) => {
+    try {
+      return await startRun(task, runId, wake, cancel);
+    } catch (error) {
+      // Proof for the scheduler that this start may be tried again.
+      if (!sending.has(runId) && error && typeof error === "object") Object.assign(error, { unsent: true });
+      throw error;
+    } finally {
+      sending.delete(runId);
+    }
   };
 
   const draft = async (request: AgentDraftRequest): Promise<AgentDraft | undefined> => {
@@ -2467,6 +2558,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (!schedule) {
         rememberProjects(await host.projects.list().catch(() => []));
         schedule = createScheduleService({
+          ...(options.unsentRetryDelaysMs ? { unsentRetryDelaysMs: options.unsentRetryDelaysMs } : {}),
           runScript: async (task, script, events) => runWakeScript(script, scriptInput(task, events)),
           file: join(dataDir, "schedule.json"),
           spaceFile,
@@ -2585,6 +2677,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       schedule?.stop();
       if (librarianTimer) clearInterval(librarianTimer);
       librarianTimer = null;
+      for (const waiting of quiet.values()) clearTimeout(waiting.timer);
+      quiet.clear();
       for (const { cells, librarian } of librarians.values()) {
         librarian.stop();
         cells.release();

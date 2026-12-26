@@ -22,7 +22,7 @@ import {
 import { describeCron, nextRun, nextRuns, validateCron } from "./cron.ts";
 import type { LoopFileResult } from "./loops.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "./agentFile.ts";
-import { budgetExceeded, failureStreakReached, pendingFeedback, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
+import { budgetExceeded, failureStreakReached, pendingFeedback, unheardOf, unheardRuns, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
 import { computeNextBeat, validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
 import { addDuty, changeDuty, dropDuty, relayDuties, setDuties, type AgentDuty } from "./agentDuties.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
@@ -77,6 +77,8 @@ export {
   pendingFeedback,
   spendInLastDay,
   unfinishedRun,
+  unheardRuns,
+  UNHEARD_WINDOW_MS,
   DEFAULT_ROTATE_AT,
   WORKING_REMINDER,
   WORKING_RULES,
@@ -167,6 +169,9 @@ export interface ScheduleRunRecord {
   trigger?: AgentTrigger;
   /** The person's words (only theirs). */
   input?: string;
+  /** The run never started, and a later run was told what the person wrote
+   *  to it (`unheardRuns`): no other run is told again. */
+  toldLater?: true;
   /** Their messages one by one, when that tells more than `input`: several
    *  that waited together, one the page knows by its id, one said before the
    *  run could begin. */
@@ -710,6 +715,20 @@ export const ROUTE_FAILURE_CODES: ReadonlySet<string> = new Set([
 export const START_RETRY_CODES: ReadonlySet<string> = new Set(["epoch-pending"]);
 // Most replacements take a second or two; the last tries are for a slow one.
 const DEFAULT_START_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 15_000, 85_000];
+/** A start failure that may pass by itself: the harness did not confirm the
+ *  new session in time. It is tried again only when the runner proved that no
+ *  prompt was sent (`unsent`), and once: the session service has by then
+ *  waited for a harness that would not start (`runtime-unavailable`) several
+ *  times itself, so that refusal stands. */
+export const UNSENT_RETRY_CODES: ReadonlySet<string> = new Set(["outcome-unknown"]);
+const DEFAULT_UNSENT_RETRY_DELAYS_MS: readonly number[] = [2_000];
+/** The runner's proof that a failed start sent nothing: the failure came
+ *  before the prompt was handed to the session. Without it a failure may have
+ *  landed, and is never tried again. */
+export const startUnsent = (error: unknown): boolean => {
+  const failure = error as { unsent?: unknown; code?: unknown } | null;
+  return failure?.unsent === true && typeof failure.code === "string" && UNSENT_RETRY_CODES.has(failure.code);
+};
 /** Wake scripts at work at once; the others wait for one to end. */
 const MAX_WAKE_SCRIPTS = 4;
 const startRetryable = (error: unknown): boolean => {
@@ -1054,6 +1073,8 @@ export interface ScheduleServiceOptions {
   /** Waits before a refused start is tried again (see `START_RETRY_CODES`);
    *  empty never retries. */
   startRetryDelaysMs?: readonly number[];
+  /** Waits before a start that provably sent nothing is tried again (`startUnsent`). */
+  unsentRetryDelaysMs?: readonly number[];
   /** The archive of runs beside a document (`archiveFileFor`), when the owner
    *  keeps them itself to read them too. */
   archiveFor?: (file: string) => RunArchive;
@@ -1700,6 +1721,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const missedGraceMs = opts.missedGraceMs ?? DEFAULT_MISSED_GRACE_MS;
   const maxConcurrent = opts.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS;
   const startRetryDelays = opts.startRetryDelaysMs ?? DEFAULT_START_RETRY_DELAYS_MS;
+  const unsentRetryDelays = opts.unsentRetryDelaysMs ?? DEFAULT_UNSENT_RETRY_DELAYS_MS;
   let timer: ReturnType<typeof setInterval> | null = null;
   const legacy = load(opts.file);
   let tasks: ScheduleTask[] = [];
@@ -2209,14 +2231,20 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
 
   /** Hands the run to its session. A session whose runtime is still being
    *  replaced refuses for a moment and nothing ran, so the same start is
-   *  tried again shortly instead of losing the wake until the next one. */
+   *  tried again shortly instead of losing the wake until the next one. So is
+   *  a start the runner proved sent nothing (`startUnsent`), once. A
+   *  failure that may have reached the session is never tried again: its
+   *  words go to the next run instead (`unheardRuns`). */
   const admit = async (task: ScheduleTask, runId: string, wake: AgentWake, cancel: AbortSignal): Promise<ScheduleRunOutcome | void> => {
+    let unsent = 0;
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await opts.runner.run(task, runId, wake, cancel);
       } catch (error) {
-        const delay = startRetryDelays[attempt];
-        if (delay === undefined || !startRetryable(error) || paused()) throw error;
+        const delay = startRetryable(error) ? startRetryDelays[attempt]
+          : startUnsent(error) && !cancel.aborted ? unsentRetryDelays[unsent++]
+            : undefined;
+        if (delay === undefined || paused()) throw error;
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, delay);
           timer.unref?.();
@@ -2284,6 +2312,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const carried = waitingNotes.length && carriesNextWake(task, start) ? waitingNotes : [];
     if (carried.length) wake.nextWake = carried;
     else if (waitingNotes.length && personal(start)) wake.setAside = waitingNotes;
+    // What the person wrote to runs that never started: this run tells it, once.
+    const unheard = closing || trigger === "heartbeat" ? [] : unheardRuns(task.history, startedAt);
+    if (unheard.length) wake.unheard = unheardOf(unheard);
     const dutiesTold = !!task.duties?.length;
     // Feedback the prompt is about to carry; marked heard once it is admitted.
     const feedbackRuns = pendingFeedback(task.history).map((run) => run.runId);
@@ -2303,6 +2334,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         for (const run of task.history ?? []) {
           if (run.feedback && feedbackRuns.includes(run.runId)) run.feedback.delivered = true;
         }
+        for (const run of unheard) run.toldLater = true;
         if (carried.length) {
           const ids = new Set(carried.map((note) => note.id));
           const left = (task.nextWake ?? []).filter((note) => !ids.has(note.id));

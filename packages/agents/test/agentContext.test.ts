@@ -252,7 +252,9 @@ async function harness(t: { after(fn: () => void): void }, opts: { compact: bool
       get: (key: { id: string }) => services.get(key.id),
     },
   };
-  const pkg = registerPackage(host as never);
+  // What a compaction does is tested here, not when it comes: at once
+  // (agentContinuation.test.ts has the quiet time a person's run gets).
+  const pkg = registerPackage(host as never, { compactQuietMs: 0 });
   await pkg.onEnable!();
   t.after(() => pkg.onDisable!());
   const agents = services.get(serverServiceKey<ScheduleService>("agents").id) as ScheduleService;

@@ -16,7 +16,10 @@ import {
   parseAgentReport,
   sameNeed,
   spendInLastDay,
+  startUnsent,
   unfinishedRun,
+  unheardRuns,
+  UNHEARD_WINDOW_MS,
   WORKING_REMINDER,
   WORKING_RULES,
   type ScheduleRunner,
@@ -297,4 +300,71 @@ test("each wake tells the agent what it already asked for, so it neither repeats
   assert.match(prompt, /- Electron 45 desktop smoke test \(since 1970-01-01\)/);
   assert.doesNotMatch(prompt, /Rotate the deploy key/);
   assert.match(prompt, /Resolved: <the same words>/);
+});
+
+test("what the person wrote to a run that never started is told to the next run that does, once", async (t) => {
+  const wakes: Array<{ input?: string; unheard?: Array<{ text: string }> }> = [];
+  let failing = 2;
+  const runner = deferredRunner(async (_task, _runId, wake) => {
+    wakes.push(wake);
+    if (failing > 0) {
+      failing -= 1;
+      throw Object.assign(new Error("upstream outcome is unknown; reconciliation is required"), { code: "outcome-unknown" });
+    }
+    return { sessionId: "s1", markerSeq: 1 };
+  });
+  let clock = 1_000;
+  const svc = createScheduleService({ file: tempFile(t), runner: runner.runner, now: () => clock, unsentRetryDelaysMs: [1] });
+  const task = svc.create({ projectId: "p", prompt: "x", kind: "every", everyMinutes: 60, manualOnly: true });
+  await svc.runNow(task.id, { input: "The door code is 4417" });
+  assert.equal(wakes.length, 1, "nothing proved it unsent, so it is not sent again");
+  clock += 1_000;
+  await svc.runNow(task.id, { input: "And the gate is 9" });
+  assert.deepEqual(wakes[1]!.unheard?.map((said) => said.text), ["The door code is 4417"], "a run that fails too still carries them");
+  assert.equal(svc.runsOf(task.id)[1]!.toldLater, undefined, "and they are told only by a run that started");
+  clock += 1_000;
+  await svc.runNow(task.id, { input: "What is the door code?" });
+  assert.deepEqual(wakes[2]!.unheard?.map((said) => said.text), ["The door code is 4417", "And the gate is 9"], "oldest first");
+  assert.deepEqual(svc.runsOf(task.id).map((run) => run.toldLater), [undefined, true, true]);
+  await runner.finishNext({ status: "ok" });
+  clock += 1_000;
+  await svc.runNow(task.id, { input: "Thanks" });
+  assert.equal(wakes[3]!.unheard, undefined, "told once");
+  await runner.finishNext({ status: "ok" });
+
+  // A run the person stopped, or one from long ago, is not brought back.
+  const old = (over: Partial<ScheduleRunRecord>): ScheduleRunRecord =>
+    ({ runId: "r", startedAt: 1_000, status: "failed", input: "Old words", ...over });
+  assert.equal(unheardRuns([old({})], 2_000).length, 1);
+  assert.equal(unheardRuns([old({ stopped: true })], 2_000).length, 0);
+  assert.equal(unheardRuns([old({ sessionId: "s" })], 2_000).length, 0, "it reached a session: the conversation holds it");
+  assert.equal(unheardRuns([old({})], 1_000 + UNHEARD_WINDOW_MS + 1).length, 0);
+});
+
+test("a start the runner proved unsent is tried again, and one the session service already refused is not", async (t) => {
+  const keepAlive = setInterval(() => {}, 20);
+  t.after(() => clearInterval(keepAlive));
+  let calls = 0;
+  const unconfirmed = () => Object.assign(new Error("upstream outcome is unknown; reconciliation is required"), { code: "outcome-unknown", unsent: true });
+  const runner = deferredRunner(async () => {
+    calls += 1;
+    if (calls < 3) throw unconfirmed();
+    return { sessionId: "s1", markerSeq: 1 };
+  });
+  const svc = createScheduleService({ file: tempFile(t), runner: runner.runner, now: () => 1_000, unsentRetryDelaysMs: [1, 1] });
+  const task = svc.create({ projectId: "p", prompt: "x", kind: "every", everyMinutes: 60 });
+  await svc.runNow(task.id);
+  assert.equal(calls, 3);
+  assert.equal(svc.runsOf(task.id).length, 1, "one run");
+  await runner.finishNext({ status: "ok" });
+
+  calls = -10;
+  await svc.runNow(task.id);
+  assert.equal(calls, -7, "as many tries as there are waits, then the run says it did not start");
+  assert.equal(svc.runsOf(task.id)[0]!.status, "failed");
+
+  assert.equal(startUnsent(unconfirmed()), true);
+  assert.equal(startUnsent(Object.assign(new Error("x"), { code: "outcome-unknown" })), false, "no proof, no retry: the prompt may be there");
+  assert.equal(startUnsent(Object.assign(new Error("x"), { code: "runtime-unavailable", unsent: true })), false, "the session service waited for that harness itself");
+  assert.equal(startUnsent(Object.assign(new Error("x"), { code: "auth-expired", unsent: true })), false, "a signed-out harness does not pass by itself");
 });

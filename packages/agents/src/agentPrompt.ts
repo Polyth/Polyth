@@ -39,7 +39,36 @@ export interface AgentWake {
   /** This run only closes the conversation it goes on in: it writes down
    *  what the next conversation must know and does nothing else. */
   closing?: boolean;
+  /** What the person wrote to runs that never started, oldest first (see
+   *  `unheardRuns`): told here once, so their words are not lost. */
+  unheard?: Array<{ text: string; at: number; files?: number }>;
 }
+
+/** How long the person's words to a run that never started wait for a run
+ *  that does, how many of them one run is told, and how much of each. */
+export const UNHEARD_WINDOW_MS = 24 * 60 * 60_000;
+const UNHEARD_IN_PROMPT = 5;
+const UNHEARD_CHARS = 2_000;
+
+/** Runs that carried the person's words and never reached a session (the
+ *  start failed, or nobody knows whether the prompt arrived), oldest first.
+ *  A run the person stopped said what they took back; one already told to a
+ *  later run (`toldLater`) is not told twice. */
+export function unheardRuns(history: readonly ScheduleRunRecord[] | undefined, now: number): ScheduleRunRecord[] {
+  return (history ?? [])
+    .filter((run) => run.status === "failed" && !run.sessionId && !run.stopped && !run.toldLater && !run.closing
+      && Boolean(run.input?.trim()) && now - run.startedAt <= UNHEARD_WINDOW_MS)
+    .slice(0, UNHEARD_IN_PROMPT)
+    .reverse();
+}
+
+/** `unheardRuns` as a wake carries them. */
+export const unheardOf = (runs: readonly ScheduleRunRecord[]): NonNullable<AgentWake["unheard"]> =>
+  runs.map((run) => ({
+    text: run.input!.trim().length > UNHEARD_CHARS ? `${run.input!.trim().slice(0, UNHEARD_CHARS)}…` : run.input!.trim(),
+    at: run.startedAt,
+    ...(run.attachments?.length ? { files: run.attachments.length } : {}),
+  }));
 
 /** How many journal notes a fresh session starts with, and their bound. */
 const JOURNAL_IN_PROMPT = 3;
@@ -300,6 +329,13 @@ export function composeAgentPrompt(
   if (wake.nextWake?.length) {
     lines.push("", "The user asked for this wake (do it in this run, together with your standing instructions):");
     for (const note of wake.nextWake) lines.push(`- ${wakeNoteLine(note, zone)}`);
+  }
+  if (wake.unheard?.length) {
+    // Their words, as much as today's input: the run they were sent to never started.
+    lines.push("", "The user wrote this earlier and it never reached you, because that run could not start. Take it as said before anything below; if the input below repeats it, answer once:");
+    for (const said of wake.unheard) {
+      lines.push(`- (${formatWhen(said.at, zone)}${said.files ? `, with ${said.files} file${said.files === 1 ? "" : "s"} that did not arrive` : ""}) ${said.text}`);
+    }
   }
   if (wake.input?.trim()) lines.push("", "Input from the user:", wake.input.trim());
   if (wake.setAside?.length) {

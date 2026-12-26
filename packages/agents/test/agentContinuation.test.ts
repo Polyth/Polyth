@@ -992,7 +992,11 @@ test("send now leaves a run that is still being admitted alone: its events are d
   await held.finish();
 });
 
-async function host(t: { after(fn: () => void): void }, provided: Record<string, unknown> = {}) {
+async function host(
+  t: { after(fn: () => void): void }, provided: Record<string, unknown> = {},
+  // Most tests are about what a compaction does, not when: theirs comes at once.
+  options: { compactQuietMs?: number; unsentRetryDelaysMs?: readonly number[] } = { compactQuietMs: 0 },
+) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-continuation-host-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = { id: "prj", path: dir, name: "P", createdAt: 1, spaceId: "spc" };
@@ -1087,7 +1091,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
       get: (key: { id: string }) => services.get(key.id),
     },
   };
-  const pkg = registerPackage(fake as never);
+  const pkg = registerPackage(fake as never, options);
   await pkg.onEnable!();
   t.after(() => pkg.onDisable!());
   const agents = services.get(serverServiceKey<ScheduleService>("agents").id) as ScheduleService;
@@ -2560,4 +2564,91 @@ test("an ongoing conversation that was forgotten is replaced at the next schedul
   await wake();
   assert.equal(sent[1]!.sessionId, "ses2");
   assert.doesNotMatch(sent[1]!.text, /answer 1|Answer 1/);
+});
+
+test("a full conversation is not compacted while the person may still be writing, and their next message goes first", async (t) => {
+  const { agents, sent, states, sessions, say, until } = await host(t, {}, { compactQuietMs: 150 });
+  const agent = fresh(agents, { target: { mode: "dedicated-session" }, whenFull: "compact" });
+  let compactions = 0;
+  Object.assign(sessions, { compact: async () => { compactions += 1; } });
+  await say(agent.id, "First");
+  states.set("ses1", { fraction: 0.7 });
+  await say(agent.id, "Second");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(compactions, 0, "full, and the person has just been answered: not yet");
+  await say(agent.id, "Third");
+  assert.equal(compactions, 0, "their next message did not start it either");
+  assert.deepEqual(sent.map((item) => item.sessionId), ["ses1", "ses1", "ses1"]);
+  assert.match(sent[2]!.text, /^Wake:/, "it went into the session as it is, with nothing told again");
+  await until(() => compactions === 1);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(compactions, 1, "once, after the quiet time counted from the last answer");
+
+  // The harness's next measure wiped the session's own mark of the compaction
+  // (the gauge here never had one): the standing instructions are repeated all the same, once.
+  states.set("ses1", { fraction: 0.2 });
+  await say(agent.id, "Fourth");
+  assert.match(sent[3]!.text, /^You review merged pull requests/, "after the summary it brings the charter");
+  await say(agent.id, "Fifth");
+  assert.match(sent[4]!.text, /^Wake:/, "and only once");
+
+  // Nearly out of room, the harness would compact in the middle of a turn: at once.
+  states.set("ses1", { fraction: 0.9 });
+  await say(agent.id, "Sixth");
+  await until(() => compactions === 2);
+});
+
+test("a full conversation is compacted at once after a wake nobody wrote to", async (t) => {
+  const { agents, states, sessions, say, until, settled } = await host(t, {}, { compactQuietMs: 60_000 });
+  const agent = fresh(agents, { target: { mode: "dedicated-session" }, whenFull: "compact", manualOnly: false });
+  let compactions = 0;
+  Object.assign(sessions, { compact: async () => { compactions += 1; } });
+  await say(agent.id, "First");
+  states.set("ses1", { fraction: 0.7 });
+  agents.get(agent.id)!.nextRunAt = Date.now();
+  assert.equal(await agents.tick(), 1);
+  await settled(agent.id);
+  await until(() => compactions === 1);
+});
+
+test("a start that failed before anything was sent is tried again; one whose prompt may have arrived is not", async (t) => {
+  const keepAlive = setInterval(() => {}, 20);
+  t.after(() => clearInterval(keepAlive));
+  const { agents, sent, sessions, say } = await host(t, {}, { compactQuietMs: 0, unsentRetryDelaysMs: [1, 1] });
+  const agent = fresh(agents);
+  const create = sessions.create.bind(sessions);
+  let creates = 0;
+  sessions.create = async (input) => {
+    creates += 1;
+    if (creates === 1) throw Object.assign(new Error("upstream outcome is unknown; reconciliation is required"), { code: "outcome-unknown" });
+    return create(input);
+  };
+  await say(agent.id, "My cat is called Mirabelle");
+  assert.equal(creates, 2, "the harness did not confirm the new session: nothing was sent, so the start is tried again");
+  assert.equal(sent.length, 1, "and the message is sent once");
+  assert.equal(agents.runsOf(agent.id).length, 1, "in one run");
+  assert.equal(agents.runsOf(agent.id)[0]!.status, "ok");
+
+  // The session took the prompt and never confirmed it: it may be there.
+  const send = sessions.send.bind(sessions);
+  let sends = 0;
+  sessions.send = async (sessionId, input) => {
+    sends += 1;
+    if (sends === 1) throw Object.assign(new Error("upstream outcome is unknown; reconciliation is required"), { code: "outcome-unknown" });
+    return send(sessionId, input);
+  };
+  await say(agent.id, "My dog is called Brioche", { continuation: "new" });
+  assert.equal(sends, 1, "never sent twice");
+  const [failed] = agents.runsOf(agent.id);
+  assert.equal(failed!.status, "failed");
+
+  // Its words are told to the next run that starts, once.
+  await say(agent.id, "What are my pets called?", { continuation: "new" });
+  const told = sent.at(-1)!.text;
+  assert.match(told, /never reached you[^\n]*\n- \(.*\) My dog is called Brioche/);
+  assert.match(told, /Input from the user:\nWhat are my pets called\?/);
+  assert.ok(told.indexOf("My dog is called Brioche") < told.indexOf("Input from the user:"), "as said before this message");
+  assert.doesNotMatch(told, /Mirabelle[\s\S]*never reached|never reached[\s\S]*Mirabelle/, "what did arrive is not repeated");
+  await say(agent.id, "And again?", { continuation: "new" });
+  assert.doesNotMatch(sent.at(-1)!.text, /never reached you/, "told once");
 });
