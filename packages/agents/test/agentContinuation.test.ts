@@ -1639,6 +1639,16 @@ test("automatic conversations: one that took up another subject is left after th
   assert.deepEqual(after(BIG_CELL_IDLE_MS + 1, { mixed: true }), { continue: false, reason: "topic-changed" });
   assert.equal(after(BIG_CELL_IDLE_MS + 1, { mixed: true }, true).continue, true, "not from under a run at work");
   assert.deepEqual(after(FOLLOW_UP_WINDOW_MS + 1, { mixed: true }), { continue: false, reason: "idle" });
+
+  // A big one that leaves a summary is not carried along.
+  const grown = (growth: number, over: Partial<ThreadInput> = {}, mixed = true) => {
+    const input = cellInput(growth, 0, over);
+    return threadDecision({ ...input, session: { ...input.session, mixed } });
+  };
+  assert.equal(grown(BIG_CELL_TOKENS - 1).continue, true);
+  assert.deepEqual(grown(BIG_CELL_TOKENS), { continue: false, reason: "topic-changed" });
+  assert.equal(grown(BIG_CELL_TOKENS, {}, false).continue, true, "on one subject it goes on");
+  assert.equal(grown(BIG_CELL_TOKENS, { cellBudgetTokens: undefined }).continue, true, "there is no summary to go on from");
 });
 
 test("automatic conversations: the topic prompt quotes the conversation as data and the answer is read strictly", () => {

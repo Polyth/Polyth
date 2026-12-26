@@ -38,8 +38,8 @@ export type AgentFreshReason =
   | "unavailable"
   /** There was nothing to continue. */
   | "none"
-  /** Automatic conversations: that session went over to another subject and
-   *  then was quiet for `BIG_CELL_IDLE_MS`. */
+  /** Automatic conversations: that session went over to another subject, and
+   *  then was quiet for `BIG_CELL_IDLE_MS` or had grown by `BIG_CELL_TOKENS`. */
   | "topic-changed";
 
 /** A fresh agent continues the session of its newest exchange this long
@@ -126,7 +126,9 @@ export interface ThreadSession {
   forgotten?: boolean;
   /** Automatic conversations: the small model found that a message sent into
    *  it began another subject, so it is left after the shorter quiet time. A
-   *  quick follow-up still finds what it answers. */
+   *  quick follow-up still finds what it answers, unless the session is big and
+   *  leaves a summary: then the next message is told of it there, and does not
+   *  carry the earlier subject along. */
   mixed?: boolean;
 }
 
@@ -263,7 +265,11 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   const full = (typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt)
     || (input.cellBudgetTokens !== undefined && input.continuation !== "continue" && !input.closing && growthOf(session) >= input.cellBudgetTokens);
   if (full && !compacting) return { continue: false, reason: "context-full" };
-  const limit = input.continuation === "auto" && !input.resume && !input.waited && !input.closing ? idleLimit(input) : undefined;
+  const judged = input.continuation === "auto" && !input.resume && !input.waited && !input.closing;
+  if (judged && session.mixed && input.cellBudgetTokens !== undefined && !candidate.running && growthOf(session) >= BIG_CELL_TOKENS) {
+    return { continue: false, reason: "topic-changed" };
+  }
+  const limit = judged ? idleLimit(input) : undefined;
   if (limit !== undefined && input.now - candidate.at > limit) {
     return { continue: false, reason: session.mixed && input.now - candidate.at <= FOLLOW_UP_WINDOW_MS ? "topic-changed" : "idle" };
   }
