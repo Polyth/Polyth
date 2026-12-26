@@ -6,6 +6,7 @@
 import type { AgentCapabilityContribution, JsonObject, SpaceContext, ToolExecutionContext } from "@polyth/contracts";
 import type { AgentEventSourceDescriptor } from "@polyth/plugins";
 import { MAX_EVENT_TRIGGERS, type AgentEventTrigger } from "./agentEvents.ts";
+import { defaultCheckIns } from "./agentHeartbeat.ts";
 import { AGENT_ICON_IDS } from "./agentPrompt.ts";
 import type { AgentColor, AgentNotifyPolicy, ScheduleService, ScheduleTask, ScheduleTaskInput } from "./index.ts";
 
@@ -81,6 +82,8 @@ const inputSchema: JsonObject = {
           required: ["everyMinutes", "timeZone"],
           properties: {
             everyMinutes: { type: "integer", minimum: 10, maximum: 1440 },
+            random: { type: "boolean", description: "true: check in at random moments around everyMinutes, less often while quiet." },
+            light: { type: "boolean", description: "true: each check runs in a short conversation of its own (cheaper)." },
             timeZone: { type: "string", description: "IANA zone." },
             activeFrom: { type: "integer", description: "Active hours start, minutes after midnight (540=09:00)." },
             activeTo: { type: "integer", description: "Active hours end (exclusive), same unit." },
@@ -89,7 +92,24 @@ const inputSchema: JsonObject = {
         },
         { type: "null" },
       ],
-      description: "create/update: light check-in; quiet unless needed. null on update turns off.",
+      description: "create/update: light check-in; quiet unless needed. Omit on create for random check-ins a few times a day; null = none, on update turns off.",
+    },
+    beatModel: {
+      anyOf: [
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["providerID", "modelID", "harnessId"],
+          properties: {
+            providerID: { type: "string" },
+            modelID: { type: "string" },
+            variant: { type: "string" },
+            harnessId: { type: "string" },
+          },
+        },
+        { type: "null" },
+      ],
+      description: "create/update: model for light checks only; null = the agent's own.",
     },
     memory: {
       type: "string",
@@ -151,14 +171,14 @@ export const agentsSkill: AgentCapabilityContribution = {
     kind: "skill",
     owner: AGENTS_PACKAGE_ID,
     scope: "deployment",
-    revision: "2",
+    revision: "4",
     name: "polyth-agents",
     title: "Polyth Agents",
     description: "Create, change, list and wake Polyth Agents: named agents that live on the Agents page, wake on a schedule, heartbeat, events or on demand, and keep a notebook.",
     instructions: `A Polyth Agent is a named, long-lived agent of a project that lives on Polyth's Agents page. It has a charter (standing instructions and character), a notebook (what it knows), and wakes on a schedule, on a heartbeat, on events or when the person runs it; every run is its own Polyth conversation the person can read and answer.
 When the user asks to create, make or set up an agent "in Polyth" (any language, for example "створи агента в Політі", "агент Політу"), or describes a persistent assistant or persona with a name, make a Polyth Agent with ${AGENTS_TOOL_NAME} action "create". This is not a delegated child session (agent.spawn), not a harness agent file (.opencode/agents, .claude/agents) and not a persona written into AGENTS.md; do not substitute those.
 Before creating: call ${AGENTS_TOOL_NAME} action "list" so you do not duplicate an agent of the same name (update it instead). Write the charter to the agent in the second person from everything the user said — its name, role, character and tone, what it watches, how and when it asks questions, what it suggests, its boundaries — and keep the user's language. Put facts it should start from (preferences, constraints, known context from memory or this chat) in the notebook, not the charter. Choose a fitting icon and colour.
-When to wake: use the schedule or heartbeat the user asked for. A proactive companion that checks in "sometimes" or "if we have not talked for a while" fits a heartbeat with daytime active hours (for example every 240 minutes, 09:00–21:00) in the user's time zone; ask for the time zone if you cannot tell it. When the agent should react to something happening — new commits, issues, pull requests, comments, discussions or releases in a GitHub repository, a Monitoring alert, a chat of the project finishing, another agent's run — give it eventTriggers instead of polling on a heartbeat: action "list" names the event sources with their types and filter fields (GitHub watches the repository of a "repo equals owner/name" filter). With no timing at all, create it on demand only and say how to add a schedule later. Keep rolling memory unless the user wants every run to start fresh.
+When to wake: use the schedule or heartbeat the user asked for. A proactive companion that checks in "sometimes" or "if we have not talked for a while" fits a heartbeat with daytime active hours (for example every 240 minutes, 09:00–21:00) in the user's time zone; ask for the time zone if you cannot tell it. When the agent should react to something happening — new commits, issues, pull requests, comments, discussions or releases in a GitHub repository, a Monitoring alert, a chat of the project finishing, another agent's run — give it eventTriggers instead of polling on a heartbeat: action "list" names the event sources with their types and filter fields (GitHub watches the repository of a "repo equals owner/name" filter). With no timing at all, leave heartbeat out: a new agent with rolling memory checks in a few times a day at random moments by itself, slows down while nothing happens and stops once it has nothing to look after. Pass heartbeat null for an agent that must only run when asked, and use a fixed everyMinutes without random only when the interval matters. Light checks (heartbeat.light, on by default) run in a short conversation of their own and may use a cheaper model via beatModel. Keep rolling memory unless the user wants every run to start fresh.
 After creating, report the agent's name and id and that it is on the Agents page; wake it with action "run" only when the user asks. When the user wants an agent to do something at its next wake (next run, next time) rather than now, use action "next-wake" with that request as the message: it waits on the agent's page and its next wake that is not a conversation carries it once. When the user wants an agent to look after something from now on, with no date, put it in "duties" rather than the charter. Change an existing agent with action "update" (only the fields to change). Agents defined by a repository file (.agents/agents/*.md) are changed by editing that file.`,
   },
 };
@@ -185,7 +205,7 @@ function wakes(task: ScheduleTask): string {
     const beat = task.heartbeat;
     const clock = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
     const window = beat.activeFrom !== undefined && beat.activeTo !== undefined ? ` ${clock(beat.activeFrom)}–${clock(beat.activeTo)}` : "";
-    parts.push(`heartbeat every ${beat.everyMinutes} min${window} (${beat.timeZone})`);
+    parts.push(`heartbeat ${beat.random ? "at random, about " : ""}every ${beat.everyMinutes} min${window} (${beat.timeZone})${beat.light ? `, light${task.beatModel ? ` on ${task.beatModel.modelID}` : ""}` : ""}`);
   }
   if (task.eventTriggers?.length) parts.push(`${task.eventTriggers.length} event wake${task.eventTriggers.length === 1 ? "" : "s"}`);
   return parts.length ? parts.join(", ") : "on demand only";
@@ -218,6 +238,8 @@ function fieldsOf(input: JsonObject): Partial<ScheduleTaskInput> {
   if (input.duties !== undefined) out.duties = input.duties;
   if (typeof input.enabled === "boolean") out.enabled = input.enabled;
   if (input.heartbeat !== undefined) out.heartbeat = input.heartbeat;
+  // The service validates it.
+  if (input.beatModel !== undefined) out.beatModel = input.beatModel as unknown as ScheduleTaskInput["beatModel"];
   if (input.eventTriggers !== undefined) {
     if (!Array.isArray(input.eventTriggers)) throw invalid("eventTriggers must be a list");
     for (const raw of input.eventTriggers) {
@@ -316,6 +338,10 @@ export function createAgentsTool(deps: AgentsToolDeps): AgentCapabilityContribut
       if (memory === "fresh" && fields.heartbeat) throw invalid("a heartbeat needs rolling memory");
       const timeZone = fields.cadence?.kind === "cron" ? fields.cadence.timeZone
         : text((fields.heartbeat as { timeZone?: unknown } | undefined)?.timeZone) ?? "UTC";
+      // Nobody chose a pace: it checks in by itself. A `null` chose none.
+      if (memory === "rolling" && fields.heartbeat === undefined) {
+        fields.heartbeat = defaultCheckIns(fields.cadence?.kind === "cron" ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone);
+      }
       const created = deps.service.create({
         icon: "bot",
         color: "neutral",
@@ -367,7 +393,7 @@ export function createAgentsTool(deps: AgentsToolDeps): AgentCapabilityContribut
       kind: "tool",
       owner: AGENTS_PACKAGE_ID,
       scope: "deployment",
-      revision: "2",
+      revision: "4",
       name: AGENTS_TOOL_NAME,
       description: "List, create, change and wake Polyth Agents: named agents on the Agents page that wake on a schedule, heartbeat, events (GitHub, Monitoring, chats, other agents) or on demand and keep a notebook. Use it whenever the user asks to create or set up an agent in Polyth.",
       inputSchema,

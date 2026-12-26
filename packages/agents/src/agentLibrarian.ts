@@ -85,6 +85,9 @@ export interface LibrarianSessions {
   state(task: ScheduleTask, sessionId: string): Promise<SessionState | undefined>;
   /** False, or a throw, when it was refused: tried again later. */
   archive(task: ScheduleTask, sessionId: string): Promise<boolean>;
+  /** Delete the session of a light check that left nothing; false when it is
+   *  to be kept or cannot be deleted. */
+  deleteLight?(task: ScheduleTask, run: ScheduleRunRecord): Promise<boolean>;
   /** Delete the conversation itself; throws when it was not. */
   delete?(task: ScheduleTask, sessionId: string): Promise<void>;
 }
@@ -126,6 +129,11 @@ export interface Librarian {
   runStarted(task: ScheduleTask, sessionId: string, at: number, closing?: { sessionId: string; reason: string }): void;
   /** The session's baseline: what it held when it was first measured after a
    *  settled turn, which is now if it has none yet. Never throws. */
+  /** A light check ended for good. A quiet one leaves no conversation: its
+   *  session is deleted, or archived when it cannot be. Any other is noted, to
+   *  be archived by age or forgotten like the rest, and hands nothing over.
+   *  True: the session is gone. */
+  lightSettled(task: ScheduleTask, run: ScheduleRunRecord): Promise<boolean>;
   baseline(task: ScheduleTask, sessionId: string, usedTokens: number | undefined): number | undefined;
   /** What the agent's last conversation, or the one `prefer` names, hands to a
    *  new session, still open or not. Only what is stored or can be told from
@@ -334,7 +342,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     if (!known || !again) return;
     share.backfill = false;
     const wanted = (run: ScheduleRunRecord): boolean =>
-      run.sessionId !== undefined && run.startedAt >= since(task) && (!known.has(run.sessionId) || again.has(run.sessionId));
+      run.sessionId !== undefined && !run.light && run.startedAt >= since(task) && (!known.has(run.sessionId) || again.has(run.sessionId));
     // The document first: a run archived meanwhile is in one or the other.
     const history = [...task.history ?? []];
     const here = new Set(history.map((run) => run.runId));
@@ -776,6 +784,31 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       for (const [failure, step] of steps) {
         try { step(); } catch (error) { warn(failure, error); }
       }
+    },
+
+    async lightSettled(task, run) {
+      const { sessionId } = run;
+      if (!sessionId) return false;
+      // One the person wrote into is theirs to come back to.
+      if (run.status === "ok" && run.signal === "quiet" && !run.steered && deps.sessions && !stopped) {
+        try {
+          if (await deps.sessions.deleteLight?.(task, run)) return true;
+        } catch (error) {
+          warn("could not delete a light check", error);
+        }
+        try {
+          const session = await deps.sessions.state(task, sessionId);
+          if (session?.state === "gone") return true;
+          if (session?.state === "archived") return false;
+          if (session?.state === "idle" && !stopped && await deps.sessions.archive(task, sessionId)) return false;
+        } catch (error) {
+          warn("could not archive a light check", error);
+        }
+      }
+      // Still busy, or it could not be put away now: its age will do it.
+      if (!serves(task)) return false;
+      try { cells.light(task.id, sessionId, run.startedAt); } catch (error) { warn("could not record a light check", error); }
+      return false;
     },
 
     baseline(task, sessionId, usedTokens) {

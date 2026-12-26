@@ -8,14 +8,15 @@ import type {
   AgentBudgetDto,
   AgentColorDto,
   AgentDraftDto,
-  AgentHeartbeatDto,
   AgentNotifyPolicyDto,
   AgentPermissionLevelDto,
   ScheduleCadenceDto,
+  ScheduleRunDto,
   ScheduleTaskDto,
   ScheduleTaskInputDto,
 } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { DEFAULT_CHECK_INS, type AgentHeartbeat } from "../src/agentHeartbeat.ts";
 import { estimateTokens } from "../src/agentPrompt.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "../src/agentFile.ts";
 import {
@@ -113,6 +114,12 @@ export interface AgentDraftState {
   conversations: "manual" | "auto";
   /** Light, frequent checks inside the rolling conversation. */
   heartbeatOn: boolean;
+  /** The agent picks the moments itself, around `heartbeatEvery`. */
+  heartbeatRandom: boolean;
+  /** Each check runs in a short conversation of its own. */
+  heartbeatLight: boolean;
+  /** What light checks run on; without a model, as the agent does. */
+  heartbeatRoute: AgentRoute;
   heartbeatEvery: number;
   heartbeatAllDay: boolean;
   /** Minutes after local midnight. */
@@ -157,11 +164,14 @@ export function emptyDraft(projectId: string): AgentDraftState {
     keepWarm: "off",
     // What a new agent is saved with; a stored one keeps its own (`draftFromTask`).
     conversations: "auto",
-    heartbeatOn: false,
-    heartbeatEvery: 30,
+    heartbeatOn: true,
+    heartbeatRandom: DEFAULT_CHECK_INS.random,
+    heartbeatLight: DEFAULT_CHECK_INS.light,
+    heartbeatRoute: { harness: { mode: "auto" } },
+    heartbeatEvery: DEFAULT_CHECK_INS.everyMinutes,
     heartbeatAllDay: false,
-    heartbeatFrom: 8 * 60,
-    heartbeatTo: 22 * 60,
+    heartbeatFrom: DEFAULT_CHECK_INS.activeFrom,
+    heartbeatTo: DEFAULT_CHECK_INS.activeTo,
     heartbeatTimeZone: localTimeZone(),
     heartbeatChecklist: "",
     notify: "alerts",
@@ -206,7 +216,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     whenFull: task.whenFull ?? "new-session",
     keepWarm: task.keepWarm ?? "off",
     conversations: task.conversations === "auto" ? "auto" : "manual",
-    ...heartbeatFields(task.heartbeat),
+    ...heartbeatFields(task.heartbeat, task.beatModel),
     notify: task.notify ?? "alerts",
   };
 }
@@ -244,10 +254,13 @@ function backupModelsOf(draft: Pick<AgentDraftState, "backups">): Array<ModelRef
   });
 }
 
-function heartbeatFields(beat: AgentHeartbeatDto | undefined): Pick<AgentDraftState,
-  "heartbeatOn" | "heartbeatEvery" | "heartbeatAllDay" | "heartbeatFrom" | "heartbeatTo" | "heartbeatTimeZone" | "heartbeatChecklist"> {
+function heartbeatFields(beat: AgentHeartbeat | undefined, model: ExecutionModel | undefined): Pick<AgentDraftState,
+  "heartbeatOn" | "heartbeatRandom" | "heartbeatLight" | "heartbeatRoute" | "heartbeatEvery" | "heartbeatAllDay" | "heartbeatFrom" | "heartbeatTo" | "heartbeatTimeZone" | "heartbeatChecklist"> {
   return {
     heartbeatOn: !!beat,
+    heartbeatRandom: beat?.random === true,
+    heartbeatLight: beat?.light === true,
+    heartbeatRoute: { ...(model ? { model } : {}), harness: model?.harnessId ? { mode: "pinned", harnessId: model.harnessId } : { mode: "auto" } },
     heartbeatEvery: beat?.everyMinutes ?? 30,
     heartbeatAllDay: !!beat && beat.activeFrom === undefined,
     heartbeatFrom: beat?.activeFrom ?? 8 * 60,
@@ -258,15 +271,28 @@ function heartbeatFields(beat: AgentHeartbeatDto | undefined): Pick<AgentDraftSt
 }
 
 /** The heartbeat as the API takes it; absent when it is off. */
-export function heartbeatOf(draft: AgentDraftState): AgentHeartbeatDto | undefined {
+export function heartbeatOf(draft: AgentDraftState): AgentHeartbeat | undefined {
   if (!draft.heartbeatOn) return undefined;
   return {
     everyMinutes: draft.heartbeatEvery,
+    ...(draft.heartbeatRandom ? { random: true as const } : {}),
+    ...(draft.heartbeatLight ? { light: true as const } : {}),
     ...(draft.heartbeatAllDay ? {} : { activeFrom: draft.heartbeatFrom, activeTo: draft.heartbeatTo }),
     timeZone: draft.heartbeatTimeZone,
     checklist: draft.heartbeatChecklist.trim(),
   };
 }
+
+/** The model of light checks as the API takes it: harness-qualified, or none. */
+function beatModelOf({ heartbeatOn, heartbeatLight, heartbeatRoute: route }: AgentDraftState): (ModelRef & { harnessId: string }) | undefined {
+  const harnessId = route.model?.harnessId ?? routeHarnessId(route);
+  return heartbeatOn && heartbeatLight && route.model && harnessId ? { ...route.model, harnessId } : undefined;
+}
+
+/** Which of the agent's backups a run was on, from 1; 0 = none. A light check
+ *  with a model of its own counts from that one, and the agent's comes next. */
+export const backupOf = (run: Pick<ScheduleRunDto, "backup" | "light">, agent: Pick<ScheduleTaskDto, "beatModel"> | undefined): number =>
+  Math.max(0, (run.backup ?? 0) - (run.light && agent?.beatModel ? 1 : 0));
 
 /** A model draft fills an editor draft; the user still reviews every field. */
 export function applyModelDraft(base: AgentDraftState, draft: AgentDraftDto, locale: string): AgentDraftState {
@@ -279,6 +305,7 @@ export function applyModelDraft(base: AgentDraftState, draft: AgentDraftDto, loc
     scheduled: draft.schedule !== null,
     view: draft.schedule ? cadenceToView(draft.schedule, locale) : base.view,
     context: draft.context,
+    heartbeatOn: base.heartbeatOn && draft.context === "rolling",
   };
 }
 
@@ -347,8 +374,8 @@ export const SETTING_PARTS = {
     blocker: (draft) => backupModelsOf(draft).length !== draft.backups.length && tr("agents.blockerBackup"),
   },
   heartbeat: {
-    keys: ["heartbeat"],
-    fields: ["heartbeatOn", "heartbeatEvery", "heartbeatAllDay", "heartbeatFrom", "heartbeatTo", "heartbeatTimeZone", "heartbeatChecklist"],
+    keys: ["heartbeat", "beatModel"],
+    fields: ["heartbeatOn", "heartbeatRandom", "heartbeatLight", "heartbeatRoute", "heartbeatEvery", "heartbeatAllDay", "heartbeatFrom", "heartbeatTo", "heartbeatTimeZone", "heartbeatChecklist"],
     blocker: (draft) => draft.heartbeatOn && !draft.heartbeatAllDay && draft.heartbeatFrom === draft.heartbeatTo % (24 * 60)
       && tr("agents.blockerHeartbeatHours"),
   },
@@ -457,6 +484,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     fallbackModels: backupModelsOf(draft),
     permissions: draft.permissions === "inherit" ? null : draft.permissions,
     heartbeat: heartbeat ?? null,
+    beatModel: beatModelOf(draft) ?? null,
     notify: draft.notify,
     enabled,
   };
@@ -469,6 +497,10 @@ export function agentState(task: ScheduleTaskDto & { trustState?: string }): Age
   if (!task.enabled) return task.runs === 0 && !task.lastRunAt && !task.lastBeatAt && !task.history?.length ? "draft" : "paused";
   return "active";
 }
+
+/** Its check-ins rest: nothing is left to look after, so no beat is due. */
+export const heartbeatRests = (task: ScheduleTaskDto): boolean =>
+  agentState(task) === "active" && !!task.heartbeat && task.nextBeatAt === null;
 
 export const charterTokens = (charter: string): number => estimateTokens(charter.trim());
 
@@ -646,6 +678,8 @@ export function draftFromTemplate(template: AgentTemplate, projectId: string): A
       ? { mode: "weekly", days: template.schedule.days, hour: template.schedule.hour, minute: template.schedule.minute, timeZone: localTimeZone() }
       : base.view,
     context: template.context,
+    // Check-ins live in the one ongoing conversation; a fresh one has none.
+    heartbeatOn: base.heartbeatOn && template.context === "rolling",
     ...template.settings,
   };
 }
@@ -703,6 +737,7 @@ export function draftToSpec(draft: AgentDraftState, id: string): { spec: AgentFi
   const rolling = draft.context === "rolling" || !!heartbeat;
   if (draft.scheduled && cadence.kind !== "cron") return { error: tr("agents.fileNoOnce") };
   const { budget } = parseBudget(draft);
+  const beatModel = beatModelOf(draft);
   const model = draft.model ? `${draft.model.providerID}/${draft.model.modelID}${draft.model.variant ? `#${draft.model.variant}` : ""}` : undefined;
   const harness = draft.harness.mode === "pinned" ? draft.harness.harnessId : draft.model?.harnessId;
   const wakes = draft.eventTriggers.filter((trigger) => trigger.kind !== "webhook") as unknown as AgentFileSpec["wakes"];
@@ -725,6 +760,7 @@ export function draftToSpec(draft: AgentDraftState, id: string): { spec: AgentFi
       ...(model ? { model } : {}),
       ...(harness ? { harness } : {}),
       ...(draft.backups.length ? { fallbackModels: fallbacksToFile(backupModelsOf(draft)) } : {}),
+      ...(beatModel ? { beatModel: fallbacksToFile([beatModel])[0]! } : {}),
       ...(Object.keys(budget).length ? { budget } : {}),
       ...(draft.pauseAfterFailures > 0 ? { pauseAfterFailures: draft.pauseAfterFailures } : {}),
       ...(draft.approvalAction !== "wait" ? { approvals: { timeoutMinutes: draft.approvalMinutes, onTimeout: draft.approvalAction } } : {}),
@@ -773,7 +809,7 @@ export function specToDraft(spec: AgentFileSpec, base: AgentDraftState, locale: 
       ...((spec.wakes ?? []) as unknown as AgentEventTriggerDto[]),
       ...base.eventTriggers.filter((trigger) => trigger.kind === "webhook"),
     ],
-    ...heartbeatFields(spec.heartbeat),
+    ...heartbeatFields(spec.heartbeat, fallbacksFromFile(spec.beatModel && [spec.beatModel])[0]),
     notify: spec.notify ?? "alerts",
   };
 }

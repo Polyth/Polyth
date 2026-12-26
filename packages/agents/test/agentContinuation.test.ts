@@ -38,6 +38,7 @@ import {
 import registerPackage, { agentFollowUp, chooseThread, scheduleRoutes, type ThreadSessionReader } from "../src/serverEntry.ts";
 import type { ThreadSession } from "../src/agentThread.ts";
 import { CellStore } from "../src/cellStore.ts";
+import { lightReportLines, untoldLightReports } from "../src/agentPrompt.ts";
 import { parseTopicVerdict, topicPrompt } from "../src/agentTopic.ts";
 
 const HOUR = 60 * 60_000;
@@ -1004,6 +1005,7 @@ async function host(
   const states = new Map<string, SessionState>();
   const sent: Array<{ sessionId: string; text: string; displayText?: string; attachments?: unknown[] }> = [];
   const replies: string[] = [];
+  const made = new Map<string, number>();
   const purposes = new Map<string, string>();
   const origins = new Map<string, unknown>();
   // While `hold.on`, a sent turn starts and waits for `release`.
@@ -1021,6 +1023,7 @@ async function host(
     async create(input: { purpose?: string; origin?: unknown }) {
       const id = `ses${logs.size + 1}`;
       logs.set(id, []);
+      made.set(id, Date.now());
       if (input.purpose) purposes.set(id, input.purpose);
       if (input.origin) origins.set(id, input.origin);
       return { id };
@@ -1079,6 +1082,7 @@ async function host(
         const state = states.get(id) ?? {};
         return {
           id, projectId: "prj", spaceId: state.spaceId ?? "spc", status: state.status ?? "idle",
+          createdAt: made.get(id) ?? 1, updatedAt: 1,
           ...(purposes.has(id) ? { purpose: purposes.get(id) } : {}),
           contextWindow: {
             source: "native", updatedAt: 1, fraction: state.fraction ?? 0.2,
@@ -1138,7 +1142,7 @@ async function host(
   const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
   t.after(() => cells.release());
   return {
-    sessions, services, append, agents, sent, aborted, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
+    sessions, services, logs, append, agents, sent, aborted, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, dir, disable: () => pkg.onDisable!() };
 }
 
 test("what a compaction drops from an agent's session is kept in its memory", async (t) => {
@@ -2737,4 +2741,293 @@ test("a start that failed before anything was sent is tried again; one whose pro
   assert.doesNotMatch(told, /Mirabelle[\s\S]*never reached|never reached[\s\S]*Mirabelle/, "what did arrive is not repeated");
   await say(agent.id, "And again?", { continuation: "new" });
   assert.doesNotMatch(sent.at(-1)!.text, /never reached you/, "told once");
+});
+
+// ---- light checks --------------------------------------------------------------
+
+const CHECKS = "Your light checks reported since your last turn:";
+const SMALL = { providerID: "prov", modelID: "small", harnessId: "pi" };
+
+/** A rolling agent with light checks, the route of every session it made, and a beat on demand. */
+async function lightHost(t: Parameters<typeof host>[0], over: Record<string, unknown> = {}, ...rest: [Record<string, unknown>?, { compactQuietMs?: number }?]) {
+  const h = await host(t, ...rest);
+  const made: string[] = [];
+  const refused = new Set<string>();
+  const create = h.sessions.create.bind(h.sessions);
+  h.sessions.create = async (input) => {
+    const model = (input as { model?: { modelID: string } }).model?.modelID ?? "default";
+    if (refused.has(model)) throw Object.assign(new Error("refused"), { code: "model-unavailable" });
+    made.push(model);
+    return create(input);
+  };
+  const agent = fresh(h.agents, {
+    ownerUserId: "u", target: { mode: "dedicated-session" }, model: { providerID: "prov", modelID: "big", harnessId: "pi" },
+    heartbeat: { everyMinutes: 60, timeZone: "UTC", checklist: "The inbox", light: true }, beatModel: SMALL, ...over,
+  });
+  const task = () => h.agents.get(agent.id)!;
+  const beat = async (reply?: string) => {
+    if (reply !== undefined) h.replies.push(reply);
+    task().nextBeatAt = Date.now() - 1;
+    assert.equal(await h.agents.tick(), 1);
+    await h.settled(agent.id);
+    return h.agents.runsOf(agent.id)[0]!;
+  };
+  /** What is kept of the rolling conversation. */
+  const kept = () => {
+    const { lastSessionId, rollingKey, notebookSentRev, warmPings, dutiesTold } = task();
+    const cell = lastSessionId ? h.cells.get(agent.id, lastSessionId) : undefined;
+    return structuredClone({ lastSessionId, rollingKey, notebookSentRev, warmPings, dutiesTold, cell, cells: [...h.cells.sessionIds(agent.id) ?? []] });
+  };
+  return { ...h, id: agent.id, task, beat, kept, made, refused };
+}
+
+test("a light check runs in a session of its own on its own model and leaves the rolling conversation as it was", async (t) => {
+  const h = await lightHost(t, { notebook: "Knows: the bank writes on Mondays.", duties: ["Remind of bills"] });
+  await h.say(h.id, "Hello");
+  const before = h.kept();
+  assert.equal(before.lastSessionId, "ses1");
+  const cache = async () => (await h.call(`/api/schedule/${h.id}/context`, "GET")).payload.cache;
+  const warm = await cache();
+  h.agents.setFeedback(h.id, h.agents.runsOf(h.id)[0]!.runId, { verdict: "up" });
+
+  const run = await h.beat("The bank wrote.\nReport: update — a letter from the bank");
+  assert.deepEqual([run.light, run.sessionId, run.trigger, run.status, run.signal], [true, "ses2", "heartbeat", "ok", "update"]);
+  assert.deepEqual(h.made, ["big", "small"]);
+  assert.deepEqual(h.kept(), { ...before, cells: [...before.cells, "ses2"] }, "only noted, to be archived later");
+  assert.equal(h.cells.get(h.id, "ses2")!.state, "light");
+  assert.deepEqual(await cache(), warm, "the rolling session's cache was not read");
+  assert.equal(h.agents.runsOf(h.id)[1]!.feedback!.delivered, undefined, "the rolling conversation has yet to hear it");
+  assert.equal(run.key, undefined);
+
+  const prompt = h.sent[1]!.text;
+  assert.match(prompt, /^You review merged pull requests\./, "it starts from the charter");
+  assert.match(prompt, /the bank writes on Mondays[\s\S]*Already reported \(do not repeat\):\n- .* · answer 1\n[\s\S]*Heartbeat checklist:\nThe inbox/);
+  assert.doesNotMatch(prompt, /Notes from your previous runs|Where your previous conversation left off/);
+  assert.deepEqual((await h.followUp(h.id))?.sessionId, "ses1", "the page promises the ongoing conversation");
+});
+
+test("the rolling conversation is told once what light checks reported, and never of quiet ones", async (t) => {
+  const h = await lightHost(t);
+  await h.say(h.id, "Hello");
+  await h.beat("Report: quiet");
+  await h.beat(`Pay it by Friday. ${"x".repeat(900)}\nReport: update — a letter from the bank`);
+  await h.beat("Report: quiet");
+  await h.say(h.id, "What is new?");
+  const last = h.sent.at(-1)!;
+  assert.equal(last.sessionId, "ses1");
+  assert.equal(h.agents.runsOf(h.id)[0]!.continued, true);
+  const block = last.text.slice(last.text.indexOf(CHECKS)).split("\n\n")[0]!.split("\n");
+  assert.equal(block.length, 2, "one line, for the one that said something");
+  assert.match(block[1]!, /· a letter from the bank — Pay it by Friday\. x+…$/);
+  assert.ok(block[1]!.length < 700);
+
+  await h.say(h.id, "And now?");
+  assert.ok(!h.sent.at(-1)!.text.includes(CHECKS), "told once");
+  await h.beat("Report: quiet");
+  await h.say(h.id, "Anything?");
+  assert.ok(!h.sent.at(-1)!.text.includes(CHECKS));
+  assert.equal(h.sent.at(-1)!.sessionId, "ses1");
+});
+
+test("a light check whose model is refused runs on the agent's own route", async (t) => {
+  const h = await lightHost(t);
+  h.refused.add("small");
+  const run = await h.beat("Report: quiet");
+  assert.deepEqual([h.made, run.status, run.light, run.backup], [["big"], "ok", true, 1]);
+  assert.equal(h.task().lastSessionId, undefined, "it began no rolling conversation");
+  await h.say(h.id, "Hello");
+  assert.equal(h.sent.at(-1)!.sessionId, "ses2");
+  assert.equal(h.task().lastSessionId, "ses2");
+});
+
+test("notes a light check kept reach the rolling conversation as the agent's own", async (t) => {
+  const h = await lightHost(t);
+  await h.say(h.id, "Hello");
+  const { notebookSentRev } = h.task();
+  await h.beat("Remember: The bank writes on Mondays.\nReport: quiet");
+  assert.match(h.task().notebook ?? "", /The bank writes on Mondays/);
+  assert.equal(h.task().notebookSentRev, notebookSentRev);
+  await h.say(h.id, "Hi");
+  assert.match(h.sent.at(-1)!.text, /Your notebook changed \(you added to it in another run\)[\s\S]*The bank writes on Mondays/);
+});
+
+test("a light check does not call off the compaction the rolling conversation waits for", async (t) => {
+  const h = await lightHost(t, { ownerUserId: undefined, whenFull: "compact" }, {}, { compactQuietMs: 150 });
+  const compacted: string[] = [];
+  Object.assign(h.sessions, { compact: async (id: string) => { compacted.push(id); } });
+  h.states.set("ses1", { fraction: 0.7 });
+  await h.say(h.id, "Hello");
+  await h.beat("Report: quiet");
+  assert.deepEqual(compacted, [], "still waiting for quiet");
+  await h.until(() => compacted.length > 0);
+  assert.deepEqual(compacted, ["ses1"]);
+});
+
+test("a heartbeat that is not light goes on in the rolling conversation", async (t) => {
+  const h = await lightHost(t, { heartbeat: { everyMinutes: 60, timeZone: "UTC", checklist: "The inbox" } });
+  await h.say(h.id, "Hello");
+  const run = await h.beat("Report: quiet");
+  assert.deepEqual([run.light, run.sessionId, run.continued], [undefined, "ses1", true]);
+  assert.deepEqual(h.made, ["big"]);
+});
+
+test("light reports wait until a rolling wake told them, at most five, newest last", () => {
+  const run = (n: number, over: Partial<ScheduleRunRecord> = {}): ScheduleRunRecord =>
+    ({ runId: `r${n}`, startedAt: n * HOUR, status: "ok", sessionId: `s${n}`, signal: "update", headline: `news ${n}`, ...over });
+  const light = (n: number, over: Partial<ScheduleRunRecord> = {}) => run(n, { light: true, ...over });
+  const told = (history: ScheduleRunRecord[]) => lightReportLines(untoldLightReports(history.toReversed()), "UTC").flatMap((line) => line.match(/news \d/) ?? []);
+  assert.deepEqual(told([light(1, { toldRolling: true }), run(2), light(3), light(4, { signal: "quiet" }), light(5)]), ["news 3", "news 5"]);
+  assert.deepEqual(told([light(1), run(2)]), ["news 1"], "a later run that did not tell it does not hide it");
+  assert.deepEqual(told([run(1), light(2), run(3, { status: "failed", sessionId: undefined }), run(4, { closing: true }), run(5, { status: "running", sessionId: undefined })]), ["news 2"]);
+  assert.deepEqual(told([1, 2, 3, 4, 5, 6, 7].map((n) => light(n))), ["news 3", "news 4", "news 5", "news 6", "news 7"]);
+  // A new conversation's journal does not repeat them.
+  const text = composeAgentPrompt(
+    { prompt: "Watch.", cadence: { kind: "every", everyMinutes: 60 }, history: [light(3), run(2)] },
+    { trigger: "schedule", at: 9 * HOUR }, { continuing: false },
+  );
+  assert.equal(text.split("news 3").length, 2);
+  assert.match(text, /Notes from your previous runs \(newest first\):\n- .*news 2/);
+});
+
+/** What the session service must answer before a light check's session is put
+ *  away, and what it did: `deletes` "missing" has no delete, "refused" throws. */
+function puttingAway(h: Awaited<ReturnType<typeof lightHost>>, deletes: "works" | "missing" | "refused" = "works", archives = true) {
+  const archived: string[] = [];
+  const deleted: string[] = [];
+  Object.assign(h.sessions, {
+    events: async (id: string) => h.logs.get(id) ?? [],
+    queueList: async () => [],
+    list: async () => [...h.logs.keys()].map((id) => ({ id, projectId: "prj" })),
+    archive: async (id: string) => {
+      if (!archives) throw new Error("no");
+      archived.push(id);
+      h.states.set(id, { status: "archived" });
+    },
+    ...(deletes === "missing" ? {} : {
+      delete: async (id: string) => {
+        if (deletes === "refused") throw new Error("no");
+        deleted.push(id);
+        h.logs.delete(id);
+      },
+    }),
+  });
+  return { archived, deleted };
+}
+
+test("a quiet light check deletes its own session and no other, and its run stays without one", async (t) => {
+  const h = await lightHost(t);
+  const { archived, deleted } = puttingAway(h);
+  await h.say(h.id, "Hello");
+  const quiet = await h.beat("Report: quiet");
+  await h.until(() => deleted.length > 0 && h.agents.runsOf(h.id)[0]!.sessionId === undefined);
+  assert.deepEqual([deleted, archived], [["ses2"], []]);
+  assert.deepEqual([...h.logs.keys()], ["ses1"]);
+  assert.equal(h.cells.get(h.id, "ses2"), undefined);
+  const kept = h.agents.runsOf(h.id)[0]!;
+  assert.deepEqual([kept.runId, kept.status, kept.signal, kept.light], [quiet.runId, "ok", "quiet", true]);
+  assert.equal(h.task().lastSessionId, "ses1");
+  assert.equal(h.agents.agentForSession("ses2"), undefined);
+
+  const errors: unknown[] = [];
+  const { warn, error } = console;
+  console.warn = console.error = (...args: unknown[]) => { errors.push(args); };
+  t.after(() => { console.warn = warn; console.error = error; });
+  assert.equal((await h.call(`/api/schedule/${h.id}/context`, "GET")).status, 200);
+  assert.equal((await h.call(`/api/schedule/${h.id}/cells/ses2/forget`, "POST", {})).status, 404);
+  await h.agents.tick();
+  await h.say(h.id, "And now?");
+  assert.equal(h.sent.at(-1)!.sessionId, "ses1");
+  assert.deepEqual(errors, []);
+});
+
+test("a light check with news or a report still to come keeps its session", async (t) => {
+  const h = await lightHost(t);
+  const { archived, deleted } = puttingAway(h);
+  await h.say(h.id, "Hello");
+  const news = await h.beat("Report: update — a letter from the bank");
+  await h.until(() => !!h.cells.get(h.id, news.sessionId!));
+  assert.equal(h.cells.get(h.id, news.sessionId!)?.state, "light");
+  // Listed among the agent's conversations, from where the person can forget it.
+  assert.deepEqual(h.cells.page(h.id, 0, 5)?.cells.map((cell) => cell.sessionId).sort(), ["ses1", news.sessionId]);
+  const late = await h.beat("Still waiting for the build.");
+  assert.equal(late.lateReport, "watch");
+  await flush();
+  assert.deepEqual([deleted, archived], [[], []]);
+  for (const run of [news, late]) assert.ok(run.sessionId && h.logs.has(run.sessionId));
+});
+
+test("a light check the person stopped keeps its session", async (t) => {
+  const h = await lightHost(t);
+  const { archived, deleted } = puttingAway(h);
+  h.hold.on = true;
+  h.task().nextBeatAt = Date.now() - 1;
+  await h.agents.tick();
+  await h.until(() => !!h.agents.runsOf(h.id)[0]?.sessionId);
+  await h.call(`/api/schedule/${h.id}/stop`, "POST", {});
+  await h.until(() => h.agents.runsOf(h.id)[0]!.status !== "running");
+  const run = h.agents.runsOf(h.id)[0]!;
+  assert.deepEqual([run.stopped, run.light], [true, true]);
+  await flush();
+  assert.deepEqual([deleted, archived], [[], []]);
+  assert.ok(run.sessionId && h.logs.has(run.sessionId));
+});
+
+test("a quiet light check whose session cannot be deleted is archived, or else noted for later", async (t) => {
+  for (const deletes of ["missing", "refused"] as const) {
+    const h = await lightHost(t);
+    const { archived, deleted } = puttingAway(h, deletes);
+    const run = await h.beat("Report: quiet");
+    await h.until(() => archived.length > 0);
+    assert.deepEqual([archived, deleted], [[run.sessionId], []], deletes);
+    assert.equal(h.agents.runsOf(h.id)[0]!.sessionId, run.sessionId, "it can still be opened");
+    assert.equal(h.cells.get(h.id, run.sessionId!), undefined);
+  }
+  const h = await lightHost(t);
+  puttingAway(h, "refused", false);
+  const run = await h.beat("Report: quiet");
+  await h.until(() => !!h.cells.get(h.id, run.sessionId!));
+  assert.equal(h.cells.get(h.id, run.sessionId!)?.state, "light");
+});
+
+test("a light check is told the open needs, and is not told feedback it cannot mark heard", async (t) => {
+  const h = await lightHost(t);
+  h.replies.push("Needs you: Which bank?\nReport: update — a question");
+  await h.say(h.id, "Hello");
+  assert.equal(h.agents.runsOf(h.id)[0]!.needs?.length, 1);
+  h.agents.setFeedback(h.id, h.agents.runsOf(h.id)[0]!.runId, { verdict: "down", note: "Too long-winded" });
+  await h.beat("Report: quiet");
+  assert.match(h.sent.at(-1)!.text, /Still waiting for the user[^\n]*\n- Which bank\?/);
+  assert.doesNotMatch(h.sent.at(-1)!.text, /Too long-winded/);
+  await h.say(h.id, "And now?");
+  assert.match(h.sent.at(-1)!.text, /Too long-winded/, "the ongoing conversation hears it");
+});
+
+test("Judgment paces random checks through a use of its own, which goes with the package", async (t) => {
+  const uses = new Set<string>();
+  const judged: Array<{ scope: string; state: string }> = [];
+  let disposed = 0;
+  const h = await lightHost(t, { heartbeat: { everyMinutes: 60, random: true, timeZone: "UTC", checklist: "", light: true } }, {
+    "judgment.service": {
+      registerUse: (use: { id: string }) => { uses.add(use.id); return () => { uses.delete(use.id); }; },
+      resolveUse: async () => ({ enabled: true, params: {} }),
+      createRun: async () => ({
+        judge: async (request: { scope: string; state: string }) => {
+          judged.push(request);
+          return { ok: true, answers: {
+            watches: { type: "noul", probability: 0.9, confidence: 0.9 },
+            urgency: { type: "choice", value: "urgent", confidence: 0.9, probabilities: {} },
+          } };
+        },
+        dispose: () => { disposed += 1; },
+      }),
+    },
+  });
+  assert.deepEqual([...uses], ["agents.pulse-need"]);
+  await h.beat("Report: quiet");
+  await h.until(() => !!h.task().beatNeed);
+  assert.deepEqual([h.task().beatNeed!.watches, h.task().beatNeed!.urgency], [true, "urgent"]);
+  assert.match(judged[0]!.state, /You review merged pull requests\./);
+  assert.deepEqual([judged.length, disposed], [1, 1]);
+  await h.disable();
+  assert.equal(uses.size, 0);
 });

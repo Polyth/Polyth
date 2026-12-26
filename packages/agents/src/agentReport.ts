@@ -82,7 +82,22 @@ const PROTOCOL_LINE_LIMIT = 2_000;
 // Markdown decoration a model may wrap around the keyword: "**Report:** …",
 // "> Report: …", "- Report: …".
 const DECOR = "[\\s>*_`~-]*";
-const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}(quiet|update|alert)\\b${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "is");
+// A model that writes to the person in their language often translates the
+// keyword with the sentence ("Report: тихо — нових листів немає"). Unread,
+// a quiet run is filed as news and notifies the person of nothing. Only
+// words that mean nothing else at the start of a sentence are listed.
+const SIGNAL_WORDS: Record<AgentSignal, readonly string[]> = {
+  quiet: ["тихо", "тиша", "спокійно", "спокойно", "ruhig", "ruhe", "tranquilo", "silencio", "calme", "tranquillo", "silenzio", "cicho", "cisza", "spokojnie", "silêncio", "安静", "无事", "هادئ", "هدوء"],
+  update: ["оновлення", "обновление", "актуализация", "aktualisierung", "actualización", "mise à jour", "aggiornamento", "aktualizacja", "atualização", "更新", "تحديث"],
+  alert: ["тривога", "тревога", "увага", "alarm", "warnung", "alerta", "alerte", "allerta", "警报", "تنبيه"],
+};
+const TRANSLATED = Object.entries(SIGNAL_WORDS).flatMap(([signal, words]) => words.map((word) => [word, signal as AgentSignal] as const));
+const SIGNAL_OF = new Map<string, AgentSignal>([["quiet", "quiet"], ["update", "update"], ["alert", "alert"], ...TRANSLATED]);
+const SIGNAL_WORD = TRANSLATED.map(([word]) => word).sort((a, b) => b.length - a.length).join("|");
+// The protocol's own words end where they always did (`\b`: also before a
+// script written without spaces); a translated one ends where a letter or
+// digit does not follow, in any script.
+const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}((?:quiet|update|alert)\\b|(?:${SIGNAL_WORD})(?![\\p{L}\\p{N}]))${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "isu");
 const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "is");
 // "Needs you: …" is the person's own to-do; "Needs your OK: …" asks for a yes
 // or no the agent then acts on (group 1 says which).
@@ -326,7 +341,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (report) {
       // The last Report line wins: a model may quote the format earlier.
       reportAt = index;
-      signal = report[1]!.toLowerCase() as AgentSignal;
+      signal = SIGNAL_OF.get(report[1]!.toLowerCase()) ?? "update";
       const rest = clean(report[2] ?? "", HEADLINE_LIMIT);
       headline = rest || undefined;
       return;

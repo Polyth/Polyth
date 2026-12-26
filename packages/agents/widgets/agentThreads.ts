@@ -30,7 +30,8 @@ export function agentConversations(task: Pick<ScheduleTaskDto, "history">, limit
   const bySession = new Map<string, AgentConversationRef>();
   const runs = [...(task.history ?? [])].sort((a, b) => a.startedAt - b.startedAt);
   for (const run of runs) {
-    if (!run.sessionId) continue;
+    // A light check's short conversation is not one to go on in.
+    if (!run.sessionId || run.light) continue;
     const at = run.finishedAt ?? run.startedAt;
     const known = bySession.get(run.sessionId);
     if (known) {
@@ -78,7 +79,8 @@ export function segmentBreaks(history: readonly ScheduleRunDto[], shows: (run: S
   let previous: string | undefined;
   for (const run of [...history].sort((a, b) => a.startedAt - b.startedAt)) {
     const { sessionId } = run;
-    if (!sessionId) continue;
+    // A light check runs beside the talk, which goes on as it was.
+    if (!sessionId || run.light) continue;
     if (!began.has(sessionId)) began.set(sessionId, run);
     if (!shows(run)) continue;
     if (previous && sessionId !== previous) {

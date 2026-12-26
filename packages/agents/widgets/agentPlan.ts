@@ -85,6 +85,11 @@ export function dayWakes(agent: ScheduleTaskDto, day: PlanDay, now: number, runs
       const left = beat.activeFrom === undefined || beat.activeTo === undefined || !inActiveHours(minute, beat)
         ? Infinity
         : ((beat.activeTo % DAY_MINUTES) - minute + DAY_MINUTES) % DAY_MINUTES || DAY_MINUTES;
+      // Only the next random beat is known: the ones after it are not drawn yet.
+      if (beat.random) {
+        out.push({ id: `${agent.id}:beat:${at}`, agent, kind: "heartbeat", at, count: 1 });
+        break;
+      }
       const until = Math.min(day.end, at + left * MINUTE);
       const count = Math.max(1, Math.ceil((until - at) / (beat.everyMinutes * MINUTE)));
       out.push({ id: `${agent.id}:beat:${at}`, agent, kind: "heartbeat", at, count, ...(count > 1 ? { until } : {}) });

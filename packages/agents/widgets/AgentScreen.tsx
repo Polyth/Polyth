@@ -588,7 +588,7 @@ export default function AgentScreen({
     const run = entry.data as unknown as ScheduleRunDto;
     const verdict = feedbackOf(run)?.verdict;
     // An older conversation is gone on with; the current one goes on by itself.
-    const older = !!run.sessionId && agent.target?.mode !== "existing-session" && agent.conversations !== "auto" && run.sessionId !== continuesInto(agent.followUp);
+    const older = !!run.sessionId && !run.light && agent.target?.mode !== "existing-session" && agent.conversations !== "auto" && run.sessionId !== continuesInto(agent.followUp);
     return [
       ...(entry.kind === "report" ? [
         { id: "up", label: tr("agents.useful"), icon: ThumbsUpIcon, pressed: verdict === "up", run: () => thumb(run, "up", entry.at) },

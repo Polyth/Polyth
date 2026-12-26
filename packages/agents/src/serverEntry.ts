@@ -54,12 +54,14 @@ import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
+import { JUDGMENT_SERVICE, type JudgmentService } from "@polyth/judgment/server";
 import { redactContinuity } from "@polyth/session";
-import { agentSessionState } from "./agentArchive.ts";
+import { agentSessionState, deleteLightSession } from "./agentArchive.ts";
 import { CONSOLIDATE_MAX_OUTPUT_TOKENS, CONSOLIDATE_RESPONSE_SCHEMA } from "./agentConsolidate.ts";
 import { recallTool } from "./agentRecallTool.ts";
 import { AGENT_MEMORY_ACTIONS, createAgentMemory, eraseAgents, eraseForAccount, recallKey, type AgentItemAction, type AgentWriteRefusal, type AgentMemory, type AgentMemoryOwner, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
 import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
+import { assessNeed, PULSE_NEED_USE } from "./agentNeed.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
   AGENT_SESSION_PURPOSE,
@@ -88,6 +90,7 @@ import {
   scanLoopsDir,
   harnessSignInRefusal,
   isRouteFailure,
+  beatExecutionRoutes,
   scheduleExecutionRoutes,
   scheduleExecutionSelection,
   scanLateReport,
@@ -624,6 +627,8 @@ export function scheduleRoutes(deps: {
       ...(model !== undefined ? { model } : {}),
       ...(harness !== undefined ? { harness } : {}),
       ...(input.fallbackModels === null || Array.isArray(input.fallbackModels) ? { fallbackModels: input.fallbackModels as unknown[] | null } : {}),
+      // The service validates it.
+      ...(input.beatModel !== undefined ? { beatModel: input.beatModel as ScheduleTaskInput["beatModel"] } : {}),
       ...(input.permissions === null || input.permissions === "ask" || input.permissions === "routine" || input.permissions === "all"
         ? { permissions: input.permissions as ScheduleTaskInput["permissions"] }
         : {}),
@@ -1053,7 +1058,7 @@ export function scheduleRoutes(deps: {
           items: found.cells.map((cell): AgentSegmentDto => ({
             sessionId: cell.sessionId, openedAt: cell.openedAt,
             ...(cell.closedAt !== undefined ? { closedAt: cell.closedAt } : {}),
-            state: cell.state === "digested" ? "summarised" : cell.state as "open" | "closed" | "archived",
+            state: cell.state === "digested" ? "summarised" : cell.state === "light" ? "closed" : cell.state as "open" | "closed" | "archived",
             ...texts(cell),
             runs: deps.sessionRuns?.(task, cell.sessionId) ?? 0,
           })),
@@ -1657,6 +1662,8 @@ export default function registerPackage(
             await sessions.archive(sessionId);
             return true;
           },
+          deleteLight: async (agent, run) => deleteLightSession(agent, run, (sessionId) => host.store.projection(sessionId),
+            async () => await ownerSessions(agent) ?? await systemSessionsForSession(host, run.sessionId!)),
           delete: async (agent, sessionId) => {
             const sessions = await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId);
             if (!sessions.delete) throw Object.assign(new Error("This session cannot be deleted."), { code: "unsupported" });
@@ -1878,7 +1885,8 @@ export default function registerPackage(
       quiet.delete(key);
       const current = schedule?.get(task.id);
       // A run at work ends with its own decision.
-      if (!current || current.history?.some((entry) => entry.status === "running")) return;
+      // (A light check is not in this conversation and decides nothing of it.)
+      if (!current || current.history?.some((entry) => entry.status === "running" && !entry.light)) return;
       // Nor is a model asked for a person whose account was paused meanwhile.
       try { assertAccountActive(current); } catch { return; }
       void compactWhenFull(current, sessionId);
@@ -1911,11 +1919,15 @@ export default function registerPackage(
   /** Runs whose prompt was handed to a session. Until then nothing was sent,
    *  and a failed start says so (`startUnsent`). */
   const sending = new Set<string>();
+  /** The routes `backup` counts in. */
+  const routesOf = (task: ScheduleTask, light: boolean | undefined) => (light ? beatExecutionRoutes(task) : scheduleExecutionRoutes(task));
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
     run: async (task, runId, asked, cancel) => {
       const wake = withoutForgottenNotes(task, asked);
-      notQuiet(task);
+      // A light check leaves the ongoing conversation alone, all the way down.
+      const light = wake.light === true;
+      if (!light) notQuiet(task);
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       assertAccountActive(task);
@@ -1923,7 +1935,7 @@ export default function registerPackage(
       const mode = contextModeOf(task);
       // Main route first, then each backup; a backup is tried only after the
       // previous route was refused outright, so nothing ran on it.
-      const routes = scheduleExecutionRoutes(task);
+      const routes = routesOf(task, light);
       let route = 0;
       // Begun now and not waited for: most often both are there by the time
       // the session is.
@@ -1948,7 +1960,9 @@ export default function registerPackage(
       // The run goes on in a conversation whose subject Polyth watches.
       let watched = false;
       let createdSession = false;
-      if (mode === "existing-session") {
+      if (light) {
+        // A new session, whatever the ongoing one holds; nothing is left or handed over.
+      } else if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
         if (!sessionId || !(await host.store.projection(sessionId))) throw Object.assign(new Error("target session no longer exists"), { code: "not-found" });
       } else {
@@ -2054,7 +2068,7 @@ export default function registerPackage(
         ...(task.title ? { taskTitle: task.title } : {}),
         ...(task.source === "loop-file" ? { source: "loop-file", ...(task.loopId ? { loopId: task.loopId } : {}) } : {}),
       }, { ignorable: true, producerPlugin: host.pluginId });
-      librarianOf(task).runStarted(task, sessionId, wake.at, left);
+      if (!light) librarianOf(task).runStarted(task, sessionId, wake.at, left);
       // A continuing session already holds the notebook unless the person
       // changed it since; a new session always starts with it. The revision
       // the agent last sent tracks its newest session; for an older one any
@@ -2063,7 +2077,7 @@ export default function registerPackage(
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
+      if (createdSession && !early && !wake.closing && !light) handover = await handoverFor(task, sessionId, answered, false);
       const recalled = await recallFor(task, wake, sessionId, createdSession, handover?.sessionId, opening);
       const personName = wake.opensDay && task.ownerUserId ? host.services.get(SERVER_PERSON_NAME)?.(task.ownerUserId) : undefined;
       const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
@@ -2095,7 +2109,7 @@ export default function registerPackage(
         markerSeq: marker.seq,
         promptBytes: Buffer.byteLength(text, "utf8"),
         ...(recalled.records.length ? { recallBytes: Buffer.byteLength(recalledLines(recalled.records, zoneOf(task)).join("\n"), "utf8") } : {}),
-        ...(!continuing || notebookChanged ? { notebookRev } : {}),
+        ...((!continuing || notebookChanged) && !light ? { notebookRev } : {}),
         ...(rollingKey ? { rollingKey } : {}),
         ...(rotated ? { rotated } : {}),
         ...(key ? { key } : {}),
@@ -2139,7 +2153,7 @@ export default function registerPackage(
           // sees that it was sent and never sends it twice.
           onCut: async (attempt: number, cause: AgentRunCause) => {
             const sessionId = run.sessionId!;
-            const routes = scheduleExecutionRoutes(task);
+            const routes = routesOf(task, run.light);
             const execution = routes[run.backup ?? 0] ?? routes[0]!;
             const sessions = await ownerSessions(task) ?? await systemSessionsForSession(host, sessionId);
             await systemAppendSessionEvent(host, sessionId, RUN_RESUMED_EVENT, {
@@ -2155,13 +2169,13 @@ export default function registerPackage(
             return true;
           },
         } : {}),
-        ...(run.sessionId && scheduleExecutionRoutes(task).length > 1 ? {
+        ...(run.sessionId && routesOf(task, run.light).length > 1 ? {
           backup: run.backup ?? 0,
           // The provider refused or ran out mid-run: continue the same turn on
           // the next backup through the session's own resume path, which
           // re-sends the run's prompt on the chosen route.
           onRouteFailure: async (next: number) => {
-            const routes = scheduleExecutionRoutes(task);
+            const routes = routesOf(task, run.light);
             const execution = routes[next];
             if (!execution) return false;
             const sessions = await ownerSessions(task) ?? await systemSessionsForSession(host, run.sessionId!);
@@ -2181,7 +2195,7 @@ export default function registerPackage(
           },
         } : {}),
       });
-      if (run.sessionId && !signal.aborted) void compactWhenQuiet(task, run).catch(() => {});
+      if (run.sessionId && !run.light && !signal.aborted) void compactWhenQuiet(task, run).catch(() => {});
       return settlement;
     },
   };
@@ -2349,8 +2363,10 @@ export default function registerPackage(
   const pinging = new Set<string>();
   const rolling = (task: ScheduleTask): boolean =>
     (task.target?.mode ?? (task.sessionId ? "existing-session" : "new-session-per-run")) === "dedicated-session";
+  /** The runs the rolling session's cache is told from: a light check never read it. */
+  const ownRuns = (task: ScheduleTask) => task.history?.filter((run) => !run.light);
   const lastActivity = (task: ScheduleTask): number | undefined => {
-    const finished = task.history?.find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
+    const finished = ownRuns(task)?.find((run) => run.finishedAt && run.status !== "skipped")?.finishedAt;
     const pinged = task.warmPings?.at(-1);
     return Math.max(finished ?? 0, pinged ?? 0) || undefined;
   };
@@ -2368,8 +2384,8 @@ export default function registerPackage(
   };
   const warmPlanOf = async (task: ScheduleTask) => {
     const projection = task.lastSessionId ? await host.store.projection(task.lastSessionId) : undefined;
-    // The next thing that wakes it reads the cache: a heartbeat or the run.
-    const wakes = [task.manualOnly ? null : task.nextRunAt, task.heartbeat ? task.nextBeatAt : null]
+    // The next thing that wakes it reads the cache: the run or a heartbeat, unless that is a light one.
+    const wakes = [task.manualOnly ? null : task.nextRunAt, task.heartbeat && !task.heartbeat.light ? task.nextBeatAt : null]
       .filter((at): at is number => typeof at === "number");
     const nextWakeAt = wakes.length ? Math.min(...wakes) : null;
     const input = {
@@ -2378,7 +2394,7 @@ export default function registerPackage(
       nextRunAt: nextWakeAt,
       lastActivityAt: lastActivity(task),
       providerId: projection?.model?.providerID ?? task.model?.providerID,
-      telemetry: cacheTelemetry(task.history),
+      telemetry: cacheTelemetry(ownRuns(task)),
     };
     const plan = planWarm(input, Date.now());
     // Only an agent the lifetime matters for pays for reading its session's log.
@@ -2434,8 +2450,8 @@ export default function registerPackage(
       } : null,
       layers: promptLayers(task, { trigger: "schedule", at: Date.now() }, handover),
       cache: {
-        telemetry: cacheTelemetry(task.history),
-        runs: runCacheStats(task.history),
+        telemetry: cacheTelemetry(ownRuns(task)),
+        runs: runCacheStats(ownRuns(task)),
         ttlMs: plan.ttlMs ?? null,
         lastActivityAt: lastActivity(task) ?? null,
       },
@@ -2504,6 +2520,34 @@ export default function registerPackage(
     sources: () => [...sources.values()],
     notes: (task) => toldNotes(task, task.nextWake),
   });
+  // Registered on enable, or at the first question when Judgment came later.
+  let enabled = false;
+  let pulseUse: { service: JudgmentService; off: () => void } | undefined;
+  const judgment = (): JudgmentService | undefined => {
+    const service = enabled ? host.services.get(JUDGMENT_SERVICE) : undefined;
+    if (pulseUse && pulseUse.service !== service) {
+      pulseUse.off();
+      pulseUse = undefined;
+    }
+    if (service && !pulseUse) {
+      try {
+        pulseUse = { service, off: service.registerUse(PULSE_NEED_USE) };
+      } catch (error) {
+        console.warn("[schedule] Judgment use registration failed", error);
+      }
+    }
+    return service;
+  };
+  /** Judgment answers for the agent's owner, as its runs act for them. */
+  const needContext = async (task: ScheduleTask) => {
+    assertAccountActive(task);
+    const spaceId = task.spaceId ?? (await host.projects.get(task.projectId))?.spaceId;
+    if (!spaceId) return undefined;
+    const space = task.ownerUserId && host.personSpaceContext
+      ? host.personSpaceContext(task.ownerUserId, spaceId)
+      : host.systemSpaceContext(spaceId);
+    return space ? { space, projectId: task.projectId } : undefined;
+  };
   let capabilities: Disposable[] = [];
   let guideRegistration: Disposable | null = null;
   let openMattersContext: Disposable | null = null;
@@ -2520,6 +2564,8 @@ export default function registerPackage(
     if (pinging.delete(sessionId)) return;
     if (!schedule) return;
     matters.turnEnded(sessionId);
+    // Asked first: a light check that found nothing soon names no session any more.
+    const known = schedule.agentForSession(sessionId);
     const projection = await host.store.projection(sessionId);
     // Delegated children report to their parent; a pending provider-limit
     // resume is not a real stop.
@@ -2534,7 +2580,7 @@ export default function registerPackage(
       const text = (stop?.data as { error?: unknown } | undefined)?.error;
       if (typeof text === "string") error = text.slice(0, 300);
     }
-    const owner = schedule.agentForSession(sessionId);
+    const owner = known ?? schedule.agentForSession(sessionId);
     // A heartbeat is a glance, not news: its result reaches other agents as
     // the agent's own run event, and only when it was not quiet.
     if (owner?.trigger === "heartbeat") return;
@@ -2574,6 +2620,8 @@ export default function registerPackage(
       return routes ? routes(request) : false;
     },
     async onEnable() {
+      enabled = true;
+      judgment();
       if (!schedule) {
         rememberProjects(await host.projects.list().catch(() => []));
         schedule = createScheduleService({
@@ -2593,6 +2641,8 @@ export default function registerPackage(
           spaceIds: [...new Set(projectSpaces.values())],
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
+          assessNeed: (task) => assessNeed(task, judgment(), needContext),
+          lightSettled: (task, run) => librarianOf(task).lightSettled(task, run),
           notify: notifyRun,
           dayOpened: matters.dayOpened,
         });
@@ -2680,6 +2730,8 @@ export default function registerPackage(
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
     },
     async onDisable() {
+      enabled = false;
+      judgment();
       for (const listener of accountListeners) listener.dispose();
       accountListeners = [];
       for (const capability of capabilities.toReversed()) await capability.dispose();

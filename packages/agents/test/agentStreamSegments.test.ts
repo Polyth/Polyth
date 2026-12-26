@@ -182,6 +182,9 @@ const talk = (): ScheduleRunDto[] => [
 ];
 
 test("a break stands where a run went on in another session, with why", () => {
+  assert.deepEqual(segmentBreaks([
+    run({ runId: "a", ago: 3 * HOUR, sessionId: "s1" }), run({ runId: "check", ago: 2 * HOUR, sessionId: "s9", light: true }), run({ runId: "b", ago: HOUR, sessionId: "s1" }),
+  ]), [], "a light check runs beside the talk and does not break it");
   assert.deepEqual(segmentBreaks([run({ runId: "a", ago: 2 * HOUR, sessionId: "s1" }), run({ runId: "b", ago: HOUR, sessionId: "s1" })]), []);
   assert.deepEqual(segmentBreaks(talk()), [
     { beforeRunId: "b", sessionId: "s2", previousSessionId: "s1", reason: "time" },

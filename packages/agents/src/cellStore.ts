@@ -5,7 +5,9 @@ import type { SQLOutputValue } from "node:sqlite";
 import type { CellDigest } from "./agentDigest.ts";
 import { RunsFile } from "./runArchive.ts";
 
-export type CellState = "open" | "closed" | "digested" | "archived" | "forgotten";
+/** `light`: the session of a light check, kept only to archive or forget it. It
+ *  has no summary, and `closed_reason` tells it from the others ever after. */
+export type CellState = "light" | "open" | "closed" | "digested" | "archived" | "forgotten";
 /** "runs-partial": backfilled while the archive could not be read, so it is made again. */
 export type CapsuleSource = "runs" | "runs-partial" | "model";
 
@@ -134,6 +136,16 @@ export class CellStore {
     });
   }
 
+  /** Note the session of a light check that ended. */
+  light(agentId: string, sessionId: string, at: number): void {
+    this.file.use(true, undefined, () => {
+      this.file.sql(
+        `INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at, closed_at, closed_reason) VALUES (?1, ?2, 'light', ?3, ?3, ?3, 'light')
+         ON CONFLICT DO NOTHING`,
+      ).run(agentId, sessionId, at);
+    });
+  }
+
   /** Close an open cell; it is due for its digest at once. */
   close(agentId: string, sessionId: string, at: number, reason: string): void {
     this.file.use(false, undefined, () => {
@@ -214,10 +226,11 @@ export class CellStore {
     });
   }
 
-  /** The cells that moved last, newest first, in any state but forgotten. */
+  /** The cells that moved last, newest first, in any state but forgotten.
+   *  A light check is none of the conversations one goes on from. */
   recent(agentId: string, limit: number, exceptSessionId?: string): AgentCell[] {
     return this.file.use(false, [], () => this.file.sql(
-      `SELECT * FROM cells WHERE agent_id = ? AND state <> 'forgotten' AND session_id IS NOT ?
+      `SELECT * FROM cells WHERE agent_id = ? AND state <> 'forgotten' AND closed_reason IS NOT 'light' AND session_id IS NOT ?
        ORDER BY moved_at DESC, opened_at DESC LIMIT ?`,
     ).all(agentId, exceptSessionId ?? null, limit).map(cellOf));
   }
@@ -254,12 +267,13 @@ export class CellStore {
    * Cells to archive the session of, the longest quiet first: not moved since
    * `before`, and with the summary they will keep. A digested one, or one
    * closed with the summary from its runs whose model call is put off or long
-   * overdue (no small model, or one that keeps failing).
+   * overdue (no small model, or one that keeps failing). A light check has none.
    */
   dueForArchive(agentId: string, now: number, before: number, limit: number): AgentCell[] {
     return this.file.use(false, [], () => this.file.sql(
       `SELECT * FROM cells WHERE agent_id = ?1 AND moved_at <= ?3 AND (
-         (state = 'digested' AND capsule_source IS NOT 'runs-partial')
+         state = 'light'
+         OR (state = 'digested' AND capsule_source IS NOT 'runs-partial')
          OR (state = 'closed' AND capsule_source = 'runs' AND capsule <> '' AND (digest_next_at > ?2 OR closed_at <= ?3)))
        ORDER BY moved_at, session_id LIMIT ?4`,
     ).all(agentId, now, before, limit).map(cellOf));
@@ -270,7 +284,7 @@ export class CellStore {
     this.file.use(false, undefined, () => {
       this.file.sql(
         `UPDATE cells SET state = 'archived', closed_at = COALESCE(closed_at, ?), digest_next_at = NULL
-         WHERE agent_id = ? AND session_id = ? AND state IN ('closed', 'digested')`,
+         WHERE agent_id = ? AND session_id = ? AND state IN ('closed', 'digested', 'light')`,
       ).run(at, agentId, sessionId);
     });
   }

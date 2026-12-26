@@ -34,6 +34,8 @@ export interface AgentFileSpec {
   harness?: string;
   /** Backups in priority order; each pins its own harness. */
   fallbackModels?: AgentFileFallback[];
+  /** Model of light checks; used only with `heartbeat.light`. */
+  beatModel?: AgentFileFallback;
   budget?: AgentBudget;
   pauseAfterFailures?: number;
   approvals?: AgentApprovalPolicy;
@@ -84,7 +86,7 @@ type Parsed = { spec: AgentFileSpec; error?: undefined } | { spec?: undefined; e
 const KEYS = [
   "format", "id", "name", "description", "icon", "color", "schedule", "timeZone", "enabled",
   "context", "rotateAt", "whenFull", "keepWarm", "conversations", "overlap", "catchUp", "agentProfile", "model",
-  "harness", "fallbackModels", "budget", "pauseAfterFailures", "approvals", "wakes", "heartbeat", "notify",
+  "harness", "fallbackModels", "beatModel", "budget", "pauseAfterFailures", "approvals", "wakes", "heartbeat", "notify",
 ] as const;
 const COLORS = ["neutral", "blue", "green", "amber", "purple", "red"];
 
@@ -189,12 +191,15 @@ export function parseAgentFile(
     const rawFallbacks = json<unknown[]>(meta.fallbackModels, "fallbackModels");
     if (rawFallbacks !== undefined && !Array.isArray(rawFallbacks)) throw new Error("fallbackModels must be a JSON list");
     if (rawFallbacks && rawFallbacks.length > 8) throw new Error("fallbackModels holds at most 8 backups");
-    const fallbackModels = rawFallbacks?.map((raw, index): AgentFileFallback => {
+    const routeOf = (raw: unknown, key: string): AgentFileFallback => {
       const item = raw as Partial<AgentFileFallback> | null;
-      if (typeof item?.model !== "string" || !MODEL_PATTERN.test(item.model)) throw new Error(`fallbackModels[${index}].model must look like provider/model`);
-      if (typeof item.harness !== "string" || !item.harness.trim()) throw new Error(`fallbackModels[${index}].harness is required`);
+      if (typeof item?.model !== "string" || !MODEL_PATTERN.test(item.model)) throw new Error(`${key}.model must look like provider/model`);
+      if (typeof item.harness !== "string" || !item.harness.trim()) throw new Error(`${key}.harness is required`);
       return { model: item.model, harness: item.harness.trim() };
-    });
+    };
+    const fallbackModels = rawFallbacks?.map((raw, index) => routeOf(raw, `fallbackModels[${index}]`));
+    const rawBeatModel = json<unknown>(meta.beatModel, "beatModel");
+    const beatModel = rawBeatModel !== undefined ? routeOf(rawBeatModel, "beatModel") : undefined;
     const color = oneOf(meta.color !== undefined ? unquote(meta.color) : undefined, COLORS, "color") as AgentColor | undefined;
     const description = meta.description !== undefined ? unquote(meta.description).slice(0, 280) : undefined;
     const spec: AgentFileSpec = {
@@ -216,6 +221,7 @@ export function parseAgentFile(
       ...(model ? { model } : {}),
       ...(meta.harness !== undefined ? { harness: unquote(meta.harness) } : {}),
       ...(fallbackModels?.length ? { fallbackModels } : {}),
+      ...(beatModel ? { beatModel } : {}),
       ...(budget && Object.keys(budget).length ? { budget } : {}),
       ...opt("pauseAfterFailures", positive(meta.pauseAfterFailures && unquote(meta.pauseAfterFailures), "pauseAfterFailures")),
       ...(approvals ? { approvals: { timeoutMinutes: approvals.timeoutMinutes, onTimeout: approvals.onTimeout } } : {}),
@@ -257,6 +263,7 @@ export function serializeAgentFile(spec: AgentFileSpec): string {
   push("model", spec.model);
   push("harness", spec.harness);
   push("fallbackModels", spec.fallbackModels?.length ? JSON.stringify(spec.fallbackModels) : undefined);
+  push("beatModel", spec.beatModel ? JSON.stringify(spec.beatModel) : undefined);
   push("budget", spec.budget && Object.keys(spec.budget).length ? JSON.stringify(spec.budget) : undefined);
   push("pauseAfterFailures", spec.pauseAfterFailures !== undefined ? String(spec.pauseAfterFailures) : undefined);
   push("approvals", spec.approvals ? JSON.stringify(spec.approvals) : undefined);

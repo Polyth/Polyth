@@ -718,6 +718,9 @@ export interface ScheduleRunDto {
   stopped?: boolean;
   /** 1-based backup model that served the run when the main one could not. */
   backup?: number;
+  /** A light heartbeat check: it ran beside the rolling conversation. With a
+   *  `beatModel`, `backup` counts from that: 1 is the agent's own route. */
+  light?: true;
   /** The run went on in a session an earlier run already used: the rolling
    *  conversation, or the exchange the person's message follows up. */
   continued?: boolean;
@@ -902,6 +905,12 @@ export type AgentNotifyPolicyDto = "alerts" | "updates" | "off";
  *  hours are minutes after local midnight (end exclusive; may wrap). */
 export interface AgentHeartbeatDto {
   everyMinutes: number;
+  /** The agent picks the moments itself, around `everyMinutes`; checks get
+   *  rarer while they find nothing and rest once nothing is left to watch. */
+  random?: true;
+  /** Every beat runs in a short conversation of its own; what it reports
+   *  reaches the rolling one with its next wake. */
+  light?: true;
   activeFrom?: number;
   activeTo?: number;
   timeZone: string;
@@ -1053,6 +1062,8 @@ export interface ScheduleTaskDto extends AgentFieldsDto {
   harness?: HarnessSelection;
   /** Harness-qualified backups, highest priority first. */
   fallbackModels?: Array<ModelRef & { harnessId: string }>;
+  /** Model light heartbeat checks run on; absent = the agent's own route. */
+  beatModel?: ModelRef & { harnessId: string };
   permissions?: AgentPermissionLevelDto;
   enabled: boolean;
   createdAt: number;
@@ -1121,6 +1132,7 @@ export interface ScheduleTaskInputDto extends Omit<AgentFieldsDto, "budget" | "p
   model?: (ModelRef & { harnessId?: string }) | null;
   harness?: HarnessSelection | null;
   fallbackModels?: Array<ModelRef & { harnessId: string }> | null;
+  beatModel?: (ModelRef & { harnessId: string }) | null;
   permissions?: AgentPermissionLevelDto | null;
 }
 

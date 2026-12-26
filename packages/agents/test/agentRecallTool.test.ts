@@ -132,6 +132,16 @@ test("only a summary of the agent's own conversation is opened, and nothing else
   assert.deepEqual(searched, []);
 });
 
+test("a light check's session is not opened", async (t) => {
+  const { cells, call, chat, episode } = await rig(t);
+  await chat("light");
+  const id = await episode("The letter", "light", false);
+  cells.light(task.id, "light", 1);
+  assert.equal(await call({ open: id, words: "letter" }), REFUSED);
+  cells.archived(task.id, "light", 2);
+  assert.equal(await call({ open: id, words: "letter" }), REFUSED);
+});
+
 test("an opened place is the message with the words between its neighbours, short and without secrets", async (t) => {
   const { call, episode, chat, store, searched } = await rig(t);
   await chat("old", { status: "archived" });

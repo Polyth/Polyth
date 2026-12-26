@@ -3,19 +3,22 @@
 // went. What the message itself shows is not repeated here.
 import { useState, type ReactNode } from "react";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
-import type { ScheduleRunDto } from "@polyth/session/web-api";
+import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import { CheckIcon, ChevronRightIcon, ClockIcon, Icon, RedoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { AgentFileRow, runFiles } from "./AgentFiles.tsx";
 import { shortDuration } from "./agentLive.ts";
+import { backupOf } from "./agentModel.ts";
+import { useAgentPage } from "./agentPage.tsx";
 import { endedBadly, failureTitle } from "./agentFailure.ts";
 
 const UNITS = () => ({ s: tr("agents.unitSeconds"), min: tr("agents.unitMinutes"), h: tr("agents.unitHours") });
 
 const isRun = (data: unknown): data is ScheduleRunDto => !!data && typeof (data as ScheduleRunDto).startedAt === "number" && typeof (data as ScheduleRunDto).status === "string";
 
-function factsOf(run: ScheduleRunDto): string {
+function factsOf(run: ScheduleRunDto, agent: ScheduleTaskDto): string {
+  const backup = backupOf(run, agent);
   const began = run.trigger === "heartbeat" ? tr("agents.triggerHeartbeat")
     : run.trigger === "event" ? tr("agents.eventRun")
       // The words it answers stand right above it.
@@ -25,7 +28,7 @@ function factsOf(run: ScheduleRunDto): string {
     began,
     run.finishedAt ? tr("agents.tookValue", { duration: shortDuration(run.finishedAt - run.startedAt, UNITS()) }) : "",
     run.late ? tr("agents.lateRun") : "",
-    run.backup ? tr("agents.ranOnBackupValue", { count: run.backup }) : "",
+    backup ? tr("agents.ranOnBackupValue", { count: backup }) : "",
     run.resumed && run.status === "ok" ? tr("agents.run.resumedValue", { count: run.resumed }) : "",
     run.steered ? tr("agents.run.steered") : "",
   ].filter(Boolean).map((part, index) => (index ? part.charAt(0).toLocaleLowerCase() : part.charAt(0).toLocaleUpperCase()) + part.slice(1)).join(" · ");
@@ -45,6 +48,7 @@ function Fold({ label, count, children }: { label: string; count?: string; child
 }
 
 export function AgentDetails({ entry }: { entry: StandingEntryDto }) {
+  const { agent } = useAgentPage();
   const run = isRun(entry.data) ? entry.data : null;
   if (!run) return null;
   // Its message shows what it gave itself; only a report has them.
@@ -53,7 +57,7 @@ export function AgentDetails({ entry }: { entry: StandingEntryDto }) {
   const steps = run.timeline ?? [];
   const notes = run.remembered ?? [];
   const error = run.status !== "ok" ? run.error?.trim() : "";
-  const facts = factsOf(run);
+  const facts = factsOf(run, agent);
   if (!error && !run.note && !facts && !files.length && !steps.length && !notes.length) return null;
   return (
     <div className="standing-about-rest">

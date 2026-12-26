@@ -22,8 +22,8 @@ import {
 import { describeCron, nextRun, nextRuns, validateCron } from "./cron.ts";
 import type { LoopFileResult } from "./loops.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "./agentFile.ts";
-import { budgetExceeded, failureStreakReached, pendingFeedback, unheardOf, unheardRuns, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
-import { computeNextBeat, validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
+import { budgetExceeded, failureStreakReached, pendingFeedback, unheardOf, unheardRuns, untoldLightReports, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
+import { beatNeedKey, beatsRest, computeNextBeat, validateHeartbeat, type AgentHeartbeat, type BeatNeed, type BeatPace } from "./agentHeartbeat.ts";
 import { opensDay } from "./agentMorning.ts";
 import { addDuty, changeDuty, dropDuty, relayDuties, setDuties, type AgentDuty } from "./agentDuties.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
@@ -233,8 +233,14 @@ export interface ScheduleRunRecord {
    *  with that message and reports its result. */
   steered?: boolean;
   /** 1-based position of the backup model that served the run, when the
-   *  main model could not. */
+   *  main model could not. On a light check of an agent with a `beatModel`
+   *  it counts from that model: 1 is then the agent's own route. */
   backup?: number;
+  /** A light heartbeat check: it ran in a short conversation of its own and
+   *  the rolling one was left as it was. */
+  light?: true;
+  /** A light check's report was told to the rolling conversation. */
+  toldRolling?: true;
   /** `rollingKeyOf` of the task when this run's session started: the
    *  current key for a new session, the earlier run's key when it continued. */
   key?: string;
@@ -513,6 +519,9 @@ export interface ScheduleTask {
    *  next one only when the route itself fails (refused, unavailable, out of
    *  quota), never after a confirmed answer. */
   fallbackModels?: ScheduleExecutionModel[];
+  /** Model light heartbeat checks run on, harness-qualified like a backup.
+   *  Only read with `heartbeat.light`. Absent = the agent's own route. */
+  beatModel?: ScheduleExecutionModel;
   /** Approval level of the agent's sessions; set by the owner in the app,
    *  never by a repository file. */
   permissions?: AgentPermissionLevel;
@@ -582,10 +591,16 @@ export interface ScheduleTask {
   composerRoute?: true;
   /** Keep-alives sent, newest last (last 24 h). */
   warmPings?: number[];
-  /** Light, frequent checks inside the rolling conversation. */
+  /** Frequent checks inside the rolling conversation, or (`light`) beside it. */
   heartbeat?: AgentHeartbeat;
   nextBeatAt?: number | null;
   lastBeatAt?: number;
+  /** Beats in a row that found nothing. Anything the agent reported, and
+   *  anything the person wrote to it, starts the count again. */
+  quietBeats?: number;
+  /** What a decision model made of what the agent looks after; it paces a
+   *  random heartbeat while its key still matches (see `paceOf`). */
+  beatNeed?: BeatNeed;
   /** Durable notes the agent keeps and the person may edit; every new
    *  session starts with them. */
   notebook?: string;
@@ -642,6 +657,8 @@ export interface ScheduleTaskInput {
   harness?: HarnessSelection | null;
   /** Replaces the backups; `[]` or `null` removes them. Validated. */
   fallbackModels?: unknown[] | null;
+  /** Model of light checks; `null` returns them to the agent's own. Validated. */
+  beatModel?: ScheduleExecutionModel | null;
   /** `null` restores the inherited approval level. */
   permissions?: AgentPermissionLevel | null;
   description?: string;
@@ -707,6 +724,15 @@ export function scheduleExecutionRoutes(
   ];
 }
 
+/** The routes of a light check: the model chosen for checks first, then the
+ *  agent's own ones. A profiled agent has only its profile's route. */
+export function beatExecutionRoutes(
+  task: Parameters<typeof scheduleExecutionRoutes>[0] & Pick<ScheduleTask, "beatModel">,
+): ScheduleExecutionSelection[] {
+  const own = scheduleExecutionRoutes(task);
+  return task.beatModel && !task.agentProfile ? [scheduleExecutionSelection({ model: task.beatModel }), ...own] : own;
+}
+
 /** Rejections that mean the route itself cannot serve (refused model, sign-in,
  *  unavailable runtime, provider limits). Anything else — and every error
  *  without a code — may be uncertain, so it is never retried on a backup. */
@@ -768,8 +794,12 @@ export function harnessSignInRefusal(
   );
 }
 
-/** Validate a backup list: harness-qualified refs, no duplicates, bounded. */
-export function validateFallbackModels(raw: unknown): ScheduleExecutionModel[] {
+/** Validate a backup list: harness-qualified refs, no duplicates, bounded.
+ *  `named` words an entry in the errors. */
+export function validateFallbackModels(
+  raw: unknown,
+  named: (index: number) => string = (index) => `backup model ${index + 1}`,
+): ScheduleExecutionModel[] {
   if (!Array.isArray(raw)) throw err("fallbackModels must be a list");
   if (raw.length > MAX_FALLBACK_MODELS) throw err(`at most ${MAX_FALLBACK_MODELS} backup models`);
   const seen = new Set<string>();
@@ -779,12 +809,12 @@ export function validateFallbackModels(raw: unknown): ScheduleExecutionModel[] {
     const providerID = text(ref?.providerID, 200);
     const modelID = text(ref?.modelID, 300);
     const harnessId = text(ref?.harnessId, 120);
-    if (!providerID || !modelID) throw err(`backup model ${index + 1} needs a provider and a model`);
-    if (!harnessId) throw err(`backup model ${index + 1} needs a harness`);
+    if (!providerID || !modelID) throw err(`${named(index)} needs a provider and a model`);
+    if (!harnessId) throw err(`${named(index)} needs a harness`);
     const variant = ref?.variant === undefined ? undefined : text(ref.variant, 120);
-    if (ref?.variant !== undefined && !variant) throw err(`backup model ${index + 1} has an invalid variant`);
+    if (ref?.variant !== undefined && !variant) throw err(`${named(index)} has an invalid variant`);
     const key = `${harnessId}\u0000${providerID}\u0000${modelID}\u0000${variant ?? ""}`;
-    if (seen.has(key)) throw err(`backup model ${index + 1} is listed twice`);
+    if (seen.has(key)) throw err(`${named(index)} is listed twice`);
     seen.add(key);
     return { providerID, modelID, ...(variant ? { variant } : {}), harnessId };
   });
@@ -1073,6 +1103,14 @@ export interface ScheduleServiceOptions {
   maxConcurrentRuns?: number;
   /** Runs a wake script in a sandbox. Without it, a wake with a script never fires. */
   runScript?: (task: ScheduleTask, script: string, events: AgentEvent[]) => Promise<WakeScriptResult>;
+  /** Draws the moments of random check-ins, in [0, 1) (default Math.random). */
+  random?: () => number;
+  /** Judges what a random heartbeat's agent looks after and how soon the
+   *  person must know. Undefined = no answer: the default pace holds. */
+  assessNeed?: (task: ScheduleTask) => Promise<Omit<BeatNeed, "key"> | undefined>;
+  /** A light check ended and its report is final: its session may be put
+   *  away. True when the session is gone: the run then names none. */
+  lightSettled?: (task: ScheduleTask, run: ScheduleRunRecord) => Promise<boolean>;
   /** A finished run deserves the person's attention: its report met the
    *  agent's notify policy, a failure streak stopped the agent, or the run
    *  did not finish and only the person can clear what stopped it. */
@@ -1430,8 +1468,14 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
     else delete t.pauseAfterFailures;
   }
   if (input.heartbeat !== undefined) {
-    if (input.heartbeat === null) delete t.heartbeat;
-    else t.heartbeat = validateHeartbeat(input.heartbeat);
+    const beat = input.heartbeat === null ? undefined : validateHeartbeat(input.heartbeat);
+    // A quiet streak belongs to the pace it was counted at.
+    if (!beat || beat.random !== t.heartbeat?.random) delete t.quietBeats;
+    if (beat) t.heartbeat = beat;
+    else {
+      delete t.heartbeat;
+      delete t.beatNeed;
+    }
   }
   if (input.notify !== undefined) {
     if (!["alerts", "updates", "off"].includes(input.notify)) throw err("notify must be alerts, updates or off");
@@ -1443,6 +1487,12 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
     if (backups.length) t.fallbackModels = backups;
     else delete t.fallbackModels;
   }
+  if (input.beatModel !== undefined) {
+    if (input.beatModel === null) delete t.beatModel;
+    else t.beatModel = validateFallbackModels([input.beatModel], () => "the model for checks")[0]!;
+  }
+  // Without a heartbeat there is nothing to run on it.
+  if (!t.heartbeat) delete t.beatModel;
   if (input.permissions !== undefined) {
     if (input.permissions === null) delete t.permissions;
     else if (!AGENT_PERMISSION_LEVELS.includes(input.permissions)) throw err("permissions must be ask, routine or all");
@@ -1451,8 +1501,8 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
   return issued;
 }
 
-/** A heartbeat continues the agent's one ongoing conversation; a fresh
- *  session per beat would lose what it already checked. */
+/** A heartbeat belongs to an agent with one ongoing conversation: its beats
+ *  go on in it, or (light ones) report to it. */
 function assertHeartbeatContext(t: Pick<ScheduleTask, "heartbeat" | "target" | "sessionId">): void {
   if (t.heartbeat && targetModeOf(t) !== "dedicated-session") {
     throw err("a heartbeat needs the agent's ongoing conversation: set its memory to rolling");
@@ -1535,6 +1585,7 @@ function applyFileSpec(t: ScheduleTask, spec: AgentFileSpec): void {
     heartbeat: spec.heartbeat ?? null,
     notify: spec.notify ?? "alerts",
     fallbackModels: fallbacksFromFile(spec.fallbackModels),
+    beatModel: fallbacksFromFile(spec.beatModel && [spec.beatModel])[0] ?? null,
   });
   // A repository file never decides how much its agent may do unasked.
   delete t.permissions;
@@ -1570,6 +1621,7 @@ export function agentSpecOf(t: ScheduleTask, id: string): AgentFileSpec {
     ...(model ? { model } : {}),
     ...(harness ? { harness } : {}),
     ...(t.fallbackModels?.length ? { fallbackModels: fallbacksToFile(t.fallbackModels) } : {}),
+    ...(t.beatModel ? { beatModel: fallbacksToFile([t.beatModel])[0]! } : {}),
     ...(t.budget && Object.keys(t.budget).length ? { budget: t.budget } : {}),
     ...(t.pauseAfterFailures ? { pauseAfterFailures: t.pauseAfterFailures } : {}),
     ...(t.approvals ? { approvals: t.approvals } : {}),
@@ -1699,12 +1751,17 @@ export function computeNextRun(
   }
 }
 
-/** Re-arm both clocks after a change of settings or state. */
-function rearm(t: ScheduleTask, at: number): void {
-  t.nextRunAt = computeNextRun(t, at);
-  if (t.heartbeat) t.nextBeatAt = computeNextBeat(t, at);
-  else delete t.nextBeatAt;
-}
+/** `task` as the heartbeat clock reads it: with its judged need, unless that
+ *  was made of an earlier charter, checklist or duties. */
+export const paceOf = <T extends Pick<ScheduleTask, "prompt" | "heartbeat" | "duties" | "beatNeed">>(task: T): T & Pick<BeatPace, "need"> => {
+  const need = task.heartbeat?.random && task.beatNeed?.key === beatNeedKey(task) ? task.beatNeed : undefined;
+  return { ...task, ...(need ? { need } : {}) };
+};
+
+/** One judgment of the same charter, checklist and duties in this time; sooner
+ *  when nobody was there to give one (the use is off, no engine). */
+const ASSESS_RETRY_MS = 24 * 60 * 60_000;
+const ASSESS_ABSENT_RETRY_MS = 60 * 60_000;
 
 /** Stop both clocks (paused, blocked or tripped). */
 function disarm(t: ScheduleTask): void {
@@ -1730,6 +1787,71 @@ function writeDuties(t: ScheduleTask, duties: AgentDuty[]): void {
 
 export function createScheduleService(opts: ScheduleServiceOptions): ScheduleService {
   const now = opts.now ?? Date.now;
+  const random = opts.random ?? Math.random;
+  /** Re-arm both clocks after a change of settings or state. */
+  const rearm = (t: ScheduleTask, at: number): void => {
+    t.nextRunAt = computeNextRun(t, at);
+    if (t.heartbeat) t.nextBeatAt = computeNextBeat(paceOf(t), at, random);
+    else delete t.nextBeatAt;
+  };
+  /** What paces a random heartbeat changed: draw its next beat again. This
+   *  stretches the gap, starts a rest or ends one; a fixed beat stays put. */
+  const repace = (t: ScheduleTask): void => {
+    if (t.heartbeat?.random) t.nextBeatAt = computeNextBeat(paceOf(t), now(), random);
+  };
+  /** What a random heartbeat looks after changed (duties, requests for the
+   *  next wake): its rest starts or ends. A beat already drawn stays put. */
+  const rerest = (t: ScheduleTask): void => {
+    if (!t.heartbeat?.random || !t.enabled || t.tripped) return;
+    if ((typeof t.nextBeatAt !== "number") !== beatsRest(paceOf(t))) repace(t);
+  };
+  /** When each need may be asked for again, by agent and `beatNeedKey`. */
+  const assessAfter = new Map<string, number>();
+  const assessing = new Set<string>();
+  /** Have what this agent looks after judged, unless it was: in the
+   *  background, one at a time per agent. The beat that asks never waits for
+   *  the answer, and without one the default pace holds. */
+  const assessSoon = (t: ScheduleTask): void => {
+    if (!opts.assessNeed || !t.heartbeat?.random || assessing.has(t.id)) return;
+    const key = beatNeedKey(t);
+    if (t.beatNeed?.key === key) return;
+    const at = now();
+    for (const [mark, after] of assessAfter) if (at >= after) assessAfter.delete(mark);
+    const mark = `${t.id}\0${key}`;
+    if (assessAfter.has(mark)) return;
+    assessAfter.set(mark, at + ASSESS_RETRY_MS);
+    assessing.add(t.id);
+    const assess = opts.assessNeed;
+    void (async () => {
+      try {
+        const need = await assess(structuredClone(t));
+        if (!need) assessAfter.set(mark, now() + ASSESS_ABSENT_RETRY_MS);
+        // Switched off meanwhile: its first beat after that asks again.
+        else if (!t.enabled) assessAfter.delete(mark);
+        if (!need || !t.enabled || paused() || !tasks.includes(t) || !t.heartbeat?.random || beatNeedKey(t) !== key) return;
+        t.beatNeed = { key, watches: need.watches, urgency: need.urgency };
+        repace(t);
+        save();
+      } catch { /* the default pace holds */ } finally {
+        assessing.delete(t.id);
+      }
+    })();
+  };
+  /** The agent is active again: its quiet streak ends. */
+  const endQuiet = (t: ScheduleTask): void => {
+    if (t.quietBeats === undefined) return;
+    delete t.quietBeats;
+    repace(t);
+  };
+  /** Count a settled run whose signal is final. A quiet beat adds to the
+   *  streak and any news or failure ends it; other quiet runs leave it. */
+  const countQuiet = (t: ScheduleTask, rec: ScheduleRunRecord): void => {
+    if (rec.status !== "ok" || rec.signal !== "quiet") endQuiet(t);
+    else if (rec.trigger === "heartbeat" && !rec.steered && t.heartbeat) {
+      t.quietBeats = (t.quietBeats ?? 0) + 1;
+      repace(t);
+    }
+  };
   const tickMs = opts.tickMs ?? 15_000;
   const minCronMinutes = opts.minCronIntervalMinutes ?? 1;
   const missedGraceMs = opts.missedGraceMs ?? DEFAULT_MISSED_GRACE_MS;
@@ -1968,7 +2090,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         const notes: string[] = rec.remembering;
         const result = await opts.memory?.save(task, notes.map((note) => ({
           key: `remember:${task.id}:${rec.runId}`, title: note, body: note, tags: [], lifecycle: "active" as const,
-          ...(rec.sessionId ? { sessionId: rec.sessionId } : {}),
+          // The session of a light check may go: a note must not lead there.
+          ...(rec.sessionId && !(rec.light && (rec.signal === "quiet" || rec.lateReport)) ? { sessionId: rec.sessionId } : {}),
         }))).catch(() => undefined);
         // A stopped service takes them up again at its next start.
         if (paused() || !tasks.includes(task)) return;
@@ -2005,6 +2128,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const next = [...others, ...added];
     if (next.length) task.nextWake = next;
     else delete task.nextWake;
+    rerest(task);
     if (added.length) rec.setAside = added.map((note) => note.text);
     else delete rec.setAside;
   };
@@ -2014,6 +2138,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const relay = (task: ScheduleTask, rec: ScheduleRunRecord, said: { lookAfter: string[]; letGo: string[] }): void => {
     if (!rec.input && !rec.attachments?.length) return;
     writeDuties(task, relayDuties(task.duties ?? [], said, { runId: rec.runId, at: now(), newId: randomUUID }));
+    rerest(task);
   };
 
   /** A run's final message, as its record keeps it. The report line, notes
@@ -2097,6 +2222,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     delete rec.activity;
     delete rec.background;
     delete rec.recovering;
+    // The next run is not told of a light check that did not finish, so what
+    // the person asked of it waits for the next wake again.
+    if (rec.light && result.status !== "ok" && rec.carried) {
+      const back = new Set(rec.carried.map((note) => note.id));
+      task.nextWake = [...rec.carried, ...(task.nextWake ?? []).filter((note) => !back.has(note.id))];
+      delete rec.carried;
+      rerest(task);
+    }
     if (result.status === "ok") delete task.lastError;
     else task.lastError = rec.error ?? "The run's result could not be confirmed.";
     let tripped = false;
@@ -2109,10 +2242,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       disarm(task);
       tripped = true;
     }
+    // The person wrote into the run themselves, whatever it then reported.
+    if (rec.steered) endQuiet(task);
+    // A beat whose report may still come is counted once it is known.
+    if (rec.trigger !== "heartbeat" || !rec.lateReport) countQuiet(task, rec);
     delete rec.waiting;
     inFlight.delete(rec.runId);
     save();
     void keepNotes(task, rec);
+    settledLight(task, rec);
     // A quiet run reported that nothing happened: it wakes nobody.
     if ((result.status === "ok" || result.status === "failed") && rec.signal !== "quiet") {
       publishRun(task, rec);
@@ -2122,6 +2260,18 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       else if (failureNeedsPerson(rec) && (task.notify ?? "alerts") !== "off") opts.notify?.(task, rec, "failed");
       else if (reportNotifies(task.notify, rec)) opts.notify?.(task, rec, "report");
     } catch { /* delivery never changes the run's record */ }
+  };
+
+  /** Tell the host of a light check whose report is final. */
+  const settledLight = (task: ScheduleTask, rec: ScheduleRunRecord): void => {
+    if (!rec.light || !rec.sessionId || rec.lateReport) return;
+    const { sessionId } = rec;
+    void opts.lightSettled?.(task, rec).then((gone) => {
+      if (!gone || rec.sessionId !== sessionId) return;
+      // The run stays in the history; nothing may lead to a conversation that is not there.
+      delete rec.sessionId;
+      save();
+    }).catch(() => { /* its session stays where it is */ });
   };
 
   let lateChecking = false;
@@ -2161,11 +2311,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           const adopted = !!late && clipReport(parseAgentReport(late.text).body, SUMMARY_LIMIT) !== (rec.summary ?? "");
           if (adopted) {
             applyReport(task, rec, late.text, true);
+            // What was told before it was not this report.
+            delete rec.toldRolling;
             if (late.tokens) rec.tokens = late.tokens;
             if (late.cost !== undefined) rec.cost = late.cost;
           }
+          if (kind === "watch" && rec.trigger === "heartbeat") countQuiet(task, rec);
           save();
           void keepNotes(task, rec);
+          settledLight(task, rec);
           // The person hears of the real report as of any other; an old
           // record put right once is not news.
           if (adopted && kind === "watch") {
@@ -2284,9 +2438,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const { trigger, late, input, note, attachments, continuation, thread, events, chainDepth, closing } = start;
     // Mark before running so a slow runner can never double-fire. An event
     // wake leaves the schedule's own clock alone; a beat moves only its own.
+    if (trigger === "manual" || personal(start)) endQuiet(task);
     if (trigger === "heartbeat") {
       task.lastBeatAt = now();
-      task.nextBeatAt = computeNextBeat(task, now());
+      task.nextBeatAt = computeNextBeat(paceOf(task), now(), random);
     } else if (trigger !== "event") {
       task.lastRunAt = now();
       task.runs += 1;
@@ -2295,11 +2450,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     }
     task.updatedAt = now();
     const startedAt = now();
+    // It leaves the rolling conversation, and all that is kept of it, alone.
+    const light = trigger === "heartbeat" && !!executableTask.heartbeat?.light;
     const rec: ScheduleRunRecord = {
       runId,
       startedAt,
       status: "running",
       trigger,
+      ...(light ? { light: true as const } : {}),
       ...(late ? { late: true } : {}),
       ...said(start, startedAt),
       ...(note ? { note } : {}),
@@ -2310,6 +2468,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (!personal(start) && !closing && opensDay(task, tasks, startedAt) && !opts.dayOpened?.(task.ownerUserId!, startedAt)) rec.opensDay = true;
     const wake: AgentWake = {
       trigger,
+      ...(light ? { light: true as const } : {}),
       at: rec.startedAt,
       ...(rec.opensDay ? { opensDay: true } : {}),
       ...(late ? { late: true } : {}),
@@ -2334,6 +2493,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const dutiesTold = !!task.duties?.length;
     // Feedback the prompt is about to carry; marked heard once it is admitted.
     const feedbackRuns = pendingFeedback(task.history).map((run) => run.runId);
+    // Every report of a light check its prompt is about to tell, or to leave out as too old.
+    const checks = light || closing ? [] : untoldLightReports(task.history);
     if (dequeued) {
       delete task.queuedStart;
       delete task.queued;
@@ -2347,10 +2508,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const admission = (async (): Promise<boolean> => {
       try {
         const outcome = await admit(executableTask, runId, wake, cancel.signal);
-        for (const run of task.history ?? []) {
+        // The rolling conversation has yet to hear what a light check was told.
+        for (const run of light ? [] : task.history ?? []) {
           if (run.feedback && feedbackRuns.includes(run.runId)) run.feedback.delivered = true;
         }
         for (const run of unheard) run.toldLater = true;
+        for (const run of checks) run.toldRolling = true;
         if (carried.length) {
           const ids = new Set(carried.map((note) => note.id));
           const left = (task.nextWake ?? []).filter((note) => !ids.has(note.id));
@@ -2359,14 +2522,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           rec.carried = carried;
         }
         // A closing run is only a handover and hears nothing of them.
-        if (!closing) {
+        if (!closing && !light) {
           if (dutiesTold) task.dutiesTold = true;
           else delete task.dutiesTold;
         }
-        if (outcome?.notebookRev !== undefined) task.notebookSentRev = outcome.notebookRev;
+        if (outcome?.notebookRev !== undefined && !light) task.notebookSentRev = outcome.notebookRev;
         if (outcome?.sessionId) {
           rec.sessionId = outcome.sessionId;
-          task.lastSessionId = outcome.sessionId;
+          if (!light) task.lastSessionId = outcome.sessionId;
         }
         if (outcome?.promptBytes !== undefined) rec.promptBytes = outcome.promptBytes;
         if (outcome?.recallBytes !== undefined) rec.recallBytes = outcome.recallBytes;
@@ -2378,7 +2541,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         if (outcome?.key) rec.key = outcome.key;
         if (outcome?.continued) rec.continued = true;
         if (outcome?.fresh) rec.fresh = outcome.fresh;
-        if (outcome?.rollingKey) task.rollingKey = outcome.rollingKey;
+        if (outcome?.rollingKey && !light) task.rollingKey = outcome.rollingKey;
         if (!opts.runner.settle || !rec.sessionId) {
           finish(task, rec, { status: "ok" });
           return false;
@@ -2752,7 +2915,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (active && start.trigger === "heartbeat") {
       // A beat is a glance, not a job: while the agent works, it is skipped
       // without a journal entry.
-      task.nextBeatAt = computeNextBeat({ ...task, lastBeatAt: now() }, now());
+      task.nextBeatAt = computeNextBeat({ ...paceOf(task), lastBeatAt: now() }, now(), random);
       save();
       return;
     }
@@ -3194,6 +3357,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         throw err(`at most ${NEXT_WAKE_LIMIT} requests can wait for the next wake`);
       }
       t.nextWake = [...notes, { id: randomUUID(), text: words, at: now(), by: "user" }];
+      rerest(t);
       t.updatedAt = now();
       save();
       return t;
@@ -3205,6 +3369,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       const left = notes.filter((note) => note.id !== noteId);
       if (left.length) t.nextWake = left;
       else delete t.nextWake;
+      rerest(t);
       t.updatedAt = now();
       save();
       return t;
@@ -3212,6 +3377,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     addDuty(id, text) {
       const t = mustGet(id);
       writeDuties(t, addDuty(t.duties ?? [], text, { id: randomUUID(), at: now() }));
+      rerest(t);
       t.updatedAt = now();
       save();
       return t;
@@ -3219,6 +3385,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     changeDuty(id, dutyId, text) {
       const t = mustGet(id);
       writeDuties(t, changeDuty(t.duties ?? [], dutyId, text));
+      rerest(t);
       t.updatedAt = now();
       save();
       return t;
@@ -3226,6 +3393,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     dropDuty(id, dutyId) {
       const t = mustGet(id);
       writeDuties(t, dropDuty(t.duties ?? [], dutyId));
+      rerest(t);
       t.updatedAt = now();
       save();
       return t;
@@ -3532,7 +3700,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         starts.push(fire(t, t, { trigger: "schedule", ...(late ? { late: true } : {}) }));
         fired += 1;
       }
-      // Heartbeats: light checks inside the rolling conversation. A beat
+      // Heartbeats: checks inside the rolling conversation, or light ones beside it. A beat
       // missed while Polyth was down is not caught up; the next one is.
       for (const t of tasks) {
         if (!t.heartbeat || typeof t.nextBeatAt !== "number" || t.nextBeatAt > t0 || !wakeable(t)) continue;
@@ -3547,10 +3715,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         // A beat is a glance: while the agent works, or the host is at its
         // limit, it moves on to the next one without a journal entry.
         if (running.has(t.id) || running.size >= maxConcurrent) {
-          t.nextBeatAt = computeNextBeat({ ...t, lastBeatAt: t0 }, t0);
+          t.nextBeatAt = computeNextBeat({ ...paceOf(t), lastBeatAt: t0 }, t0, random);
           save();
           continue;
         }
+        assessSoon(t);
         starts.push(fire(t, t, { trigger: "heartbeat" }));
         fired += 1;
       }
@@ -3667,12 +3836,16 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         if (trustedCurrent) {
           // Rehydrating from exact approved bytes is safe and repairs stale
           // persisted projections without broadening authorization.
+          const beat = JSON.stringify(t.heartbeat);
+          const beatAt = t.nextBeatAt;
           applyLoopExecutable(t, loop);
           t.trustState = "trusted-current-version";
           delete t.pendingVersion;
           delete t.rejectedSourceDigest;
           t.enabled = t.enabledOverride ?? loop.enabled;
           rearm(t, now());
+          // A scan that changed nothing does not draw a random beat again.
+          if (t.heartbeat?.random && t.nextBeatAt && beatAt && JSON.stringify(t.heartbeat) === beat) t.nextBeatAt = beatAt;
         } else {
           // Before the first approval there is no trusted snapshot to preserve,
           // so current parsed content may be displayed. Once a receipt exists,

@@ -501,6 +501,37 @@ test("Make agent from a chat opens the start page for that conversation and draf
   await view.unmount();
 });
 
+test("a new agent checks lightly, and its checks may run on a model of their own", async () => {
+  resetRegistry();
+  seedProject("ag-light", "Light");
+  activateProject("ag-light");
+  const server = fakeServer();
+  const view = await mounted(agentsPage().element);
+  await act(async () => { await delay(30); });
+  await act(async () => { buttonNamed(view.container, /Nightly release captain/)!.click(); await delay(20); });
+  await openRow(view.container, "file");
+  await act(async () => { buttonNamed(view.container, "Edit as a file")!.click(); await delay(10); });
+  const text = view.container.querySelector<HTMLTextAreaElement>(".agent-file textarea")!;
+  await act(async () => { typeInto(text, text.value.replace(/\n---\n/, '\nbeatModel: {"model":"openai/gpt-5-mini","harness":"codex"}\n---\n')); await delay(10); });
+  assert.equal(view.container.querySelector(".agent-file-error"), null);
+  await act(async () => { buttonNamed(view.container, "Edit as a form")!.click(); await delay(20); });
+
+  const wakes = await openRow(view.container, "wakes");
+  const line = (label: string) => [...wakes.querySelectorAll(".agent-line")].find((row) => row.querySelector(".agent-line-label")?.textContent === label);
+  assert.match(line("Light check")!.textContent ?? "", /short conversation of its own/);
+  assert.match(line("Model for checks")!.textContent ?? "", /gpt-5-mini/);
+  const light = line("Light check")!.querySelector<HTMLElement>('[role="switch"], input')!;
+  await act(async () => { light.click(); await delay(10); });
+  assert.equal(line("Model for checks"), undefined, "only light checks have a model of their own");
+  await act(async () => { light.click(); await delay(10); });
+
+  await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(30); });
+  const created = server.writes.find((write) => write.url === "/api/schedule")!;
+  assert.equal((created.body.heartbeat as { light?: boolean }).light, true);
+  assert.deepEqual(created.body.beatModel, { providerID: "openai", modelID: "gpt-5-mini", harnessId: "codex" });
+  await view.unmount();
+});
+
 test("the day of month can be cleared while typing in the wake section", async () => {
   resetRegistry();
   seedProject("ag-month", "Monthly");
@@ -848,7 +879,7 @@ test("Edit as a file mirrors the form both ways and blocks saving while the file
   assert.equal(view.container.querySelector(".agent-file-error"), null);
   assert.equal(view.container.querySelector(".agents-bar-title")!.textContent, "Night shift", "the form follows the file");
 
-  await act(async () => { typeInto(text, text.value.replace("context: rolling", "context: sideways")); await delay(10); });
+  await act(async () => { typeInto(text, text.value.replace(/\nheartbeat: .*/, "").replace("context: rolling", "context: sideways")); await delay(10); });
   assert.match(view.container.querySelector(".agent-file-error")!.textContent ?? "", /context must be one of fresh, rolling/);
   assert.equal(buttonNamed(view.container, "Activate")!.disabled, true);
   assert.match(view.container.querySelector(".agent-footer")!.textContent ?? "", /Fix the agent file first/);

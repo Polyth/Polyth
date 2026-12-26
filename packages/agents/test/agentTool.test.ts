@@ -232,3 +232,18 @@ test("the package registers the skill and tool on enable and removes them on dis
   await pkg.onDisable!();
   assert.equal(registered.size, 0);
 });
+
+test("the tool sets light checks and their model, and says so", async (t) => {
+  const { service, call } = fixture(t);
+  const beatModel = { providerID: "prov", modelID: "small", harnessId: "pi" };
+  const made = await call({ ...OTTO, heartbeat: { ...OTTO.heartbeat, light: true }, beatModel });
+  const id = String(made.metadata?.agentId);
+  assert.equal(service.get(id)!.heartbeat!.light, true);
+  assert.deepEqual(service.get(id)!.beatModel, beatModel);
+  assert.match(made.output, /heartbeat every 240 min.*, light on small/);
+  await call({ action: "update", agentId: id, beatModel: null });
+  assert.equal(service.get(id)!.beatModel, undefined);
+  await assert.rejects(async () => call({ action: "update", agentId: id, beatModel: { providerID: "prov", modelID: "small" } }), /needs a harness/);
+  const plain = await call({ ...OTTO, name: "Plain" });
+  assert.doesNotMatch(plain.output, /light/);
+});

@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ScheduleTaskDto } from "@polyth/session/web-api";
 import {
+  agentSpecOf,
   appendToNotebook,
   beatsPerDay,
   composeAgentPrompt,
@@ -24,6 +26,7 @@ import {
   type ScheduleTask,
 } from "../src/index.ts";
 import { parseAgentFile, serializeAgentFile } from "../src/agentFile.ts";
+import { draftFromTask, draftToInput, draftToSpec, emptyDraft, specToDraft } from "../widgets/agentModel.ts";
 import { clipReport, headlineFrom, REPORT_INSTRUCTIONS, REPORT_REMINDER, withoutOpenFence } from "../src/agentReport.ts";
 import { budgetExceeded, budgetWords } from "../src/agentPrompt.ts";
 
@@ -80,6 +83,19 @@ test("the last Report line sets the signal and headline; Remember lines become n
 
   assert.deepEqual(parseAgentReport("Report: quiet"), { signal: "quiet", body: "", remember: [], needs: [], resolved: [], nextWake: [], lookAfter: [], letGo: [], artifacts: [] });
   assert.equal(parseAgentReport("All good.").signal, undefined);
+});
+
+test("the word after Report is read in the person's language too, and only as a whole word", () => {
+  const signals = (lines: string[]) => lines.map((line) => parseAgentReport(`Text.\n${line}`).signal);
+  assert.deepEqual(signals(["Report: тихо — нових листів немає", "**Report:** Тихо", "Report: cicho", "Report: 安静"]), ["quiet", "quiet", "quiet", "quiet"]);
+  assert.equal(parseAgentReport("Report: тихо — нових листів немає").headline, "нових листів немає");
+  assert.deepEqual(signals(["Report: увага — сервер не відповідає"]), ["alert"]);
+  assert.deepEqual(signals(["Report: тихоня прийшов", "Report: quietly done"]), [undefined, undefined]);
+  // The protocol's own words end as they always did: also before a script without spaces.
+  const joined = parseAgentReport("Report: quiet没有新邮件");
+  assert.deepEqual([joined.signal, joined.headline], ["quiet", "没有新邮件"]);
+  assert.deepEqual(signals(["Report: update有更新", "Report: alert_x", "Report: quiet2"]), ["update", undefined, undefined]);
+  assert.deepEqual(signals(["Report: quiet", "Report: update — x", "**Report:** ALERT: y"]), ["quiet", "update", "alert"]);
 });
 
 test("Needs you lines become the person's to-dos: what, why and a web link, never body text", () => {
@@ -452,6 +468,46 @@ test("a heartbeat and notify policy round-trip through an agent file", () => {
   assert.deepEqual(parsed.spec!.heartbeat, { everyMinutes: 30, activeFrom: 480, activeTo: 1320, timeZone: "Europe/Kyiv", checklist: "CI\nPRs" });
   assert.equal(parsed.spec!.notify, "updates");
   assert.match(parseAgentFile(text.replace("context: rolling\n", "")).error ?? "", /needs context: rolling/);
+});
+
+test("the heartbeat hint does not promise a check inside the ongoing conversation", async () => {
+  const hints = await Promise.all(["ar", "bg", "de", "en", "es", "fr", "it", "pl", "pt", "pt-BR", "uk", "zh-CN"].map(async (locale) => {
+    const module = await import(`../src/i18n/${locale}.ts`) as Record<string, Record<string, string>>;
+    return Object.values(module).find((messages) => messages?.["agents.heartbeatHint"])!["agents.heartbeatHint"]!;
+  }));
+  assert.equal(hints[3], "A light, frequent check. It walks a short checklist and stays quiet unless something changed.");
+  assert.equal(new Set(hints).size, 12);
+  for (const hint of hints) assert.doesNotMatch(hint, /conversa|convers|Gespräch|rozmow|розмов|разговор|محادث|对话|会话/i);
+});
+
+test("light checks and their model round-trip through an agent file", (t) => {
+  const service = createScheduleService({ file: tempFile(t), runner: { async run() {} } });
+  const beatModel = { providerID: "prov", modelID: "small", variant: "low", harnessId: "pi" };
+  const agent = service.create({
+    projectId: "p", prompt: "You watch CI.", kind: "every", everyMinutes: 60, manualOnly: true, target: { mode: "dedicated-session" },
+    heartbeat: { ...heartbeat, random: true, light: true }, beatModel,
+  });
+  const parsed = parseAgentFile(serializeAgentFile(agentSpecOf(agent, "watcher")));
+  assert.ok(parsed.spec, parsed.error);
+  assert.equal(parsed.spec!.heartbeat!.light, true);
+  assert.deepEqual(parsed.spec!.beatModel, { model: "prov/small#low", harness: "pi" });
+  assert.deepEqual(draftToInput(specToDraft(parsed.spec!, emptyDraft("p"), "en"), true).beatModel, beatModel);
+
+  const draft = draftFromTask(agent as unknown as ScheduleTaskDto, "en");
+  assert.deepEqual(draftToInput(draft, true).beatModel, beatModel);
+  const exported = (from: typeof draft) => {
+    const result = draftToSpec(from, "watcher");
+    assert.ok("spec" in result);
+    return result.spec.beatModel;
+  };
+  assert.deepEqual(exported(draft), parsed.spec!.beatModel);
+  // Not light: its model is hidden, so it is neither saved nor exported.
+  assert.equal(draftToInput({ ...draft, heartbeatLight: false }, true).beatModel, null);
+  assert.equal(exported({ ...draft, heartbeatLight: false }), undefined);
+  assert.throws(() => service.update(agent.id, { beatModel: { providerID: "prov", modelID: "small" } }), /model for checks needs a harness/);
+  assert.equal(service.update(agent.id, { beatModel: null }).beatModel, undefined);
+  service.update(agent.id, { beatModel });
+  assert.equal(service.update(agent.id, { heartbeat: null }).beatModel, undefined, "nothing is left to run on it");
 });
 
 test("a new session's prompt still starts with the charter", () => {

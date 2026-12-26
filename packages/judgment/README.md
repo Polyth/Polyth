@@ -70,6 +70,7 @@ Registered uses (each owner's README has its policy and fallback):
 | `judges.keep-warm` | judgment-judges | A few hidden keep-alives before an unfinished chat's prompt cache expires, within a cost and count budget |
 | `permissions.scope-check` | permissions | Can only leave an Auto-Approve request for a person, never approve |
 | `goals.audit` | goals | Done/stuck/progress of a goal audit, with the small-model audit as fallback |
+| `agents.pulse-need` | agents | How often an agent with random check-ins looks around while nothing happens, inside fixed bounds |
 | `memory.reflect-durability` | memory | Sorts and hides proposed memories; a person still approves each |
 | `multirun.rubric-score` | multirun (+ fusion) | Scores shown beside answers; Fusion may preselect, never start |
 

@@ -13,6 +13,9 @@ export type AgentTrigger = "schedule" | "manual" | "event" | "heartbeat";
 
 export interface AgentWake {
   trigger: AgentTrigger;
+  /** A light check: it runs in a short conversation of its own
+   *  (`AgentHeartbeat.light`) and leaves the ongoing one as it is. */
+  light?: true;
   at: number;
   /** Fired after its due time passed while Polyth was not running. */
   late?: boolean;
@@ -123,6 +126,38 @@ export function journalNotes(
     .filter((run) => run.status !== "running" && run.status !== "skipped" && run.signal !== "quiet"
       && (!!run.summary?.trim() || !!run.headline))
     .slice(0, limit);
+}
+
+/** How many reports a light check is told of, and how many of the light
+ *  checks' own the ongoing conversation is given, with each one's length. */
+const REPORTED_IN_PROMPT = 5;
+const LIGHT_REPORT_CHARS = 600;
+
+/** What the agent said last, for a light check: it does not see the
+ *  conversation that holds it. */
+export function reportedLines(history: readonly ScheduleRunRecord[] | undefined, zone: string | undefined): string[] {
+  const told = journalNotes(history, REPORTED_IN_PROMPT);
+  if (!told.length) return [];
+  return ["Already reported (do not repeat):", ...told.map((run) =>
+    `- ${formatWhen(run.startedAt, zone)} · ${run.headline ? oneLine(run.headline) : noteText(run, 160)}`)];
+}
+
+/** Light checks with news the ongoing conversation was not told yet, newest
+ *  first. A wake of that conversation marks all of them once it is admitted
+ *  (`toldRolling`), so a report that comes late is not lost. */
+export const untoldLightReports = (history: readonly ScheduleRunRecord[] | undefined): ScheduleRunRecord[] =>
+  journalNotes((history ?? []).filter((run) => run.light && !run.toldRolling), Infinity);
+
+/** The newest of `untold` (newest first) as the ongoing conversation's next
+ *  wake carries them, newest last. */
+export function lightReportLines(untold: readonly ScheduleRunRecord[], zone: string | undefined): string[] {
+  const runs = untold.slice(0, REPORTED_IN_PROMPT).reverse();
+  if (!runs.length) return [];
+  return ["Your light checks reported since your last turn:", ...runs.map((run) => {
+    const headline = oneLine(run.headline ?? "");
+    const body = clip(oneLine(run.summary ?? ""), LIGHT_REPORT_CHARS);
+    return `- ${formatWhen(run.startedAt, zone)} · ${[headline, body === headline ? "" : body].filter(Boolean).join(" — ")}`;
+  })];
 }
 
 /** Feedback the person gave on reports that no run has heard yet, newest first. */
@@ -269,7 +304,7 @@ const CLOSING_INSTRUCTIONS = [
  *  earlier runs, so it gets the wake, anything new from the person and a
  *  reminder of the protocol. */
 export function composeAgentPrompt(
-  task: Pick<ScheduleTask, "prompt" | "cadence" | "history"> & Partial<Pick<ScheduleTask, "notebook" | "heartbeat" | "duties" | "dutiesTold">>,
+  task: Pick<ScheduleTask, "prompt" | "cadence" | "history"> & Partial<Pick<ScheduleTask, "notebook" | "notebookEditedBy" | "heartbeat" | "duties" | "dutiesTold">>,
   wake: AgentWake,
   opts: ComposeOptions,
 ): string {
@@ -284,15 +319,24 @@ export function composeAgentPrompt(
   if (!wake.closing) lines.push(...recalledLines(opts.recalled ?? [], zone));
   lines.push(wakeLine(wake, zone));
   if (notebook && opts.continuing && opts.notebookChanged) {
-    lines.push("", "Your notebook changed (the user edited it); this is its current text:", notebook);
+    lines.push("", task.notebookEditedBy === "agent"
+      ? "Your notebook changed (you added to it in another run); this is its current text:"
+      : "Your notebook changed (the user edited it); this is its current text:", notebook);
   } else if (!notebook && opts.continuing && opts.notebookChanged) {
     lines.push("", "The user cleared your notebook; notes you kept before no longer apply.");
   }
   if (!opts.continuing && opts.fresh === "closed") lines.push("", CLOSED_FRESH_NOTE);
-  if (!opts.continuing) {
+  // A closing run is a handover only: the conversation after it is told.
+  const checks = wake.light || wake.closing ? [] : untoldLightReports(task.history);
+  if (checks.length) lines.push("", ...lightReportLines(checks, zone));
+  if (wake.light) {
+    const reported = reportedLines(task.history, zone);
+    if (reported.length) lines.push("", ...reported);
+  } else if (!opts.continuing) {
+    const earlier = task.history?.filter((run) => !checks.includes(run));
     const notes = handover
-      ? journalNotes(task.history?.filter((run) => run.sessionId !== handover.sessionId), JOURNAL_WITH_HANDOVER)
-      : journalNotes(task.history);
+      ? journalNotes(earlier?.filter((run) => run.sessionId !== handover.sessionId), JOURNAL_WITH_HANDOVER)
+      : journalNotes(earlier);
     if (notes.length) {
       lines.push("", "Notes from your previous runs (newest first):");
       for (const run of notes) {
@@ -301,7 +345,8 @@ export function composeAgentPrompt(
       }
     }
   }
-  const feedback = pendingFeedback(task.history);
+  // A light check would hear it again on every beat: only the ongoing conversation marks it heard.
+  const feedback = wake.light ? [] : pendingFeedback(task.history);
   if (feedback.length) {
     lines.push("", "Feedback from the user on your earlier reports (adjust to it; keep lasting preferences with a Remember: line):");
     for (const run of feedback) {
@@ -347,14 +392,15 @@ export function composeAgentPrompt(
     lines.push("", "Already set aside for your next wake (not for this run; do not add them again):");
     for (const note of wake.setAside) lines.push(`- ${wakeNoteLine(note, zone)}`);
   }
-  const waiting = wake.trigger === "heartbeat" && !wake.opensDay ? [] : openNeeds(task.history, wake.at);
+  const waiting = wake.trigger === "heartbeat" && !wake.light && !wake.opensDay ? [] : openNeeds(task.history, wake.at);
   if (waiting.length) {
     // What it already asked for: so it neither asks again nor forgets to
     // close what was settled.
     lines.push("", "Still waiting for the user, from your earlier reports (do not ask again; if one is settled or no longer matters, close it with \"Resolved: <the same words>\"):");
     for (const need of waiting) lines.push(`- ${need.text} (since ${formatWhen(need.since, zone).slice(0, 10)})`);
   }
-  const unfinished = unfinishedRun(task.history);
+  // A light check in between neither hides the cut run nor is one to finish.
+  const unfinished = unfinishedRun(task.history?.filter((run) => !run.light));
   if (unfinished && wake.trigger !== "heartbeat") {
     // Its own cut run is the first thing an agent should know about: the
     // work it left half-done is still there.

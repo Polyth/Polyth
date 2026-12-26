@@ -19,7 +19,7 @@ Make one
 
 When it wakes
 - Schedule: a clock (cron, at most hourly) in your time zone.
-- Heartbeat: light, frequent checks inside one rolling conversation, during active hours.
+- Heartbeat: light, frequent checks inside one rolling conversation, during active hours. With "At random times" on, the agent picks the moments itself, around the interval you set. A new agent starts this way, checking a few times a day.
 - Events: a chat finishing, another agent's run, a webhook, or an integration (GitHub, Monitoring, Start…). An optional wake script decides run or skip before any model runs.
 - On demand: Run now, or write to it on its page.
 
@@ -30,6 +30,8 @@ What it does
 Keep it cheap
 - Fresh memory starts each wake in a new chat; rolling memory continues one and moves on when it fills or, for a personal agent, goes quiet. A personal agent's new chat starts from a summary of the last.
 - With project memory on, a personal agent can search what it kept and reopen a short piece of one of its own earlier chats (the agent_recall tool) when something it needs is not in its prompt.
+- Random check-ins get rarer while nothing happens. They stop once the agent has nothing to look after, and start again when you write to it or give it something to watch.
+- A light check runs in a short conversation of its own instead of rereading the whole history, and hands what it found to the main conversation. One that found nothing leaves no conversation behind. It can run on a cheaper model, set as "Model for checks".
 - Budget: runs, tokens or cost per day. Pause after repeated failures.
 - Pick a smaller model for routine agents; add backups for when the main route is down.
 

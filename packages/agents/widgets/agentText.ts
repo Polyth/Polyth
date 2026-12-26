@@ -23,7 +23,8 @@ function rhythmLine(task: ScheduleTaskDto, live: AgentLive): string {
     const hours = task.heartbeat.activeFrom !== undefined && task.heartbeat.activeTo !== undefined
       ? ` ${clockOf(task.heartbeat.activeFrom)}–${clockOf(task.heartbeat.activeTo)}`
       : "";
-    parts.push(`${tr("agents.heartbeatShortValue", { interval: intervalLabel(task.heartbeat.everyMinutes) })}${hours}`);
+    const short = task.heartbeat.random ? "agents.heartbeatShortRandom" : "agents.heartbeatShortValue";
+    parts.push(`${tr(short, { interval: intervalLabel(task.heartbeat.everyMinutes) })}${hours}`);
   }
   if (!parts.length) parts.push(task.eventTriggers?.length ? tr("agents.onEvents") : tr("agents.onDemand"));
   else if (task.eventTriggers?.length) parts.push(tr("agents.onEventsShort"));

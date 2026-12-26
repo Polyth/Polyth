@@ -14,7 +14,7 @@ import AgentFileEditor from "./AgentFileEditor.tsx";
 import { AgentChoice, AgentLine } from "./AgentFold.tsx";
 import EventTriggerRow from "./EventTriggerRow.tsx";
 import {
-  charterTokens, emptyDraft, heartbeatOf, newEventTrigger, parseBudget, type AgentDraftState, type ContextMode,
+  charterTokens, emptyDraft, heartbeatOf, heartbeatRests, newEventTrigger, parseBudget, type AgentDraftState, type ContextMode,
 } from "./agentModel.ts";
 import { intervalLabel } from "./agentText.ts";
 import { formatWake } from "./agentTime.ts";
@@ -46,7 +46,7 @@ const failuresLabel = (count: number): string => count === 0 ? tr("agents.never"
 /** What differs from a new agent, in a few words; empty when nothing does. */
 export const fineValues = {
   wakes: (draft: AgentDraftState): string => joined([
-    draft.heartbeatOn && tr("agents.heartbeatShortValue", { interval: intervalLabel(draft.heartbeatEvery) }),
+    draft.heartbeatOn && tr(draft.heartbeatRandom ? "agents.heartbeatShortRandom" : "agents.heartbeatShortValue", { interval: intervalLabel(draft.heartbeatEvery) }),
     draft.eventTriggers.length > 0 && tr("agents.wakesEventsValue", { count: draft.eventTriggers.length }),
   ]),
   memory: (draft: AgentDraftState): string => {
@@ -86,12 +86,14 @@ function eventLogLabel(entry: AgentEventLogEntryDto): string {
 }
 
 
-export function WakesPanel({ draft, onChange, task, otherAgents, sources, hookUrls, onRenewHook }: PanelProps & {
+export function WakesPanel({ draft, onChange, task, otherAgents, sources, hookUrls, onRenewHook, checkModel }: PanelProps & {
   task: ScheduleTaskDto | null;
   otherAgents: ReadonlyArray<{ id: string; name: string }>;
   sources: readonly AgentEventSourceDto[];
   hookUrls: Readonly<Record<string, string>>;
   onRenewHook?: ((triggerId: string) => Promise<void>) | undefined;
+  /** The picker of the model light checks run on. */
+  checkModel?: ReactNode;
 }) {
   const set = <K extends keyof AgentDraftState>(key: K, value: AgentDraftState[K]) => onChange({ ...draft, [key]: value });
   // One just added is open: it is what the person came for.
@@ -129,6 +131,10 @@ export function WakesPanel({ draft, onChange, task, otherAgents, sources, hookUr
   ];
 
   const heartbeat = heartbeatOf(draft);
+  const everyLabel = tr(draft.heartbeatRandom ? "agents.heartbeatEveryAbout" : "agents.heartbeatEvery");
+  const pace = heartbeat?.random && !heartbeat.checklist && task && heartbeatRests(task)
+    ? tr("agents.heartbeatResting")
+    : heartbeat && tr("agents.heartbeatPerDayValue", { count: beatsPerDay(heartbeat) });
   return (
     <>
       <AgentLine label={tr("agents.heartbeat")} hint={tr("agents.heartbeatHint")}>
@@ -140,9 +146,16 @@ export function WakesPanel({ draft, onChange, task, otherAgents, sources, hookUr
       </AgentLine>
       {heartbeat && (
         <>
-          <AgentLine label={tr("agents.heartbeatEvery")}>
+          <AgentLine label={tr("agents.heartbeatRandom")} hint={tr("agents.heartbeatRandomHint")}>
+            <Switch checked={draft.heartbeatRandom} label={tr("agents.heartbeatRandom")} onChange={(on) => set("heartbeatRandom", on)} />
+          </AgentLine>
+          <AgentLine label={tr("agents.heartbeatLight")} hint={tr("agents.heartbeatLightHint")}>
+            <Switch checked={draft.heartbeatLight} label={tr("agents.heartbeatLight")} onChange={(on) => set("heartbeatLight", on)} />
+          </AgentLine>
+          {draft.heartbeatLight && checkModel && <AgentLine label={tr("agents.heartbeatModel")}><div className="agent-model">{checkModel}</div></AgentLine>}
+          <AgentLine label={everyLabel}>
             <Select
-              label={tr("agents.heartbeatEvery")}
+              label={everyLabel}
               align="end"
               value={String(draft.heartbeatEvery)}
               options={[...new Set([...HEARTBEAT_STEPS, draft.heartbeatEvery])].sort((a, b) => a - b)
@@ -200,7 +213,7 @@ export function WakesPanel({ draft, onChange, task, otherAgents, sources, hookUr
               placeholder={tr("agents.heartbeatChecklistPlaceholder")}
               onChange={(event) => set("heartbeatChecklist", event.target.value)}
             />
-            <span className="agent-field-hint">{`${tr("agents.heartbeatPerDayValue", { count: beatsPerDay(heartbeat) })} · ${draft.heartbeatTimeZone}`}</span>
+            <span className="agent-field-hint">{`${pace} · ${draft.heartbeatTimeZone}`}</span>
           </label>
         </>
       )}
@@ -466,7 +479,7 @@ export function FilePanel({ draft, onChange, task, fileId, readOnly, onFileError
       ...(task?.notebook ? { notebook: task.notebook } : {}),
       ...(heartbeat ? { heartbeat } : {}),
     },
-    { trigger: draft.scheduled ? "schedule" : heartbeat ? "heartbeat" : "manual", at: task?.nextRunAt ?? Date.now() },
+    { trigger: draft.scheduled ? "schedule" : heartbeat ? "heartbeat" : "manual", ...(!draft.scheduled && heartbeat?.light ? { light: true as const } : {}), at: task?.nextRunAt ?? Date.now() },
     { continuing: false },
   ), [draft.charter, draft.view, draft.scheduled, task?.history, task?.notebook, task?.nextRunAt, JSON.stringify(heartbeat)]);
   return (

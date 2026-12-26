@@ -94,7 +94,8 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
     if (!own.has(sessionId)) return NOT_YOURS;
     const cell = cells.get(task.id, sessionId);
     if (!cell) return UNAVAILABLE;
-    if (cell.state === "forgotten") return NOT_YOURS;
+    // A light check is none of the conversations one recalls.
+    if (cell.state === "forgotten" || cell.closedReason === "light") return NOT_YOURS;
     const gone = `${DELETED}\n${HEADER}\n${clip(inline(record.body), OPEN_CHARS - DELETED.length - HEADER.length - 2)}`;
     const projection = await deps.store.projection(sessionId);
     if (!projection) return gone;

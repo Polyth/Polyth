@@ -18,6 +18,7 @@ import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
 import { AgentBreak } from "./AgentBreak.tsx";
 import { agentName, dropWakeNote, pauseAgent, runAgent } from "./agentActions.ts";
 import { agentAttention, endedBadly, failureTitle, runCause } from "./agentFailure.ts";
+import { backupOf } from "./agentModel.ts";
 import { AgentFiles } from "./AgentFiles.tsx";
 import { NeedAnswers, NeedWords, useNeeds } from "./AgentNeeds.tsx";
 import { RequestView } from "./AgentRequests.tsx";
@@ -236,7 +237,7 @@ function NoticeView({ entry }: StandingEntryProps) {
   let detail: string;
   let answers: StandingAnswer[] = [];
   const accent = main === key;
-  const harness = item.kind === "route" ? (item.run.backup ? agent.fallbackModels?.[item.run.backup - 1]?.harnessId : undefined) ?? pinnedHarnessOf(agent) : undefined;
+  const harness = item.kind === "route" ? (item.run.light && !item.run.backup ? agent.beatModel?.harnessId : agent.fallbackModels?.[backupOf(item.run, agent) - 1]?.harnessId) ?? pinnedHarnessOf(agent) : undefined;
   if (item.kind === "stopped") {
     const budget = item.reason === "budget";
     title = budget ? tr("agents.trippedBudget") : tr("agents.attention.stoppedTitleValue", { count: item.count });

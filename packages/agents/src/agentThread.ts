@@ -85,6 +85,8 @@ export interface ThreadRun {
   /** This run only closed the conversation it went on in (see
    *  `ScheduleRunRecord.closing`): `auto` does not follow up its session. */
   closing?: boolean;
+  /** A light check: its short conversation is not one to go on in. */
+  light?: boolean;
 }
 
 /** A run the person can see in the conversation (and so reply to): their own
@@ -104,7 +106,7 @@ function visible(run: ThreadRun): boolean {
  *  it, so nothing older in the same conversation is offered either. */
 export function followUpRun<T extends ThreadRun>(history: readonly T[] | undefined): T | undefined {
   for (const run of history ?? []) {
-    if (!run.sessionId) continue;
+    if (!run.sessionId || run.light) continue;
     if (run.closing) return undefined;
     if (visible(run)) return run;
   }

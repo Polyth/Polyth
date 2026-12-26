@@ -87,7 +87,7 @@ function useRouteCatalog(projectId: string, spaceId: string | undefined, route: 
 
 /** What an agent runs on: the catalog, the picker and the harness tabs the
  *  chat composer uses. In the agent's settings and in its own composer. */
-export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, direction = "down", triggerStyle = "chip" }: {
+export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, direction = "down", triggerStyle = "chip", emptyLabel = tr("agents.modelDefault"), pinned = false }: {
   projectId: string;
   spaceId?: string;
   route: AgentRoute;
@@ -95,6 +95,10 @@ export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, di
   host?: WebPackageHost;
   direction?: "up" | "down";
   triggerStyle?: "chip" | "field";
+  /** What it runs on while no model is chosen. */
+  emptyLabel?: string;
+  /** A chosen model always carries its harness, as a backup does. */
+  pinned?: boolean;
 }) {
   const { models, harnessId, loading } = useRouteCatalog(projectId, spaceId, route);
   return (
@@ -103,7 +107,7 @@ export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, di
       triggerStyle={triggerStyle}
       {...(harnessId ? { harnessId } : {})}
       {...(route.model ? { value: route.model } : {})}
-      emptyLabel={tr("agents.modelDefault")}
+      emptyLabel={emptyLabel}
       direction={direction}
       catalogLoading={loading}
       header={host ? (
@@ -119,7 +123,7 @@ export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, di
           }}
         />
       ) : undefined}
-      onPick={(model) => onChange(routeWithModel(route, model))}
+      onPick={(model) => onChange(routeWithModel(route, model && pinned && harnessId ? { harnessId, ...model } : model))}
     />
   );
 }
@@ -492,7 +496,22 @@ export default function AgentEditor({
           {fine && (
             <>
               <AgentFold id="wakes" line icon={HeartbeatIcon} label={names.wakes} value={rows.wakes || standard} standard={!rows.wakes} disabled={readOnly}>
-                <WakesPanel draft={draft} onChange={onChange} task={task} otherAgents={otherAgents} sources={sources} hookUrls={hookUrls} onRenewHook={onRenewHook} />
+                <WakesPanel
+                  draft={draft} onChange={onChange} task={task} otherAgents={otherAgents} sources={sources} hookUrls={hookUrls} onRenewHook={onRenewHook}
+                  checkModel={(
+                    <AgentRoutePicker
+                      projectId={draft.projectId}
+                      {...(spaceId ? { spaceId } : {})}
+                      // Until one is chosen it offers what the agent's own harness has.
+                      route={routeHarnessId(draft.heartbeatRoute) ? draft.heartbeatRoute : routeWithModel(draft, undefined)}
+                      triggerStyle="field"
+                      emptyLabel={tr("agents.heartbeatModelSame")}
+                      pinned
+                      {...(host ? { host } : {})}
+                      onChange={(route) => set("heartbeatRoute", route)}
+                    />
+                  )}
+                />
               </AgentFold>
               <AgentFold id="memory" line icon={BrainIcon} label={names.memory} value={rows.memory || standard} standard={!rows.memory} disabled={readOnly}>
                 <MemoryPanel draft={draft} onChange={onChange} />

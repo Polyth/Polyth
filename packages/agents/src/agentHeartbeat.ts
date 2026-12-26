@@ -2,10 +2,24 @@
 // On every beat the agent walks its checklist and stays quiet unless something
 // changed — the cheap way to be proactive. Pure and browser-safe: the service
 // arms beats with it and the editor previews the same clock.
+//
+// A `random` heartbeat paces itself: the agent checks in a few times a day at
+// moments nobody set, less often while its checks keep finding nothing, and
+// not at all once it has nothing left to look after. It costs a turn only
+// while there is something to watch.
 
 export interface AgentHeartbeat {
-  /** Minutes between beats. */
+  /** Minutes between beats; with `random`, the middle of the range a gap is
+   *  drawn from. */
   everyMinutes: number;
+  /** Self-paced: every gap is drawn at random around `everyMinutes`
+   *  (`RANDOM_GAP_MIN`–`RANDOM_GAP_MAX` of it), stretches while beats stay
+   *  quiet, and beats rest once nothing is left to look after (`beatsRest`). */
+  random?: true;
+  /** Every beat runs in a short conversation of its own that starts from the
+   *  charter and the notebook, so its cost does not grow with the ongoing one.
+   *  What it reports reaches that one with its next wake. */
+  light?: true;
   /** Local active window in minutes after midnight, end exclusive. Both absent
    *  = around the clock; `activeTo` < `activeFrom` wraps past midnight. */
   activeFrom?: number;
@@ -20,6 +34,64 @@ export const HEARTBEAT_MIN_MINUTES = 10;
 export const HEARTBEAT_MAX_MINUTES = 24 * 60;
 export const CHECKLIST_LIMIT = 2_000;
 export const HEARTBEAT_STEPS = [15, 30, 60, 120, 240] as const;
+
+/** A random gap is this share of `everyMinutes`, evenly drawn. */
+export const RANDOM_GAP_MIN = 0.5;
+export const RANDOM_GAP_MAX = 1.5;
+/** Every this many quiet beats in a row, a random gap grows by one more
+ *  `everyMinutes`, up to the stretch its need allows (`stretchOf`). */
+export const QUIET_STRETCH_EVERY = 2;
+/** How soon the agent must notice what it looks after. */
+export type BeatUrgency = "urgent" | "normal" | "relaxed";
+/** The longest a quiet streak stretches a random gap, in `everyMinutes`.
+ *  Replayed over real heartbeat histories, four found news up to 16 hours
+ *  late; two kept every find within minutes for 58% of the tokens. */
+export const QUIET_STRETCH: Record<BeatUrgency, number> = { urgent: 1, normal: 2, relaxed: 4 };
+export const QUIET_STRETCH_MAX = QUIET_STRETCH.relaxed;
+/** After this many quiet beats in a row, a random heartbeat of an agent
+ *  judged to have nothing to look after rests until it is active again. */
+export const QUIET_REST_AFTER = 6;
+
+/** What a decision model made of the agent's charter, checklist and duties.
+ *  Code decides with it: it only ever moves the pace inside these bounds. */
+export interface BeatNeed {
+  /** `beatNeedKey` of the text it was judged from; another key is stale. */
+  key: string;
+  /** It has something to look after on its own, between conversations. */
+  watches: boolean;
+  urgency: BeatUrgency;
+}
+
+const NEED_CHARTER_LIMIT = 4_000;
+
+/** What a need is judged from: the charter (cut), the checklist and the
+ *  duties. Nothing else about the agent changes the answer. */
+export function beatNeedText(task: { prompt: string; heartbeat?: AgentHeartbeat; duties?: readonly { text: string }[] }): string {
+  const checklist = task.heartbeat?.checklist.trim();
+  return [
+    `Instructions:\n${task.prompt.trim().slice(0, NEED_CHARTER_LIMIT)}`,
+    ...(checklist ? [`Checklist:\n${checklist}`] : []),
+    ...(task.duties?.length ? [`Looks after all the time:\n${task.duties.map((duty) => `- ${duty.text}`).join("\n")}`] : []),
+  ].join("\n\n");
+}
+
+/** Tells one `beatNeedText` from another (two FNV-1a hashes and the length);
+ *  it guards nothing. */
+export function beatNeedKey(task: Parameters<typeof beatNeedText>[0]): string {
+  const text = beatNeedText(task);
+  let a = 0x811c9dc5;
+  let b = 0x9dc5811c;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b ^ (code + i), 0x01000193);
+  }
+  return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}-${text.length.toString(36)}`;
+}
+
+/** What a new agent gets when nobody chose: about four checks a day at random
+ *  moments of the waking hours, each in a short conversation of its own. */
+export const DEFAULT_CHECK_INS = { everyMinutes: 240, random: true, activeFrom: 8 * 60, activeTo: 22 * 60, light: true } as const;
 
 const DAY = 24 * 60;
 
@@ -58,8 +130,18 @@ export function validateHeartbeat(raw: unknown): AgentHeartbeat {
   }
   const checklist = typeof input.checklist === "string" ? input.checklist.replace(/\r\n/g, "\n").trim() : "";
   if (checklist.length > CHECKLIST_LIMIT) throw err(`heartbeat.checklist is limited to ${CHECKLIST_LIMIT} characters`);
-  return { everyMinutes: every, ...window, timeZone: input.timeZone as string, checklist };
+  return {
+    everyMinutes: every,
+    ...(input.random === true ? { random: true as const } : {}),
+    ...(input.light === true ? { light: true as const } : {}),
+    ...window,
+    timeZone: input.timeZone as string,
+    checklist,
+  };
 }
+
+/** The check-ins a new agent starts with, in the person's time zone. */
+export const defaultCheckIns = (timeZone: string): AgentHeartbeat => ({ ...DEFAULT_CHECK_INS, timeZone, checklist: "" });
 
 /** Local minutes after midnight of `at` in `timeZone`. */
 export function minuteOfDay(at: number, timeZone: string): number {
@@ -94,25 +176,86 @@ export function nextActiveTime(at: number, beat: AgentHeartbeat): number {
   return candidate;
 }
 
-/** When the next beat is due. Never in the past: beats missed while Polyth
- *  was not running are not caught up. */
+/** What decides the pace of a heartbeat besides its settings. */
+export interface BeatPace {
+  /** Beats in a row that found nothing; anything the agent reported, and
+   *  anything the person wrote to it, starts the count again. */
+  quietBeats?: number;
+  /** What it looks after all the time. */
+  duties?: readonly unknown[];
+  /** Requests waiting for its next wake. */
+  nextWake?: readonly unknown[];
+  /** The judged need, when a decision model was there to give one. */
+  need?: BeatNeed;
+}
+
+/** A random heartbeat rests: its checks kept finding nothing, a decision
+ *  model judged that the agent looks after nothing on its own, and it has
+ *  no duties, no checklist and no request waiting for its next wake. Without
+ *  that judgment it never rests: a charter alone may say what to watch.
+ *  Being active again (`quietBeats` back to 0) or getting something to look
+ *  after ends the rest. */
+export function beatsRest(task: BeatPace & { heartbeat?: AgentHeartbeat }): boolean {
+  const beat = task.heartbeat;
+  if (!beat?.random || (task.quietBeats ?? 0) < QUIET_REST_AFTER) return false;
+  if (task.need?.watches !== false) return false;
+  return !beat.checklist && !task.duties?.length && !task.nextWake?.length;
+}
+
+/** How far a quiet streak may stretch this agent's random gaps. */
+export const stretchOf = (need: Pick<BeatNeed, "urgency"> | undefined): number => QUIET_STRETCH[need?.urgency ?? "normal"];
+
+/** Minutes of active time (all day without a window). */
+function activeMinutes(beat: Pick<AgentHeartbeat, "activeFrom" | "activeTo">): number {
+  return beat.activeFrom === undefined || beat.activeTo === undefined
+    ? DAY
+    : ((beat.activeTo % DAY) - beat.activeFrom + DAY) % DAY || DAY;
+}
+
+/** Minutes to the next beat. A fixed heartbeat keeps its interval; a random
+ *  one draws the gap and stretches it by the quiet streak. `random` returns
+ *  [0, 1). */
+export function beatGapMinutes(
+  beat: AgentHeartbeat,
+  quietBeats = 0,
+  random: () => number = Math.random,
+  need?: Pick<BeatNeed, "urgency">,
+): number {
+  if (!beat.random) return beat.everyMinutes;
+  const stretch = Math.min(stretchOf(need), 1 + Math.floor(Math.max(0, quietBeats) / QUIET_STRETCH_EVERY));
+  const share = RANDOM_GAP_MIN + (RANDOM_GAP_MAX - RANDOM_GAP_MIN) * random();
+  const gap = Math.round(beat.everyMinutes * stretch * share);
+  return Math.min(HEARTBEAT_MAX_MINUTES, Math.max(HEARTBEAT_MIN_MINUTES, gap));
+}
+
+/** When the next beat is due; null while it has none (off, stopped, resting).
+ *  Never in the past: beats missed while Polyth was not running are not
+ *  caught up. The result is drawn once and kept (`nextBeatAt`), so a random
+ *  beat does not move until it has run. */
 export function computeNextBeat(
-  task: { heartbeat?: AgentHeartbeat; enabled: boolean; tripped?: unknown; lastBeatAt?: number },
+  task: BeatPace & { heartbeat?: AgentHeartbeat; enabled: boolean; tripped?: unknown; lastBeatAt?: number },
   now: number,
+  random: () => number = Math.random,
 ): number | null {
   const beat = task.heartbeat;
-  if (!beat || !task.enabled || task.tripped) return null;
-  const step = beat.everyMinutes * 60_000;
-  const due = Math.max(now, (task.lastBeatAt ?? now) + step);
-  return nextActiveTime(due, beat);
+  if (!beat || !task.enabled || task.tripped || beatsRest(task)) return null;
+  const step = beatGapMinutes(beat, task.quietBeats, random, task.need) * 60_000;
+  const planned = (task.lastBeatAt ?? now) + step;
+  // A random beat whose gap already passed (a rest ended, a streak broke)
+  // is drawn from now, so it never follows on the heels of what moved it.
+  const due = planned > now ? planned : beat.random ? now + step : now;
+  const active = nextActiveTime(due, beat);
+  if (!beat.random || active === due) return active;
+  // Outside the active hours a random beat does not wait at the door: it
+  // lands somewhere in the first part of the window, so agents do not all
+  // check at its first minute.
+  const room = Math.min(beat.everyMinutes, activeMinutes(beat) / 2);
+  return nextActiveTime(active + Math.floor(room * random()) * 60_000, beat);
 }
 
 /** Beats in one day, for the editor's estimate. */
 export function beatsPerDay(beat: Pick<AgentHeartbeat, "everyMinutes" | "activeFrom" | "activeTo">): number {
-  const active = beat.activeFrom === undefined || beat.activeTo === undefined
-    ? DAY
-    : ((beat.activeTo % DAY) - beat.activeFrom + DAY) % DAY || DAY;
-  return Math.max(1, Math.floor(active / beat.everyMinutes));
+  return Math.max(1, Math.floor(activeMinutes(beat) / beat.everyMinutes));
 }
 
 /** "08:00" for 480; the end of the day reads "24:00". */

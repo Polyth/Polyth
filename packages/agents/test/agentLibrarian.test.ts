@@ -987,6 +987,52 @@ test("the current, a busy, a lately restored or a foreign session is not archive
   }
 });
 
+test("a light check's session is archived by age and is none of the conversations to go on from", async (t) => {
+  const sessions = sessionsFake();
+  const kit = library(t, "runs.sqlite", undefined, sessions.service);
+  const check = run("r1", "s1", START, { light: true });
+  const task = agentOf([check]);
+  assert.equal(await kit.librarian.lightSettled(task, check), false);
+  assert.deepEqual([sessions.archived, stateOf(kit)], [[], "light"]);
+  const at = async (ms: number) => { kit.clock.now = START + ms; await kit.librarian.tick([task]); };
+  await at(23 * HOUR);
+  assert.deepEqual([sessions.archived, stateOf(kit)], [[], "light"]);
+  assert.deepEqual(kit.cells.recent("a1", 5), []);
+  await at(25 * HOUR);
+  assert.deepEqual([sessions.archived, stateOf(kit)], [["s1"], "archived"]);
+  assert.deepEqual(kit.cells.recent("a1", 5), []);
+  assert.equal(await kit.librarian.handover(task, "s9", undefined, true), undefined);
+  assert.equal(kit.model.calls.length, 0, "it gets no summary");
+});
+
+test("only a quiet light check that ended well is put away at once", async (t) => {
+  const sessions = sessionsFake();
+  const asked: string[] = [];
+  sessions.service.deleteLight = async (_task, check) => { asked.push(check.runId); return true; };
+  const { librarian, cells } = library(t, "runs.sqlite", undefined, sessions.service);
+  const checks = [
+    run("news", "s1", START, { light: true }), run("failed", "s2", START, { light: true, signal: "quiet", status: "failed" }),
+    run("steered", "s3", START, { light: true, signal: "quiet", steered: true }), run("quiet", "s4", START, { light: true, signal: "quiet" }),
+  ];
+  const task = agentOf(checks);
+  const gone: boolean[] = [];
+  for (const check of checks) gone.push(await librarian.lightSettled(task, check));
+  assert.deepEqual([gone, asked, sessions.archived], [[false, false, false, true], ["quiet"], []]);
+  assert.deepEqual(["s1", "s2", "s3", "s4"].map((id) => cells.get("a1", id)?.state), ["light", "light", "light", undefined]);
+});
+
+test("a light check's session can be forgotten, archived or not", async (t) => {
+  for (const archived of [false, true]) {
+    const { librarian, cells } = library(t, "runs.sqlite", remembering().memory);
+    const check = run("r1", "s1", START, { light: true });
+    const task = agentOf([check]);
+    await librarian.lightSettled(task, check);
+    if (archived) cells.archived("a1", "s1", START + MINUTE);
+    assert.deepEqual(await librarian.forget(task, "s1"), { records: 0 });
+    assert.equal(cells.get("a1", "s1")!.state, "forgotten");
+  }
+});
+
 test("a restored session waits a full day again", async (t) => {
   const kit = finished(t);
   kit.sessions.states.set("s1", { state: "idle", lastAt: START + 30 * HOUR });

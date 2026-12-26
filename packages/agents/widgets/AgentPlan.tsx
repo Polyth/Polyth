@@ -15,7 +15,7 @@ import { cadenceToView, defaultWeeklyView, validateCadenceView, viewToCadence } 
 import { cadenceOfTask } from "../src/plannerTask.ts";
 import { agentName, dropWakeNote, openAgent, pauseAgent, runAgent, setAsideForNextWake, stopAgent } from "./agentActions.ts";
 import { agentLive, isScheduledMessage } from "./agentLive.ts";
-import { agentState, triggerSentence } from "./agentModel.ts";
+import { agentState, heartbeatRests, triggerSentence } from "./agentModel.ts";
 import { dayPast, dayWakes, firstSentence, planDays, planTask, waited, type PlanPast, type PlanWake } from "./agentPlan.ts";
 import { putAgent, useAgents } from "./agentsStore.ts";
 import { formatWake, trippedLine } from "./agentTime.ts";
@@ -147,7 +147,7 @@ function NextWake({ agent, named, now, blocked, inSettings, onSettings }: {
         : state === "review" ? [tr("agents.stateReview"), null]
           : state === "draft" ? [tr("agents.stateDraft"), tr("agents.plan.pausedHint")]
             : state === "paused" ? [tr("agents.statePaused"), tr("agents.plan.pausedHint")]
-              : [tr("agents.plan.noTime"), tr("agents.plan.noTimeHint")];
+              : [tr("agents.plan.noTime"), tr(heartbeatRests(agent) ? "agents.heartbeatResting" : "agents.plan.noTimeHint")];
   const resting = state === "paused" || state === "draft" || state === "tripped";
   const own = agent.source !== "loop-file";
 
