@@ -6,8 +6,8 @@
       "tools/release/package-lock.json": 305
     },
     "cargoLockCrates": {
-      "Cargo.lock": 494,
-      "fuzz/Cargo.lock": 411
+      "Cargo.lock": 495,
+      "fuzz/Cargo.lock": 412
     }
   },
   "npm": {
