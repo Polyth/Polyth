@@ -172,7 +172,7 @@ export const en = {
   "customaction.when.failure": "If it fails",
   "customaction.when.success": "If it succeeds",
   "customaction.widget.barDescription": "Your custom actions as one row of icons.",
-  "customaction.widget.barTitle": "Custom actions",
+  "customaction.widget.barTitle": "Action bar",
   "customaction.widget.panelDescription": "Your custom actions as large tiles with live status.",
   "customaction.widget.panelTitle": "Custom actions panel",
   "customaction.widget.singleDescription": "One custom action as a single button.",

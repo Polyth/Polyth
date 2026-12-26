@@ -5462,6 +5462,7 @@ function ComposerBody({
       contributions={composerContributions}
       onActivateContribution={(item) => item.activate(buildContributionContext(item.id))}
       contributionContext={(item) => buildContributionContext(item.id)}
+      {...(phoneLayout ? { onEditButtons: () => editMobileRail(true) } : {})}
     />
   );
   // A phone rail has room for a glyph; the label stays the accessible name.

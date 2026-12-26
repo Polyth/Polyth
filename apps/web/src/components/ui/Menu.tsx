@@ -36,6 +36,7 @@ import { useShellMode } from "../../responsiveShell.ts";
 import { tapFeedback } from "../../haptics.ts";
 import Sheet from "../mobile/Sheet.tsx";
 import Icon from "./Icon.tsx";
+import TapHaptic from "./TapHaptic.tsx";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, type LucideIcon } from "./icons.ts";
 import { useAnchoredPosition, type AnchoredAlign } from "./useAnchoredPosition.ts";
 import { useExitGhost } from "../../exitGhost.ts";
@@ -50,6 +51,9 @@ export interface MenuAction {
   hint?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Let iOS browsers play the tap's haptic (TapHaptic.tsx): for a row that
+   *  changes a mode, not for routine choices. */
+  haptic?: boolean;
   /** Selection semantics: plain action (default), one-of radio, checkbox, or
    *  an on/off switch rendered as a trailing track. */
   kind?: "action" | "radio" | "checkbox" | "switch";
@@ -466,6 +470,7 @@ export default function Menu({
         onClick={(event) => select(entry, event.currentTarget, event.detail === 0)}
       >
         {itemContent(entry, sheet ? "lg" : "sm", checkable)}
+        {entry.haptic && !entry.disabled && <TapHaptic />}
       </button>
     );
     const secondary = entry.secondary;

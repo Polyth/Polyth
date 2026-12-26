@@ -170,7 +170,7 @@ export const pl: CustomActionMessages = {
   "customaction.when.failure": "Gdy się nie uda",
   "customaction.when.success": "Gdy się uda",
   "customaction.widget.barDescription": "Twoje własne akcje jako rząd ikon.",
-  "customaction.widget.barTitle": "Własne akcje",
+  "customaction.widget.barTitle": "Pasek akcji",
   "customaction.widget.panelDescription": "Twoje własne akcje jako duże kafelki ze stanem na żywo.",
   "customaction.widget.panelTitle": "Panel własnych akcji",
   "customaction.widget.singleDescription": "Jedna własna akcja jako osobny przycisk.",

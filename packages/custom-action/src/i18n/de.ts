@@ -170,7 +170,7 @@ export const de: CustomActionMessages = {
   "customaction.when.failure": "Bei Fehler",
   "customaction.when.success": "Bei Erfolg",
   "customaction.widget.barDescription": "Ihre eigenen Aktionen als Symbolleiste.",
-  "customaction.widget.barTitle": "Eigene Aktionen",
+  "customaction.widget.barTitle": "Aktionsleiste",
   "customaction.widget.panelDescription": "Ihre eigenen Aktionen als große Kacheln mit Live-Status.",
   "customaction.widget.panelTitle": "Bereich „Eigene Aktionen“",
   "customaction.widget.singleDescription": "Eine eigene Aktion als einzelne Schaltfläche.",

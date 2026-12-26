@@ -133,6 +133,8 @@ export default function ActionTile({
     >
       <button
         ref={pressRef}
+        // A host that times holds of its own (the phone composer) leaves this one alone.
+        data-own-hold={menu.length > 0 || undefined}
         type="button"
         className="ca-press"
         aria-label={editing ? tr("customaction.editNamed", { name: action.name }) : label}

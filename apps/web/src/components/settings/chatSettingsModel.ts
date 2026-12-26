@@ -98,7 +98,7 @@ export const CHAT_ROW_ITEMS = {
   imageSize: ["chat.imageSize"],
   userActions: ["chat.messageActions"],
   replies: ["chat.responseActions"],
-  composer: ["chat.showDictate", "chat.showQuickActions"],
+  composer: ["chat.showDictate", "chat.showQuickActions", "chat.composerHold"],
   navigation: ["chat.promptNavigator", "chat.promptNavigatorSide", "chat.pinLatestPrompt", "chat.promptBookmarkDesktop", "chat.promptBookmarkMovable", "chat.pinLatestPromptPosition"],
   header: ["chat.mobileSessionTitle"],
 } as const;

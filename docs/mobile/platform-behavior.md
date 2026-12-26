@@ -397,13 +397,23 @@ would regress the scoped-permission model.
   kinds (`selection`, `tap`, `press`, `success`, `warning`, `error`). The
   native app plays them through Capacitor Haptics (`tap` a light impact,
   `press` — a long press that switches a mode — a medium one, iOS Taptic
-  patterns for success/warning/error); Android browsers use `navigator.vibrate`; iOS Safari
-  has no vibration API and stays silent. Settings → Notifications →
-  **Vibration** is a per-device choice kept in `localStorage`
-  (`polyth.haptics`, never synced): *Touch and events* (default), *Touch only*
-  or *Off*. The row is disabled on a device that cannot vibrate (desktop
-  Chromium exposes `vibrate()` without a motor, so a browser counts only with a
-  coarse primary pointer).
+  patterns for success/warning/error); Android browsers use `navigator.vibrate`.
+- iOS browsers and Home Screen web apps have no vibration API. The one thing
+  they play is the system tick of a native switch
+  (`<input type="checkbox" switch>`), and since iOS 26.5 only for a real finger
+  tap on the switch or its label: a timer or a script's click is silent.
+  `TapHaptic` (`components/ui/TapHaptic.tsx`) lays that switch, transparent, over
+  a control and passes the tap on once it has toggled. A control opts in with
+  `haptic` on `Button`, `IconButton` or a `Menu` action; use it for a tap that
+  changes a mode or confirms something, and give a timed gesture that must be
+  felt such a tap to end on. It renders only where `hapticsReach()` is `"taps"`
+  and vibration is not off. Holds, drags and events stay silent there.
+- Settings → Notifications → **Vibration** is a per-device choice kept in
+  `localStorage` (`polyth.haptics`, never synced): *Touch and events*
+  (default), *Touch only* or *Off*; an iOS browser is offered the last two
+  only. The row is disabled on a device that cannot vibrate (desktop Chromium
+  exposes `vibrate()` without a motor, so a browser counts only with a coarse
+  primary pointer).
 - Touch haptics follow a completed local action: gestures crossing their
   threshold, sheet menus, drops, hold-to-draft, Stop (`tap`), approving (`success`) or
   rejecting (`warning`) a permission request, and copying (`selection`).

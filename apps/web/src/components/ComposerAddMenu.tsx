@@ -38,8 +38,10 @@ import {
   PlusIcon,
   TerminalIcon,
   UploadIcon,
+  ViewOptionsIcon,
   type LucideIcon,
 } from "./ui/index.ts";
+import TapHaptic from "./ui/TapHaptic.tsx";
 
 interface ComposerAddMenuProps {
   hasProject: boolean;
@@ -66,6 +68,8 @@ interface ComposerAddMenuProps {
   onActivateContribution: (item: ComposerAddMenuItem) => void;
   /** The context a contributed submenu works in. */
   contributionContext: (item: ComposerAddMenuItem) => ComposerContributionContext;
+  /** Phones: arrange the composer's buttons (MobileComposerRail). */
+  onEditButtons?: () => void;
 }
 
 interface ExtensionProvider {
@@ -336,6 +340,19 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
               </button>
             ))}
           </>
+        )}
+
+        {props.onEditButtons && (
+          <button
+            type="button"
+            role="menuitem"
+            className="add-menu-item add-menu-edit"
+            onClick={() => { setOpen(false); props.onEditButtons!(); }}
+          >
+            <span className="add-menu-item-icon" aria-hidden="true"><ViewOptionsIcon /></span>
+            <span className="add-menu-main"><span className="add-menu-label">{tr("composer.mobileRailEditButtons")}</span></span>
+            <TapHaptic />
+          </button>
         )}
       </div>
     </div>

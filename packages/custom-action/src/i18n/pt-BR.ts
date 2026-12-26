@@ -170,7 +170,7 @@ export const ptBR: CustomActionMessages = {
   "customaction.when.failure": "Se falhar",
   "customaction.when.success": "Se der certo",
   "customaction.widget.barDescription": "Suas ações personalizadas em uma fileira de ícones.",
-  "customaction.widget.barTitle": "Ações personalizadas",
+  "customaction.widget.barTitle": "Barra de ações",
   "customaction.widget.panelDescription": "Suas ações personalizadas como blocos grandes com status ao vivo.",
   "customaction.widget.panelTitle": "Painel de ações personalizadas",
   "customaction.widget.singleDescription": "Uma ação personalizada como um único botão.",

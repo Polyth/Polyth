@@ -170,7 +170,7 @@ export const uk: CustomActionMessages = {
   "customaction.when.failure": "Якщо не вдалося",
   "customaction.when.success": "Якщо успішно",
   "customaction.widget.barDescription": "Ваші власні дії одним рядком значків.",
-  "customaction.widget.barTitle": "Власні дії",
+  "customaction.widget.barTitle": "Рядок дій",
   "customaction.widget.panelDescription": "Ваші власні дії великими плитками з поточним станом.",
   "customaction.widget.panelTitle": "Панель власних дій",
   "customaction.widget.singleDescription": "Одна власна дія як окрема кнопка.",

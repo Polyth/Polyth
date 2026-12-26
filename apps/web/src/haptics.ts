@@ -1,5 +1,7 @@
 // Bounded haptics for consequential touch actions and a few live events.
-// Unsupported platforms (notably iOS Safari) simply get nothing. Haptics are
+// Unsupported platforms simply get nothing. iOS browsers have no vibration
+// API: there only a finger's own tap on a control carrying `TapHaptic`
+// (components/ui/TapHaptic.tsx) is felt. Haptics are
 // independent from motion preferences; never use this for hover, scroll,
 // typing, replay, or streaming.
 //
@@ -68,13 +70,29 @@ function nativeShell(): boolean {
     && /^(?:android|ios)$/.test(document.body?.dataset.nativePlatform ?? "");
 }
 
-/** Whether this device can vibrate at all. Desktop Chromium exposes
- *  `navigator.vibrate` without a motor, so a browser counts only when touch is
- *  its primary input. */
+/** What this device can play. all: anything, at any moment. taps: only the
+ *  system tick of a finger's own tap on a native switch (iOS browsers and
+ *  Home Screen web apps; since iOS 26.5 a script's click or a timer plays
+ *  nothing), so a control has to carry `TapHaptic` to be felt. */
+export type HapticsReach = "none" | "taps" | "all";
+
+/** Desktop Chromium exposes `navigator.vibrate` without a motor, so a browser
+ *  counts only when touch is its primary input. */
+export function hapticsReach(): HapticsReach {
+  if (nativeShell()) return "all";
+  if (typeof navigator === "undefined" || typeof matchMedia !== "function" || !matchMedia("(pointer: coarse)").matches) return "none";
+  if (typeof navigator.vibrate === "function") return "all";
+  return typeof HTMLInputElement !== "undefined" && "switch" in HTMLInputElement.prototype ? "taps" : "none";
+}
+
+/** Whether this device can vibrate at all. */
 export function hapticsSupported(): boolean {
-  if (nativeShell()) return true;
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return false;
-  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  return hapticsReach() !== "none";
+}
+
+/** Whether a control has to carry the native switch to be felt right now. */
+export function tapHapticWanted(): boolean {
+  return getHapticsMode() !== "off" && hapticsReach() === "taps";
 }
 
 function play(kind: HapticKind): void {

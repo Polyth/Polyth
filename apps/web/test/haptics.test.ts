@@ -8,11 +8,13 @@ import {
   eventHaptic,
   getHapticsMode,
   hapticFeedback,
+  hapticsReach,
   hapticsSupported,
   selectionFeedback,
   setHapticsMode,
   successFeedback,
   tapFeedback,
+  tapHapticWanted,
 } from "../src/haptics.ts";
 import { EVENT_HAPTIC } from "../src/notifications.ts";
 
@@ -130,15 +132,37 @@ test("only native shells and touch-first browsers count as able to vibrate", () 
 
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
     media(true);
-    assert.equal(hapticsSupported(), false, "iOS Safari has no vibration API");
+    assert.equal(hapticsReach(), "none", "no vibration API and no native switch");
+    assert.equal(hapticsSupported(), false);
 
     Object.defineProperty(globalThis, "document", {
       configurable: true,
       value: { body: { dataset: { nativePlatform: "ios" } } },
     });
-    assert.equal(hapticsSupported(), true, "the native app vibrates through Capacitor");
+    assert.equal(hapticsReach(), "all", "the native app vibrates through Capacitor");
+    assert.equal(hapticsSupported(), true);
+    assert.equal(tapHapticWanted(), false, "so its controls need no switch");
   } finally {
     Reflect.deleteProperty(globalThis, "matchMedia");
+  }
+});
+
+test("an iOS browser can only answer a finger's own tap on a native switch", () => {
+  browserWithMotor([]);
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+  Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: () => ({ matches: true }) });
+  class Input { get switch() { return false; } }
+  Object.defineProperty(globalThis, "HTMLInputElement", { configurable: true, value: Input });
+  try {
+    assert.equal(hapticsReach(), "taps");
+    assert.equal(hapticsSupported(), true, "so the vibration setting is offered");
+    assert.equal(tapHapticWanted(), true);
+    setHapticsMode("off");
+    assert.equal(tapHapticWanted(), false, "and the setting silences it");
+  } finally {
+    setHapticsMode("all");
+    Reflect.deleteProperty(globalThis, "matchMedia");
+    Reflect.deleteProperty(globalThis, "HTMLInputElement");
   }
 });
 

@@ -5,6 +5,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { LucideIcon } from "./icons.ts";
 import Icon from "./Icon.tsx";
 import Spinner from "./Spinner.tsx";
+import TapHaptic from "./TapHaptic.tsx";
 import {
   buttonClassName,
   type ButtonSize,
@@ -23,6 +24,8 @@ export interface ButtonProps extends ComponentProps<"button"> {
   busy?: boolean;
   /** Stretch to the container width (mobile forms, dialog footers). */
   block?: boolean;
+  /** Let iOS browsers play the tap's haptic (TapHaptic.tsx). */
+  haptic?: boolean;
   children?: ReactNode;
 }
 
@@ -35,6 +38,7 @@ export default function Button({
   iconEnd,
   busy = false,
   block = false,
+  haptic = false,
   disabled,
   className,
   children,
@@ -55,6 +59,7 @@ export default function Button({
         : iconStart && <Icon icon={iconStart} size={iconSize} />}
       {children != null && <span className="ui-btn-label">{children}</span>}
       {iconEnd && <Icon icon={iconEnd} size={iconSize} />}
+      {haptic && !disabled && !busy && <TapHaptic />}
     </button>
   );
 }
