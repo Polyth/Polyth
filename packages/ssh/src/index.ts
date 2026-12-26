@@ -1105,7 +1105,9 @@ export function createSshService(options: SshServiceOptions): SshService {
       });
       dialedPersonIds.clear();
       await Promise.all([...items, ...dialed].map(async (conn) => {
-        await closeMaster(conn);
+        // No socket, no master to end. A stopping server waits for this, and
+        // an ssh started for nothing can take seconds to say so.
+        if (existsSync(socketFor(conn.id))) await closeMaster(conn);
         setStatus(conn.id, "disconnected");
       }));
     },

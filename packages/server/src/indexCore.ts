@@ -876,6 +876,7 @@ export async function boot(opts: BootOptions = {}) {
   const stopWatchingWindowsPath = watchWindowsPath();
   let shuttingDown = false;
   const isShuttingDown = (): boolean => shuttingDown;
+  let packagesLeaving = false;
   const beginShutdown = (): void => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -2556,6 +2557,7 @@ export async function boot(opts: BootOptions = {}) {
     behavior,
     mcp,
     file: `${dataDir}/capability-status.json`,
+    packagesLeaving: () => packagesLeaving,
     contextSources,
     delegatedWorker: async (sessionId) => isDelegatedWorker(await store.projection(sessionId), sessionId),
     contributionAllowed: (owner, context) => {
@@ -4310,6 +4312,9 @@ export async function boot(opts: BootOptions = {}) {
       ]);
       httpAdmission.fence();
       stopTimeline.mark("requests");
+      // Not before: until its last request a draining server still takes away
+      // what a person revokes from a chat.
+      packagesLeaving = true;
       // Leave the control socket path for the next boot to remove. An older
       // graceful shutdown can finish after a replacement server has already
       // claimed this path; unlinking here would silently disable the new

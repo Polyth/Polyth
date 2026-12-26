@@ -814,6 +814,12 @@ What the start no longer waits for:
 - **Remote route rules compared pairwise with their paths split each time**:
   2,040 → 85–177 ms for 279 rules.
 
+What the stop no longer does: each leaving package reports that its instructions
+changed, and the server provisioned every live chat again for each of them (3.7–5
+s of work nobody could read); `ssh -O exit` ran twice for connections that were
+never open. The supervisor starts a server that ended cleanly at once and keeps
+its pause for crashes.
+
 Sealed copy of that server's data, warm files, Node 22, busy 4-CPU ARM host: port
 open after 15.8 → 5.9 s. Loading code is what remains: 4 s of processor time,
 1.6 s of it Node 22 stripping types again at every start, which its compile cache

@@ -617,6 +617,37 @@ test("each harness of a chat keeps its own polyth-tools grant file, so another h
   controller.dispose();
 });
 
+test("the leaving packages of a stopping server do not provision its chats again", async () => {
+  const dir = tmp();
+  const space = spaceOf(dir);
+  const context = { spaceId: space.spaceId, projectId: "p", cwd: "/tmp/p", space };
+  let applied = 0, packagesLeaving = false;
+  const claude = provider("claude", {
+    support: () => ({ harnessId: "claude", kinds: {} }),
+    apply: async (_ctx, plan) => {
+      applied += 1;
+      return { harnessId: "claude", desiredRevision: plan.desiredRevision, records: [] };
+    },
+  });
+  const controller = createCapabilityProvisioningController({
+    contributions: createCapabilityContributionRegistry(),
+    harnesses: mockHarnessRegistry(claude),
+    behavior: createBehaviorService({ file: join(dir, "behavior.md") }),
+    mcp: mcpOf(dir),
+    file: join(dir, "status.json"),
+    packagesLeaving: () => packagesLeaving,
+  });
+  for (const sessionId of ["one", "two"]) await controller.reconcile(claude, { ...context, sessionId });
+  await controller.reconcileAllActiveTargets();
+  assert.equal(applied, 4);
+
+  packagesLeaving = true;
+  await controller.reconcileAllActiveTargets();
+  await controller.reconcileSpace(space);
+  assert.equal(applied, 4);
+  controller.dispose();
+});
+
 test("a local harness that asks for HTTP agent tools gets the loopback MCP endpoint, not the bridge", async () => {
   const dir = tmp();
   const space = spaceOf(dir);
