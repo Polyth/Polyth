@@ -500,3 +500,11 @@ test("the agent layer: candidates expire and duplicate facts merge; summaries, t
   assert.deepEqual(plan.changes.map((change) => `${change.action}:${change.id}`).sort(), ["archived:unused", "expired:expired", "merged:copy"]);
   assert.equal(plan.examined, 8, "summaries and threads are not read at all");
 });
+
+test("a noted path loses its trailing punctuation, however long the run before it", () => {
+  const paths = (path: string) => fileReferences({ title: "", body: "", applicability: { paths: [path] } });
+  assert.deepEqual(paths("./docs/a.md.,;:"), ["docs/a.md"]);
+  const started = performance.now();
+  assert.deepEqual(paths(`a${",".repeat(100_000)}b`), []);
+  assert.ok(performance.now() - started < 1_000);
+});

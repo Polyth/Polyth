@@ -224,3 +224,10 @@ test("a conversation that is running is forgotten but not deleted", async (t) =>
   assert.deepEqual(await start({ state: "busy" }).forget("s0"), { records: 0 });
   assert.deepEqual(deleted, ["s0"]);
 });
+
+test("parseConsolidation reads a fenced answer and answers at once on a fence with a long run of spaces", { timeout: 10_000 }, () => {
+  assert.equal(parseConsolidation('```json\n{"summary":"Done","keywords":["a"]}\n```')?.summary, "Done");
+  const started = performance.now();
+  assert.equal(parseConsolidation(`\`\`\`${" ".repeat(3_000)}x`), undefined);
+  assert.ok(performance.now() - started < 1_000);
+});

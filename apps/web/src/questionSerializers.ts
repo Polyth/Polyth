@@ -162,7 +162,7 @@ export function firstInvalidStep(items: QuestionItem[], answers: AnswerMap): num
  *  characters means its columns, which Markdown would run together, so one that
  *  brings no code fence of its own gets one. */
 export function previewMarkdown(text: string): string {
-  if (/^[ \t]*(?:```|~~~)/m.test(text) || /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*\|/m.test(text)) return text;
+  if (/^[ \t]*(?:```|~~~)/m.test(text) || /^[ \t]*(?:\|[ \t]*)?:?-{3,}:?[ \t]*\|/m.test(text)) return text;
   const drawn = /[\u2500-\u259f]/.test(text) || /^[ \t]*\+[-=+]{2,}/m.test(text) || (text.includes("\n") && /\S {3,}\S/.test(text));
   return drawn ? `\`\`\`\n${text}\n\`\`\`` : text;
 }

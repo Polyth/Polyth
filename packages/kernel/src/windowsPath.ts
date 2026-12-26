@@ -44,13 +44,13 @@ const usable = (entry: string): boolean =>
  *  output does not hold it. Only the value's own row is read: the rest of the
  *  output may be localized. */
 export function parseRegistryPath(output: string): string | undefined {
-  const row = /^[ \t]+Path[ \t]+REG_(?:EXPAND_)?SZ(?:[ \t]+([^\r\n]*))?\r?$/im.exec(output);
-  return row ? (row[1] ?? "").trim() : undefined;
+  const row = /^[ \t]+Path[ \t]+REG_(?:EXPAND_)?SZ\b([^\r\n]*)/im.exec(output);
+  return row?.[1]!.trim();
 }
 
 /** `reg.exe` by its absolute path, never looked up on the PATH being repaired. */
 export function registryQuery(key: string, env: Env): { file: string; args: string[] } | undefined {
-  const root = lookup(env, "SystemRoot")?.trim().replace(/[\\/]+$/, "");
+  const root = lookup(env, "SystemRoot")?.trim().replace(/[\\/]$/, "");
   if (!root || !/^[a-z]:\\/i.test(root)) return undefined;
   return { file: `${root}\\System32\\reg.exe`, args: ["query", key, "/v", "Path"] };
 }
