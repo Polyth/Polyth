@@ -1,12 +1,10 @@
-import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { HarnessRegistry, RuntimeEvent } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -16,7 +14,6 @@ import { copilotAgentNotice } from "./notices.ts";
 import { preinstalledCopilotDirectories } from "./preinstalled.ts";
 import { COPILOT_TOKEN_ENV, environmentSignIn, readCopilotSignIn } from "./signIn.ts";
 import { createCopilotSmallModelRunner } from "./smallModel.ts";
-const exec = promisify(execFile);
 
 /** GitHub publishes the CLI on npm for Linux, macOS and Windows (x64 and
  *  arm64, glibc and musl); the package's loader starts the platform binary. */
@@ -46,7 +43,7 @@ export const COPILOT_ACP_ARGS = [
 
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 const run = (command: string, args: string[], env: NodeJS.ProcessEnv, timeout: number) =>
-    exec(windowsShim(command) ? `"${command}"` : command, args, { timeout, maxBuffer: 64 * 1024, env, shell: windowsShim(command) });
+    queryHarnessCli(windowsShim(command) ? `"${command}"` : command, args, { timeout, maxBuffer: 64 * 1024, env, shell: windowsShim(command) });
 
 /** `copilot --version` prints `GitHub Copilot CLI 1.0.109.` and an update hint. */
 export const parseCopilotVersion = (output: string): string | undefined =>

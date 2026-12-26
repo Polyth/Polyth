@@ -2,17 +2,14 @@ import { delimiter, join } from "node:path";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { HarnessRegistry } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
-const exec = promisify(execFile);
 
 /** The official per-user installers. On Windows the script uses an existing
  *  Bun (`~\.bun\bin\omp`) or else downloads the checksum-verified build to
@@ -56,7 +53,7 @@ const accountEnv = (account?: ResolvedHarnessAccount): Record<string, string> =>
 /** `omp models` lists the configured catalog locally; it runs no model turn. */
 const ompAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
     const { command, launcher, env } = await resolveOmpBinary();
-    const { text, ok } = await exec(windowsShim(command) ? `"${command}"` : command, ["models"], {
+    const { text, ok } = await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["models"], {
         timeout: 30_000,
         maxBuffer: 256 * 1024,
         env: { ...env, ...accountEnv(account) },
@@ -106,7 +103,7 @@ export function createOmpProfile(account?: ResolvedHarnessAccount): RegisteredAc
                 const env = { ...baseEnv, ...accountEnv(account) };
                 profile.command = command;
                 profile.env = withPolythOverlay(env);
-                const version = await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
+                const version = await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
                     .then(({ stdout, stderr }) => (stdout || stderr).trim())
                     .catch((error: unknown) => {
                         // Found but not starting is a broken install; any other failure keeps the version unknown.

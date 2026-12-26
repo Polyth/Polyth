@@ -1,13 +1,11 @@
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
 import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv, withLaunchSandboxPaths, harnessRuntimeStateFile } from "@polyth/harness-runtime";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, readRemoteFileBytes, remoteHarnessConfigSource, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
@@ -26,7 +24,6 @@ import { PI_CACHE_ROUTE_SOURCE } from "./cacheRouteSource.ts";
 import { isPiBookkeepingLine, listPiSessions, piTranscriptPath, readPiSession } from "./history.ts";
 import { remotePiEnv } from "./remoteConfig.ts";
 
-const exec = promisify(execFile);
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 
 /** Last resolved executable, for the synchronous sign-in command. */
@@ -69,7 +66,7 @@ export function piSandboxedEnv(
 /** `pi --list-models` offline is a local catalog report; it runs no turn. */
 const piAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
   const command = await resolvePiBinary();
-  const { text, ok } = await exec(windowsShim(command) ? `"${command}"` : command, ["--list-models"], {
+  const { text, ok } = await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--list-models"], {
     timeout: 30_000,
     maxBuffer: 512 * 1024,
     env: { ...await piEnv(command, account), PI_OFFLINE: "1" },
@@ -269,7 +266,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
       try {
         const command = await resolvePiBinary();
         const env = await piEnv(command, account);
-        const version = await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], {
+        const version = await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--version"], {
           timeout: 5_000,
           maxBuffer: 4_096,
           env,

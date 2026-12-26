@@ -3,7 +3,10 @@ import { constants as fsConstants, type Stats } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import type { HarnessInstallBroken, HarnessProbe } from "@polyth/contracts";
+import { EXEC_HELPER_LOST, execFileBuffered } from "@polyth/kernel/buffered-exec";
+import type { BufferedExecError } from "@polyth/kernel/buffered-exec";
 import { GIT_BINARY_ENV, resolvedExecutableDirectory } from "@polyth/kernel/executable";
 import { WINDOWS_NODE_DIR, WINDOWS_NPM_PREFIX } from "./installers.ts";
 
@@ -382,6 +385,43 @@ export const brokenInstallProbe = (harnessId: string, name: string, broken: Harn
   harnessId, installed: false, authenticated: "unknown", healthy: false, state: "not-installed", installBroken: broken,
   message: `${name} at ${broken.command} does not start (${broken.reason}). Install it again to repair it.`,
 });
+
+export interface HarnessCliQueryOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  timeout?: number;
+  maxBuffer?: number;
+  windowsHide?: boolean;
+  /** For a Windows `.cmd` launcher, which starts only through `cmd.exe`. */
+  shell?: boolean;
+}
+
+const execFileText = promisify(execFile);
+
+/**
+ * Ask an installed agent program something it only reads out: its version,
+ * sign-in or models. Answers and fails like `execFile` with text output, but
+ * the command helper starts the program: a start from the server itself holds
+ * every chat for tens of milliseconds, and one round of checks makes a dozen
+ * (`@polyth/kernel/buffered-exec`). Never for a command that changes something:
+ * a question whose helper went away is asked again.
+ */
+export const queryHarnessCli = async (
+  file: string,
+  args: readonly string[],
+  options: HarnessCliQueryOptions = {},
+): Promise<{ stdout: string; stderr: string }> => {
+  // Only Windows launchers need a shell, and Windows starts programs without a fork.
+  if (options.shell) return execFileText(file, [...args], options);
+  try {
+    const { stdout, stderr } = await execFileBuffered(file, args, options);
+    return { stdout: stdout.toString("utf8"), stderr: stderr.toString("utf8") };
+  } catch (cause) {
+    const { code, stdout, stderr } = cause as BufferedExecError;
+    if (code === EXEC_HELPER_LOST) return execFileText(file, [...args], options);
+    throw Object.assign(cause as Error, { stdout: stdout.toString("utf8"), stderr: stderr.toString("utf8") });
+  }
+};
 
 const NESTING_MARKER_ENV = [
   "CLAUDECODE",

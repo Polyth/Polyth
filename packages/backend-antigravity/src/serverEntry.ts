@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import type {
   HarnessContext, HarnessProvider, HarnessRegistry, HarnessReleaseSource, ModelDescriptor, AgentRuntime, RuntimeCommandDescriptor,
   SmallModelCompletionRequest,
@@ -12,7 +10,7 @@ import { releaseHarnessProcessExecution, harnessRuntimeStateFile } from "@polyth
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
-import { brokenInstallProbe, harnessBrokenInstallError } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, harnessBrokenInstallError, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
@@ -26,7 +24,6 @@ import { createAntigravityTitleReader } from "./title.ts";
 import { createAntigravitySmallModelRunner } from "./smallModel.ts";
 import { ANTIGRAVITY_WORKER_SOURCE } from "./workerSource.ts";
 
-const exec = promisify(execFile);
 /** The official per-user installers (antigravity.google/docs/cli/install):
  *  `~/.local/bin/agy` on macOS/Linux, `%LOCALAPPDATA%\agy\bin\agy.exe` on
  *  Windows, both SHA-512 checked against the release manifest. */
@@ -63,7 +60,7 @@ const windowsShim = (command: string) => process.platform === "win32" && /\.(?:c
 /** cmd.exe needs a shim path quoted: Node joins a shell command line unquoted. */
 const cliPath = (command: string) => windowsShim(command) ? `"${command}"` : command;
 const metadata = async (binary: { command: string; env: NodeJS.ProcessEnv }, arg: "--version" | "models", cwd: string) =>
-  (await exec(cliPath(binary.command), [arg], { cwd, env: binary.env, timeout: 10_000, maxBuffer: 256 * 1024,
+  (await queryHarnessCli(cliPath(binary.command), [arg], { cwd, env: binary.env, timeout: 10_000, maxBuffer: 256 * 1024,
     shell: windowsShim(binary.command), windowsHide: true,
   })).stdout;
 
@@ -71,7 +68,7 @@ const metadata = async (binary: { command: string; env: NodeJS.ProcessEnv }, arg
  *  home's Google login is valid and never runs a model turn. */
 const antigravityAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
   const binary = await resolveAgyBinary();
-  const output = await exec(cliPath(binary.command), ["models"], {
+  const output = await queryHarnessCli(cliPath(binary.command), ["models"], {
     env: { ...binary.env, ...accountEnv(account) },
     timeout: 60_000,
     maxBuffer: 256 * 1024,

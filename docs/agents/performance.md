@@ -953,7 +953,11 @@ Rules:
   still runs.
 
 Using it today: the git service's `run`, workspace checkpoints
-(`packages/git/src/checkpoints.ts`) and `continuityWorkspace`. Other
-`execFile` call sites still fork from the server; move one when a measurement
-shows it on a hot path. Not measured: the live server after deployment, the
+(`packages/git/src/checkpoints.ts`), `continuityWorkspace`, and every question
+to an installed agent (`queryHarnessCli`: version, sign-in, models). Checking
+all agents starts about 17 programs in one go; from the live server that was a
+pause of 0.4–1.0 s, 18 of them in one night (2026-12-26). One real round in a
+900 MB test process held the thread 81 ms at most before and 12 ms after, with
+the same answers. Other `execFile` call sites still fork from the server; move
+one when a measurement shows it on a hot path. Not measured: the live server after deployment, the
 Desktop app (the helper starts there through `ELECTRON_RUN_AS_NODE`), Windows.

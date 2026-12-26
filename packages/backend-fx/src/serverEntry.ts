@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { registerAcpProfile, type AcpProfile } from "@polyth/backend-acp";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/backend-acp/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/backend-acp/executable-discovery";
 import type { ServerPackageHost } from "@polyth/plugins";
-const exec = promisify(execFile);
 
 const resolveFxBinary = async () => {
     const report = await discoverHarnessExecutable(process.env.POLYTH_FX_BIN?.trim() || "fx");
@@ -41,7 +38,7 @@ export default function registerPackage(host: ServerPackageHost) {
                 const { command, launcher, env } = await resolveFxBinary();
                 profile.command = command;
                 profile.env = env;
-                const version = (await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
+                const version = (await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
                     // Found but not starting is a broken install, which reinstalling repairs.
                     .catch((error: unknown) => { throw harnessBrokenInstallError(launcher, error) ?? error; })).stdout.trim();
                 // Installation alone is not proof of authentication. The profile is

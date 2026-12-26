@@ -6,12 +6,10 @@
 // That is still a process spawn, so it is cached and deduped here rather than
 // run per `models()` call. A live session's query is always preferred by the
 // runtime; this path only serves a cold composer.
-import { execFile } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
-import { promisify } from "node:util";
 import type { ModelDescriptor } from "@polyth/contracts";
-import { discoverHarnessExecutable, windowsCmdShimTarget } from "@polyth/harness-runtime/executable-discovery";
+import { discoverHarnessExecutable, windowsCmdShimTarget, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import type { ModelInfo, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 type ClaudeQueryFactory = (input: {
@@ -134,7 +132,6 @@ type ClaudeCliVersion = readonly [number, number, number];
 export const CLAUDE_MCP_STDIN_MIN_VERSION = [2, 1, 326] as const;
 export const CLAUDE_PLUGIN_STDIN_MIN_VERSION = [2, 1, 261] as const;
 const CLAUDE_VERSION_PROBE_TIMEOUT_MS = 3_000;
-const execCliVersion = promisify(execFile);
 const versionCache = new Map<string, Promise<ClaudeCliVersion | undefined>>();
 
 const parseClaudeVersion = (output: string | undefined): ClaudeCliVersion | undefined => {
@@ -164,7 +161,7 @@ const probeClaudeVersion = async (executable: string): Promise<string | undefine
   try {
     const probe = await versionProbeCommand(executable);
     if (!probe) return undefined;
-    const { stdout } = await execCliVersion(probe.shell ? `"${probe.command}"` : probe.command, ["--version"], {
+    const { stdout } = await queryHarnessCli(probe.shell ? `"${probe.command}"` : probe.command, ["--version"], {
       timeout: CLAUDE_VERSION_PROBE_TIMEOUT_MS,
       maxBuffer: 4096,
       shell: probe.shell,

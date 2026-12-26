@@ -1,14 +1,12 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { ModelDescriptor } from "@polyth/contracts";
 import {
   discoverHarnessExecutable,
   harnessBrokenInstallError,
   harnessExecutableChildEnv,
   harnessInstallBrokenOf,
+  queryHarnessCli,
 } from "@polyth/harness-runtime/executable-discovery";
 
-const exec = promisify(execFile);
 const ANSI = /\x1b\[[0-?]*[ -\/]*[@-~]/g;
 
 export interface CommandCodeStatus {
@@ -73,7 +71,7 @@ const run = async (command: string | CommandCodeCli, args: string[], cwd?: strin
   const env = { ...await harnessExecutableChildEnv(command), ...accountEnv };
   const shim = process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
   // cmd.exe needs the shim path quoted: Node joins a shell command line unquoted.
-  const { stdout, stderr } = await exec(shim ? `"${command}"` : command, args, {
+  const { stdout, stderr } = await queryHarnessCli(shim ? `"${command}"` : command, args, {
     cwd,
     env,
     timeout,

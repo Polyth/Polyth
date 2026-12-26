@@ -1,19 +1,16 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import type { HarnessRegistry, RuntimeEvent } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { classifyDshPromptFailure, dshFailedMcpServer } from "./failures.ts";
 import { canonicalDshModelId, dshModelIdCodec } from "./models.ts";
 import { latestPromptUsage, listNativeSessions, promptRecordedSince, readNativeDialogue, readNativeSession, resolveDshHome, zstdAvailable } from "./nativeLog.ts";
-const exec = promisify(execFile);
 
 const NPM_PACKAGE = "@deepseek-ai/dsh";
 /** A file in this package's `assets/` folder. The Desktop app bundles the
@@ -44,7 +41,7 @@ export const resolveDshBinary = async (): Promise<{ command: string; version: st
     if (!report.hit) throw Object.assign(new Error("DeepSeek Harness (dsh) was not found"), { code: "not-installed" });
     const command = report.hit.executablePath;
     const env = await harnessExecutableChildEnv(command);
-    const version = (await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 10_000, maxBuffer: 4096, env, shell: windowsShim(command) })
+    const version = (await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 10_000, maxBuffer: 4096, env, shell: windowsShim(command) })
         .catch((error: unknown) => {
             verified.delete(command);
             // Found but not starting is a broken install, which reinstalling repairs.
@@ -52,7 +49,7 @@ export const resolveDshBinary = async (): Promise<{ command: string; version: st
         })).stdout.trim();
     if (!DSH_VERSION.test(version)) throw Object.assign(new Error(`${command} is not DeepSeek Harness`), { code: "not-installed" });
     if (verified.get(command) !== version) {
-        const help = await exec(windowsShim(command) ? `"${command}"` : command, ["--help"], { timeout: 10_000, maxBuffer: 64 * 1024, env, shell: windowsShim(command) })
+        const help = await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--help"], { timeout: 10_000, maxBuffer: 64 * 1024, env, shell: windowsShim(command) })
             .then(({ stdout, stderr }) => `${stdout}\n${stderr}`, () => "");
         if (!/DeepSeek Harness/i.test(help)) throw Object.assign(new Error(`${command} is not DeepSeek Harness`), { code: "not-installed" });
         verified.set(command, version);

@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { promisify } from "node:util";
 import type { HarnessProvider, HarnessRegistry, HarnessVersionStore, SmallModelCompletionRequest } from "@polyth/contracts";
 import { releaseHarnessProcessExecution, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv, windowsCmdShimTarget } from "@polyth/harness-runtime/executable-discovery";
@@ -11,7 +10,7 @@ import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-a
 import { execRemoteHarness, probeRemoteHarness, readRemoteFileBytes, remoteHarnessLaunch, remoteHarnessPlacement, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
 import { createRemoteWorkspace } from "@polyth/harness-runtime/remote-workspace";
 import { restrictingRulesFromSettings, type WorkspacePolicyRules } from "@polyth/permissions/workspace-policy";
-import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -26,13 +25,12 @@ import { createClaudeProvisioner } from "./provisioner.ts";
 import { createClaudeSmallModelRunner } from "./smallModel.ts";
 import { claudeAcceptsPrivateFile, forgetClaudeSideFiles, takeClaudeSideFiles } from "./privateHistory.ts";
 import { claudeProjectsDir, findClaudeTranscript, isClaudeBookkeepingLine, listClaudeSessions, readClaudeSession } from "./history.ts";
-const exec = promisify(execFile);
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 /** Local report commands. A shim left on `cmd.exe` gets its path quoted: the
  *  shell joins the argv unquoted, so `C:\Users\Jane Doe\…` would split. */
 const execCli = (command: string, args: string[], options: { timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv }) => {
     const shell = windowsShim(command);
-    return exec(shell ? `"${command}"` : command, args, { ...options, shell, windowsHide: true });
+    return queryHarnessCli(shell ? `"${command}"` : command, args, { ...options, shell, windowsHide: true });
 };
 // Optional SDK is loaded only by this package, never a server boot prerequisite.
 const loadSdk = () => import("@anthropic-ai/claude-agent-sdk");

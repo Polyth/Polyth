@@ -1,13 +1,11 @@
-import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { HarnessRegistry, RuntimeEvent } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import type { AcpClientMethodTranslator } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -18,7 +16,6 @@ import { listVibeSessions, readVibeDialogue, resolveVibeHome } from "./nativeSes
 import { readVibeSignIn } from "./signIn.ts";
 import { vibeNativeToolName } from "./toolNames.ts";
 import { createVibeTurnUsageTracker } from "./usage.ts";
-const exec = promisify(execFile);
 
 /** Mistral's installer: uv (installed first when missing) or Homebrew. */
 export const VIBE_INSTALLER = { posix: "https://mistral.ai/vibe/install.sh", posixShell: "bash" } as const;
@@ -91,7 +88,7 @@ export const parseVibeAcpVersion = (output: string): string | undefined =>
 
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 const run = (command: string, args: string[], env: NodeJS.ProcessEnv, timeout: number) =>
-    exec(windowsShim(command) ? `"${command}"` : command, args, { timeout, maxBuffer: 64 * 1024, env, shell: windowsShim(command) });
+    queryHarnessCli(windowsShim(command) ? `"${command}"` : command, args, { timeout, maxBuffer: 64 * 1024, env, shell: windowsShim(command) });
 
 /** Last resolved executable, for the synchronous sign-in command. */
 let knownVibeAcpCommand: string | undefined;

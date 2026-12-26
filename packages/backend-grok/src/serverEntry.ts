@@ -1,13 +1,11 @@
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { HarnessRegistry } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 
 /** xAI's per-user installers: `~/.grok/bin` on macOS/Linux, and on Windows
@@ -15,7 +13,6 @@ import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 export const GROK_INSTALLER = { posix: "https://x.ai/cli/install.sh", windowsPowerShell: "https://x.ai/cli/install.ps1" } as const;
 const GROK_INSTALL = vendorScriptInstallCommand(GROK_INSTALLER, process.platform);
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
-const exec = promisify(execFile);
 
 /** Last resolved executable, for the synchronous sign-in command. */
 let knownGrokCommand: string | undefined;
@@ -80,7 +77,7 @@ export function parseGrokModelsStatus(output: { stdout: string; stderr: string; 
 
 /** `grok models` never runs a model turn; a launch failure is never "signed out". */
 const readGrokModelsStatus = async (command: string, env: NodeJS.ProcessEnv, launcher = command): Promise<HarnessAccountStatus> =>
-    exec(windowsShim(command) ? `"${command}"` : command, ["models"], {
+    queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["models"], {
         timeout: 20_000,
         maxBuffer: 64 * 1024,
         env,
@@ -133,7 +130,7 @@ export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredA
                 // fresh login (or an expired one) is seen without waiting for
                 // the 60 s/5 min discovery lifetimes.
                 const [version, status] = await Promise.all([
-                    exec(windowsShim(command) ? `"${command}"` : command, ["version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
+                    queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
                         .then(({ stdout, stderr }) => grokComparableVersion(stdout || stderr) || undefined)
                         .catch(() => undefined),
                     readGrokModelsStatus(command, env, launcher),

@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { HarnessRegistry, HarnessVersionStore } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
-import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
@@ -16,7 +14,6 @@ import { createCursorSmallModelRunner } from "./smallModel.ts";
 import { cursorSessionsDir, listCursorSessions, readCursorSession } from "./history.ts";
 import { readCursorAuthReport } from "./authStatus.ts";
 import { classifyCursorPromptFailure } from "./failures.ts";
-const exec = promisify(execFile);
 
 /** The Cursor Agent CLI (`agent`/`cursor-agent`). Grok Build is the separate
  *  `grok` harness (`backend-grok`): a Cursor account can list Grok models it is
@@ -120,7 +117,7 @@ const resolveCursorBinary = async () => {
         const command = report.hit.executablePath;
         const env = await harnessExecutableChildEnv(command);
         try {
-            const version = (await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })).stdout.trim();
+            const version = (await queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })).stdout.trim();
             if (!configured && binary === "agent"
                 && !/cursor-agent/i.test(command)
                 && !/^\d{4}\.\d{2}\.\d{2}(?:-|$)/.test(version)) continue;
@@ -177,7 +174,7 @@ const accountSessionsDir = (account?: ResolvedHarnessAccount) =>
 const cursorAuthReport = async (account?: ResolvedHarnessAccount, binary?: { command: string; env?: NodeJS.ProcessEnv }) => {
     const { command, env } = binary ?? await resolveCursorBinary();
     // A Windows `.cmd` shim runs through the shell, which splits an unquoted path.
-    return readCursorAuthReport(() => exec(windowsShim(command) ? `"${command}"` : command, ["status", "--format", "json"], {
+    return readCursorAuthReport(() => queryHarnessCli(windowsShim(command) ? `"${command}"` : command, ["status", "--format", "json"], {
         timeout: 20_000,
         maxBuffer: 64 * 1024,
         env: { ...env, ...accountEnv(account) },
