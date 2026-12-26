@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SessionProjection } from "@polyth/contracts";
-import { createStore, decodeSnippet, toFtsMatchQuery } from "../src/index.ts";
+import { createStore, decodeSnippet, pendingSessionMigrations, toFtsMatchQuery } from "../src/index.ts";
 
 const freshPath = () => join(mkdtempSync(join(tmpdir(), "polyth-fts-")), "s.db");
 const proj = (over: Partial<SessionProjection> & { id: string }): SessionProjection => ({
@@ -220,4 +220,94 @@ test("searchMessages can be limited to named sessions, the broadened passes too"
   await assert.rejects(store.searchMessages({ q: "shared", sessionIds: ids }), RangeError);
   assert.deepEqual(await found({ q: "shared", sessionIds: ids.slice(0, 200) }), []);
   await store.close();
+});
+
+// Reading every matching message for a common word held the whole server for
+// seconds on a cold disk. The index finds, ranks and scopes; only the messages
+// that are returned are read.
+
+/** Takes away the stored text of the messages holding `word`: a search that
+ *  reads one of them fails. The index still knows their words. */
+function losesText(path: string, word: string): number {
+  // Newer Node versions guard the index's own tables unless told otherwise.
+  const db = new DatabaseSync(path, { defensive: false } as ConstructorParameters<typeof DatabaseSync>[1]);
+  try {
+    return Number(db.prepare("DELETE FROM events_fts_content WHERE c0 LIKE ?").run(`%${word}%`).changes);
+  } finally { db.close(); }
+}
+const filler = "and a long tail of other words that makes the message match less well ".repeat(4);
+
+test("a search reads only the messages it returns", async () => {
+  const path = freshPath();
+  let store = createStore(path);
+  await store.upsertProjection(proj({ id: "best" }));
+  await store.upsertProjection(proj({ id: "rest", projectId: "p2" }));
+  await store.append("best", "user/message", { text: "needle needle" });
+  await store.append("best", "assistant/message", { text: "needle needle needle" });
+  for (let i = 0; i < 40; i += 1) await store.append("rest", "assistant/message", { text: `needle unread ${i} ${filler}` });
+  await store.close();
+  assert.equal(losesText(path, "unread"), 40);
+
+  store = createStore(path);
+  const seqs = async (opts: Parameters<typeof store.searchMessages>[0]) => (await store.searchMessages(opts)).map((hit) => `${hit.sessionId}:${hit.role}`);
+  assert.deepEqual((await seqs({ q: "needle", spaceId: "space-a", limit: 2 })).sort(), ["best:assistant", "best:user"], "the best two of 42");
+  // A narrow scope never reads what lies outside it.
+  assert.deepEqual((await seqs({ q: "needle", projectId: "p1" })).sort(), ["best:assistant", "best:user"], "a project");
+  assert.deepEqual((await seqs({ q: "needle", sessionIds: ["best"] })).sort(), ["best:assistant", "best:user"], "named chats");
+  assert.deepEqual(await seqs({ q: "needle", projectId: "p1", role: "user" }), ["best:user"], "one side of the talk");
+  await store.close();
+});
+
+test("a chat that holds the words between its messages is found without reading the others", async () => {
+  const path = freshPath();
+  let store = createStore(path);
+  await store.upsertProjection(proj({ id: "spread" }));
+  await store.upsertProjection(proj({ id: "half" }));
+  await store.append("spread", "user/message", { text: "time to deploy" });
+  await store.append("spread", "assistant/message", { text: "rollback is ready" });
+  for (let i = 0; i < 20; i += 1) await store.append("half", "assistant/message", { text: `deploy unread ${i}` });
+  await store.close();
+  assert.equal(losesText(path, "unread"), 20);
+
+  store = createStore(path);
+  const hits = await store.searchMessages({ q: "deploy rollback", spaceId: "space-a", broaden: { sessions: 10, scanMessages: 0 } });
+  assert.deepEqual([...new Set(hits.map((hit) => `${hit.sessionId}:${hit.via}`))], ["spread:chat"]);
+  // The chat finder needs no text at all.
+  assert.deepEqual((await store.summaries!({ spaceId: "space-a", find: { text: "deploy" } })).sessions.map((session) => session.id).sort(), ["half", "spread"]);
+  await store.close();
+});
+
+test("the walk over the newest messages lets the server answer others", async () => {
+  const store = createStore(freshPath());
+  await store.upsertProjection(proj({ id: "long" }));
+  for (let i = 0; i < 1000; i += 1) await store.append("long", "assistant/message", { text: `message ${i}` });
+  await store.append("long", "assistant/message", { text: "the OAuthGateway" });
+  let turns = 0, searching = true;
+  const answer = (): void => { turns += 1; if (searching) setImmediate(answer); };
+  setImmediate(answer);
+  assert.deepEqual(await store.searchMessages({ q: "nowhere", spaceId: "space-a", broaden: { sessions: 10, scanMessages: 4000 } }), []);
+  searching = false;
+  assert.ok(turns >= 10, `others were answered ${turns} times while 1,000 messages were read`);
+  // It stops at the first messages that are enough.
+  const hits = await store.searchMessages({ q: "gateway", spaceId: "space-a", broaden: { sessions: 1, scanMessages: 4000 } });
+  assert.deepEqual(hits.map((hit) => [hit.seq, hit.via, typeof hit.time]), [[1001, "substring", "number"]]);
+  await store.close();
+});
+
+test("an existing database gets the search index without a schema step, so no copy is made of it first", async () => {
+  const path = freshPath();
+  const seed = createStore(path);
+  await seed.append("s1", "user/message", { text: "ancient treasure" });
+  await seed.close();
+  const raw = new DatabaseSync(path);
+  raw.exec("DROP INDEX idx_events_fts_keys_row");
+  raw.close();
+  assert.equal(pendingSessionMigrations(path), 0);
+
+  const store = createStore(path);
+  assert.deepEqual((await store.searchMessages({ q: "treasure" })).map((hit) => hit.sessionId), ["s1"]);
+  await store.close();
+  const after = new DatabaseSync(path);
+  assert.ok(after.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_events_fts_keys_row'").get());
+  after.close();
 });

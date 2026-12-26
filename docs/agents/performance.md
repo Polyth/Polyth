@@ -721,6 +721,43 @@ First read of real chats nobody had opened lately, Node 22, median and longest:
 | Rewind markers of twelve chats (a Space's history) | 363, 471 ms | 9, 95 ms |
 | Epoch replacement in a chat with 6,500 events | 99, 1,508 ms | 25, 304 ms |
 
+## Message search (2026-12-26)
+
+Three agent searches at once held the server for 7.3 s. The text index
+(`events_fts`) finds and ranks from its index alone, but it keeps a message's
+chat, number and role beside its whole text. `searchMessages` read them, the
+event row and the chat row for every match before it sorted, and read the 4,000
+newest messages the same way when it looked for a word inside a longer one. All
+of it was one synchronous pass, mostly from disk.
+
+- `idx_events_fts_keys_row` on `events_fts_keys (fts_rowid)` answers which
+  message a hit is, so join the key table and check the scope on indexes. Never
+  filter by `f.session_id`, `f.seq` or `f.role`: that reads the text.
+- Sort by the hidden `rank` column. The index then hands its hits over best
+  first, and only the returned ones have their text, snippet and time read.
+  Sorting by `bm25()` reads every match first.
+- A unary plus before the scope's `IN` list keeps SQLite from trying every chat
+  of the scope for each hit: 125 → 37 ms.
+- The walk over the newest messages reads one text at a time and returns to the
+  event loop after every 100.
+- The index is created when the store opens, not by a numbered migration. It
+  holds no data and an older server works with or without it, while a migration
+  makes the server copy the whole database before it starts (13 GB here).
+
+The real database, 298,000 messages, Node 22, read-only, 40 hits; each page is a
+disk read when nothing is in memory. The order and text of the hits are equal:
+
+| Search | Before | After |
+| --- | --- | --- |
+| `test`, the largest project | 29,176 pages, 172 ms warm | 1,378 pages, 30 ms |
+| `restart`, the largest project | 9,046 pages, 39 ms | 987 pages, 9 ms |
+| `test`, a project of 16 chats | 27,808 pages, 133 ms | 1,231 pages, 48 ms |
+| Walk over the newest 4,000 | 3,750 pages, 27 ms at once | 364 pages, 1.8 ms at once |
+
+A one-letter word still ranks tens of thousands of matches: about 160 ms, was
+440 ms. `messageSearch.test.ts` takes the text of the other matches away, so a
+search that reads one fails.
+
 ## Streaming Markdown: finished blocks are not rendered again (2026-11-17)
 
 `MarkdownDoc` re-parses the whole answer on each streamed flush, and used to

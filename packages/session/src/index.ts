@@ -196,6 +196,12 @@ export function toFtsMatchQuery(raw: string): string {
 }
 
 const SNIPPET_MAX_CHARS = 160;
+/** Full-text hits with the message each one is, read from indexes alone. */
+const FTS_HITS = "events_fts f CROSS JOIN events_fts_keys k ON k.fts_rowid = f.rowid";
+/** Messages the substring walk reads before the server answers others. */
+const SUBSTRING_SCAN_CHUNK = 100;
+/** Lets the server answer everyone else before a long read goes on. */
+const nextTurn = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 /** Statuses of a chat whose work is under way; any other is at rest. */
 const BUSY_SESSION_STATUSES: ReadonlySet<string> = new Set(["working", "reconciling", "waiting", "epoch-pending"]);
 /** 1 when a projection row failed, or rests after a turn (or a start) that
@@ -1593,6 +1599,10 @@ export function createStore(dbPath: string): Store {
       setVersion(v + 1);
     });
   }
+  // Which message a full-text hit is, from the index alone (`searchMessages`).
+  // Not a numbered step: it holds no data and an older server works with or
+  // without it, while a step has the server copy the whole database first.
+  sqliteExec("CREATE INDEX IF NOT EXISTS idx_events_fts_keys_row ON events_fts_keys (fts_rowid)");
 
   // Prepared-statement cache for the fixed queries below (compiled once, then
   // reused). Created only after migrations so no statement predates an ALTER.
@@ -3428,7 +3438,7 @@ export function createStore(dbPath: string): Store {
       if (find.text) {
         const match = toFtsMatchQuery(find.text.slice(0, 200));
         // Every word in one indexed message of the chat.
-        if (match) { conditions.push("session_id IN (SELECT f.session_id FROM events_fts f WHERE events_fts MATCH ?)"); args.push(match); }
+        if (match) { conditions.push(`session_id IN (SELECT k.session_id FROM ${FTS_HITS} WHERE events_fts MATCH ?)`); args.push(match); }
       }
     }
     const limit = Math.min(input.railStatus ? RAIL_STATUS_LIMIT_MAX : 100, Math.max(1, Number.isSafeInteger(input.limit) ? input.limit! : 50));
@@ -5366,36 +5376,47 @@ export function createStore(dbPath: string): Store {
     const terms = searchTerms(opts.q);
     if (!terms.length || only?.length === 0) return [];
     const limit = Math.max(1, Math.min(opts.limit ?? 50, 500));
-    const scoped = opts.spaceId !== undefined || opts.projectId !== undefined;
-    const scopeJoin = scoped ? "JOIN projections p ON p.session_id = f.session_id" : "";
+    // The scope is checked on indexes alone, before any message is read: the
+    // text index keeps a message's chat and role beside its whole text. The
+    // unary plus keeps SQLite from trying every chat of the scope per hit.
+    const owner: string[] = [];
     const scopeWhere: string[] = [];
     const scopeArgs: Array<string | number> = [];
-    if (opts.role) { scopeWhere.push("f.role = ?"); scopeArgs.push(opts.role); }
-    if (only) { scopeWhere.push(`f.session_id IN (${only.map(() => "?").join(",")})`); scopeArgs.push(...only); }
-    if (opts.spaceId !== undefined) { scopeWhere.push("p.space_id = ?"); scopeArgs.push(opts.spaceId); }
-    if (opts.projectId !== undefined) { scopeWhere.push("p.project_id = ?"); scopeArgs.push(opts.projectId); }
+    if (opts.spaceId !== undefined) { owner.push("space_id = ?"); scopeArgs.push(opts.spaceId); }
+    if (opts.projectId !== undefined) { owner.push("project_id = ?"); scopeArgs.push(opts.projectId); }
+    let scopeJoin = "";
+    if (owner.length) {
+      scopeJoin = "CROSS JOIN projections p ON p.session_id = k.session_id";
+      scopeWhere.push(`+p.rowid IN (SELECT rowid FROM projections WHERE ${owner.join(" AND ")})`);
+    }
+    if (only) { scopeWhere.push(`+k.session_id IN (${only.map(() => "?").join(",")})`); scopeArgs.push(...only); }
+    if (opts.role) {
+      scopeJoin += ` ${opts.role === "assistant" ? "CROSS" : "LEFT"} JOIN events a INDEXED BY idx_events_unread
+        ON a.session_id = k.session_id AND a.seq = k.seq AND a.type = 'assistant/message'`;
+      if (opts.role === "user") scopeWhere.push("a.seq IS NULL");
+    }
     type FtsRow = { session_id: string; seq: number; role: string; time: number; marked: string; rank: number };
     // A malformed MATCH can only come from a tokenizer edge case; an empty
     // result is the honest answer rather than a 500 for one keystroke.
     const ftsAll = <T,>(sql: string, args: Array<string | number>): T[] => {
       try {
-        return prep(sql).all(...args) as T[];
+        return prepShaped(sql).all(...args) as T[];
       } catch (error) {
         if (error instanceof Error && /fts5/i.test(error.message)) return [];
         throw error;
       }
     };
-    // The MATCH drives the plan; the PK join only decorates the bounded hit
-    // set with its durable time (the FTS mirror carries no mutable columns).
+    // Ordered by the hidden `rank` column, the text index sorts its hits itself
+    // and hands them over best first, so only the ones that are returned have
+    // their text, snippet and time read.
     const rankedHits = (match: string, extraWhere: string[], extraArgs: Array<string | number>, max: number, via?: "chat"): MessageSearchHit[] =>
-      ftsAll<FtsRow>(`SELECT f.session_id, f.seq, f.role, e.time,
+      ftsAll<FtsRow>(`SELECT k.session_id, k.seq, f.role, e.time,
           snippet(events_fts, 0, '${SNIPPET_OPEN}', '${SNIPPET_CLOSE}', '…', 16) AS marked,
-          bm25(events_fts) AS rank
-        FROM events_fts f
-        JOIN events e ON e.session_id = f.session_id AND e.seq = f.seq
-        ${scopeJoin}
+          f.rank AS rank
+        FROM ${FTS_HITS} ${scopeJoin}
+        CROSS JOIN events e ON e.session_id = k.session_id AND e.seq = k.seq
         WHERE ${["events_fts MATCH ?", ...scopeWhere, ...extraWhere].join(" AND ")}
-        ORDER BY rank LIMIT ?`, [match, ...scopeArgs, ...extraArgs, max]).map((r) => {
+        ORDER BY f.rank LIMIT ?`, [match, ...scopeArgs, ...extraArgs, max]).map((r) => {
         const { snippet, ranges } = decodeSnippet(String(r.marked ?? ""));
         return {
           sessionId: r.session_id,
@@ -5419,14 +5440,15 @@ export function createStore(dbPath: string): Store {
     if (found.size < wanted && terms.length > 1 && terms.every((t) => [...t].length >= 2)) {
       let common: Set<string> | undefined;
       for (const term of terms) {
-        const ids = new Set(ftsAll<{ id: string }>(`SELECT DISTINCT f.session_id AS id FROM events_fts f ${scopeJoin}
+        await nextTurn();
+        const ids = new Set(ftsAll<{ id: string }>(`SELECT DISTINCT k.session_id AS id FROM ${FTS_HITS} ${scopeJoin}
           WHERE ${["events_fts MATCH ?", ...scopeWhere].join(" AND ")} LIMIT 5000`, [ftsTermExpression(term), ...scopeArgs]).map((r) => r.id));
         common = common ? new Set([...common].filter((id) => ids.has(id))) : ids;
         if (!common.size) break;
       }
       const ids = [...(common ?? [])].filter((id) => !found.has(id)).slice(0, wanted - found.size);
       if (ids.length) {
-        const spread = rankedHits(terms.map(ftsTermExpression).join(" OR "), [`f.session_id IN (${ids.map(() => "?").join(",")})`], ids, ids.length * 3, "chat");
+        const spread = rankedHits(terms.map(ftsTermExpression).join(" OR "), [`+k.session_id IN (${ids.map(() => "?").join(",")})`], ids, ids.length * 3, "chat");
         for (const hit of spread) { hits.push(hit); found.add(hit.sessionId); }
       }
     }
@@ -5437,23 +5459,25 @@ export function createStore(dbPath: string): Store {
     const scan = Math.max(0, Math.min(broaden.scanMessages, 20_000));
     if (found.size < wanted && scan > 0 && terms.some((t) => [...t].length >= 3)) {
       const seen = new Set(hits.map((h) => `${h.sessionId}\u0000${h.seq}`));
-      const rows = prep(`SELECT f.session_id, f.seq, f.role, f.text, e.time
-        FROM events_fts f
-        JOIN events e ON e.session_id = f.session_id AND e.seq = f.seq
-        ${scopeJoin}
-        WHERE ${["f.rowid > (SELECT COALESCE(MAX(rowid), 0) FROM events_fts) - ?", ...scopeWhere].join(" AND ")}
-        ORDER BY f.rowid DESC`).all(scan, ...scopeArgs) as Array<{ session_id: string; seq: number; role: string; text: string; time: number }>;
+      const rows = prepShaped(`SELECT k.fts_rowid AS id, k.session_id, k.seq FROM events_fts_keys k ${scopeJoin}
+        WHERE ${["k.fts_rowid > (SELECT COALESCE(MAX(fts_rowid), 0) FROM events_fts_keys) - ?", ...scopeWhere].join(" AND ")}
+        ORDER BY k.fts_rowid DESC`).all(scan, ...scopeArgs) as Array<{ id: number; session_id: string; seq: number }>;
       let added = 0;
-      for (const r of rows) {
+      for (const [index, r] of rows.entries()) {
         if (found.size >= wanted || added >= limit) break;
-        const text = String(r.text ?? "");
-        if (seen.has(`${r.session_id}\u0000${r.seq}`) || !matchesSearchTerms([text], terms)) continue;
+        if (index % SUBSTRING_SCAN_CHUNK === 0) await nextTurn();
+        if (seen.has(`${r.session_id}\u0000${r.seq}`)) continue;
+        const message = prep("SELECT text, role FROM events_fts WHERE rowid = ?").get(r.id) as { text: string; role: string } | undefined;
+        const text = String(message?.text ?? "");
+        if (!message || !matchesSearchTerms([text], terms)) continue;
+        const said = prep("SELECT time FROM events WHERE session_id = ? AND seq = ?").get(r.session_id, r.seq) as { time: number } | undefined;
+        if (!said) continue;
         const { snippet, ranges } = searchExcerpt(text, terms, SNIPPET_MAX_CHARS);
         hits.push({
           sessionId: r.session_id,
           seq: Number(r.seq),
-          role: r.role === "user" ? "user" : "assistant",
-          time: Number(r.time),
+          role: message.role === "user" ? "user" : "assistant",
+          time: Number(said.time),
           snippet,
           ranges,
           rank: 0,
