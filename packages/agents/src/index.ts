@@ -567,7 +567,7 @@ export interface ScheduleTask {
   /** Keep the rolling session's prompt cache warm between scheduled wakes. */
   keepWarm?: "off" | "auto";
   /** `auto`: the person never picks a conversation; Polyth chooses by time,
-   *  context and a small-model topic check (`autoThreadDecision`). */
+   *  context and what a small model said of earlier messages' subjects. */
   conversations?: "auto";
   /** Keep-alives sent, newest last (last 24 h). */
   warmPings?: number[];
@@ -708,7 +708,10 @@ export const ROUTE_FAILURE_CODES: ReadonlySet<string> = new Set([
 /** Start refusals that pass by themselves: the session's runtime is being
  *  replaced after a restart and nothing was sent. */
 export const START_RETRY_CODES: ReadonlySet<string> = new Set(["epoch-pending"]);
-const DEFAULT_START_RETRY_DELAYS_MS: readonly number[] = [15_000, 90_000];
+// Most replacements take a second or two; the last tries are for a slow one.
+const DEFAULT_START_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 15_000, 85_000];
+/** Wake scripts at work at once; the others wait for one to end. */
+const MAX_WAKE_SCRIPTS = 4;
 const startRetryable = (error: unknown): boolean => {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && START_RETRY_CODES.has(code);
@@ -2851,10 +2854,30 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     });
   };
 
+  let scriptsAtWork = 0;
+  const scriptsWaiting: Array<() => void> = [];
+  /** `opts.runScript`, a bounded number at once. */
+  const runScript = async (...args: Parameters<NonNullable<typeof opts.runScript>>): Promise<WakeScriptResult> => {
+    if (!opts.runScript) return { ok: false, error: "wake scripts are not available" };
+    // A script that ends hands its place to the one that waited longest.
+    if (scriptsAtWork >= MAX_WAKE_SCRIPTS) await new Promise<void>((resolve) => { scriptsWaiting.push(resolve); });
+    else scriptsAtWork += 1;
+    try {
+      return await opts.runScript(...args);
+    } finally {
+      const next = scriptsWaiting.shift();
+      if (next) next();
+      else scriptsAtWork -= 1;
+    }
+  };
+
+  /** Fire what is due. Agents do not wait for one another: neither for a
+   *  script nor for a slow start. Resolves once every start was admitted. */
   const flushEvents = async (): Promise<number> => {
     const t0 = now();
-    let fired = 0;
-    for (const task of tasks) {
+    const starts: Promise<void>[] = [];
+    const flushTask = async (task: ScheduleTask): Promise<number> => {
+      let fired = 0;
       for (const trigger of task.eventTriggers ?? []) {
         // Stopped: the waiting events stay saved for after start().
         if (paused()) return fired;
@@ -2901,9 +2924,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         let note: string | undefined = heldCount ? heldNote(heldCount) : undefined;
         if (trigger.script) {
           // A script decides; anything but an explicit "run" leaves the agent asleep.
-          const scripted: WakeScriptResult = opts.runScript
-            ? await opts.runScript(task, trigger.script, result.events)
-            : { ok: false, error: "wake scripts are not available" };
+          const scripted = await runScript(task, trigger.script, result.events);
           if (paused()) {
             // Stopped while the script ran: its events wait for after start(),
             // with any that arrived meanwhile, saved so a shutdown keeps them
@@ -2955,11 +2976,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           continue;
         }
         logEvent(task, { at: t0, triggerId: trigger.id, outcome: "fired", count });
-        await fire(task, task, { trigger: "event", events: result.events, chainDepth, ...(note ? { note } : {}) });
+        starts.push(fire(task, task, { trigger: "event", events: result.events, chainDepth, ...(note ? { note } : {}) }));
         fired += 1;
       }
-    }
-    armEvents();
+      return fired;
+    };
+    const fired = (await Promise.all([...tasks].map(flushTask))).reduce((sum, count) => sum + count, 0);
+    if (!paused()) armEvents();
+    await Promise.all(starts);
     return fired;
   };
 
@@ -3433,8 +3457,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         && (t.source !== "loop-file" || t.trustState === "trusted-current-version")
         && t.nextRunAt !== null && t.nextRunAt <= t0);
       let fired = 0;
+      // Started together: each is marked as running before the next is looked
+      // at, and none waits for another's session to be admitted.
+      const starts: Promise<void>[] = [];
       for (const t of due) {
-        if (paused()) return fired;
         const late = missedBy(t, t0);
         if (late && t.catchUp === "skip") {
           skipMissed(t, t0);
@@ -3455,13 +3481,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           save();
           continue;
         }
-        await fire(t, t, { trigger: "schedule", ...(late ? { late: true } : {}) });
+        starts.push(fire(t, t, { trigger: "schedule", ...(late ? { late: true } : {}) }));
         fired += 1;
       }
       // Heartbeats: light checks inside the rolling conversation. A beat
       // missed while Polyth was down is not caught up; the next one is.
       for (const t of tasks) {
-        if (paused()) return fired;
         if (!t.heartbeat || typeof t.nextBeatAt !== "number" || t.nextBeatAt > t0 || !wakeable(t)) continue;
         const overBudget = budgetExceeded(t, t0);
         if (overBudget) {
@@ -3478,9 +3503,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           save();
           continue;
         }
-        await fire(t, t, { trigger: "heartbeat" });
+        starts.push(fire(t, t, { trigger: "heartbeat" }));
         fired += 1;
       }
+      await Promise.all(starts);
       return fired;
     },
     preview(cadence, count = 5, until) {

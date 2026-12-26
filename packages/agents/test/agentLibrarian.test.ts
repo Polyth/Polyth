@@ -280,32 +280,42 @@ test("only the person's message gets the newest report of the conversation it le
   task.history!.unshift(said("r3", "s1", clock.now, "And three?"));
   librarian.runStarted(task, "s1", clock.now);
   librarian.runStarted(task, "s4", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  librarian.digestSoon(task, "s1");
+  await flush();
   const told = (await librarian.handover(task, "s4", "s1", true))!;
   assert.deepEqual([told.capsule, told.report], ["From the model", "Report r3"], "beside a model's summary too");
   assert.equal(model.calls.length, 1);
 });
 
-test("handover with wait asks the model first", async (t) => {
+test("a handover never asks the model; the summary it is asked for afterwards serves the next one", async (t) => {
   const { librarian, model, task } = leftConversation(t);
-  assert.match((await librarian.handover(task, "s2"))!.capsule, /Book the train/, "without it nobody waits");
+  assert.match((await librarian.handover(task, "s2"))!.capsule, /Book the train/);
+  assert.match((await librarian.handover(task, "s2", "s1", true))!.capsule, /Book the train/, "nor for a person");
   assert.equal(model.calls.length, 0);
-  assert.equal((await librarian.handover(task, "s2", undefined, true))!.capsule, "From the model");
+  librarian.digestSoon(task, "s1");
+  librarian.digestSoon(task, "s1");
+  await flush();
+  assert.equal(model.calls.length, 1, "once");
+  assert.equal((await librarian.handover(task, "s2", "s1", true))!.capsule, "From the model");
+  librarian.digestSoon(task, "s1");
+  assert.equal(model.calls.length, 1, "one that is summarised is left alone");
 });
 
-test("handover with wait returns the deterministic capsule when the model times out", async (t) => {
+test("a handover is there while the model hangs, and a late summary is still kept", async (t) => {
   const { cells, librarian, model, task } = leftConversation(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let late!: (text: string) => void;
   model.reply = () => new Promise((resolve) => { late = resolve; });
-  const waiting = librarian.handover(task, "s2", "s1", true);
+  librarian.digestSoon(task, "s1");
   const ticking = librarian.tick([task]);
   await flush();
   assert.equal(model.calls.length, 1, "the tick does not ask a second time for the same cell");
-  t.mock.timers.tick(DIGEST_TIMEOUT_MS);
-  const handed = (await waiting)!;
-  await ticking;
+  const handed = (await librarian.handover(task, "s2", "s1", true))!;
   assert.match(handed.capsule, /Book the train/);
   assert.deepEqual(handed.threads, []);
+  t.mock.timers.tick(DIGEST_TIMEOUT_MS);
+  await ticking;
+  await flush();
   assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.digestAttempts], ["closed", 1]);
   late(answer("Late but good"));
   await flush();
@@ -517,9 +527,11 @@ test("without a small model no attempt or call is used up, and it is tried in an
   const { cells, clock, librarian, model, task } = leftConversation(t);
   model.reply = async () => undefined;
   assert.match((await librarian.handover(task, "s2", "s1", true))!.capsule, /Book the train/);
+  librarian.digestSoon(task, "s1");
+  await flush();
   const cell = cells.get("a1", "s1")!;
   assert.deepEqual([cell.state, cell.digestAttempts, cell.digestNextAt], ["closed", 0, clock.now + 60 * MINUTE]);
-  await librarian.handover(task, "s2", "s1", true);
+  librarian.digestSoon(task, "s1");
   await librarian.tick([task]);
   assert.equal(model.calls.length, 1, "a waiting person does not bring it forward");
   const day = new Date(clock.now).toISOString().slice(0, 10);
@@ -726,6 +738,7 @@ function remembering() {
       saved.push(...records);
       return { refused: [], failed: state.saveFails ? records.map((_, index) => index) : [] };
     },
+    reader: async () => undefined,
     recall: async () => undefined,
     episodes: async () => [],
     months: async () => [],

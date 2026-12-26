@@ -38,8 +38,8 @@ export type AgentFreshReason =
   | "unavailable"
   /** There was nothing to continue. */
   | "none"
-  /** Automatic conversations: the small model judged that the person's
-   *  message starts a new subject. */
+  /** Automatic conversations: that session went over to another subject and
+   *  then was quiet for `BIG_CELL_IDLE_MS`. */
   | "topic-changed";
 
 /** A fresh agent continues the session of its newest exchange this long
@@ -59,33 +59,14 @@ export const BIG_CELL_IDLE_MS = 60 * 60_000;
 
 /** How an agent's conversations are chosen. `manual` (absent): the person
  *  may pick continue, new, close or an older conversation; `auto`: they never
- *  pick, Polyth decides by time, context and a small-model topic check. */
+ *  pick, Polyth decides by time and context. A small model checks each message's
+ *  subject after it was sent (`ThreadSession.mixed`), never before. */
 export type AgentConversations = "manual" | "auto";
 
-/** Automatic conversations: a quiet conversation may still be continued this
- *  long after it moved, when the small model says the message is on its
- *  subject. Past the ordinary follow-up window, nothing continues without
- *  that yes. Not for an agent with a cell budget: past that window its next
- *  session starts from the summary instead. */
-export const AUTO_RECALL_WINDOW_MS = 7 * 24 * 60 * 60_000;
-
-/** What the small model said about a message and the conversation it would
- *  continue: `same` subject, a `new` one, or nothing usable (`unknown`: no
- *  small model, a failure, a refusal or an unparsable answer). */
+/** What the small model said about a message and the conversation it went
+ *  to: `same` subject, a `new` one, or nothing usable (`unknown`: no small
+ *  model, a failure, a refusal or an unparsable answer). */
 export type TopicVerdict = "same" | "new" | "unknown";
-
-/** Automatic conversations: the run's decision once the small model has
- *  judged a continue the rules allowed (with `AUTO_RECALL_WINDOW_MS` as the
- *  follow-up window). Inside the ordinary window, only a clear `new` starts a
- *  new conversation; past it, only a clear `same` keeps the old one. */
-export function autoThreadDecision(
-  decision: ThreadDecision,
-  input: { lapsed: boolean; verdict: TopicVerdict },
-): ThreadDecision {
-  if (!decision.continue) return decision;
-  if (input.lapsed) return input.verdict === "same" ? decision : { continue: false, reason: "idle" };
-  return input.verdict === "new" ? { continue: false, reason: "topic-changed" } : decision;
-}
 
 /** The parts of a run record the decision reads. */
 export interface ThreadRun {
@@ -143,6 +124,10 @@ export interface ThreadSession {
   baseTokens?: number;
   /** The person made the agent forget it. */
   forgotten?: boolean;
+  /** Automatic conversations: the small model found that a message sent into
+   *  it began another subject, so it is left after the shorter quiet time. A
+   *  quick follow-up still finds what it answers. */
+  mixed?: boolean;
 }
 
 /** Where the person's message waiting for a run in progress goes, fixed when
@@ -204,8 +189,6 @@ export interface ThreadInput {
    *  only existence, archive state and purpose are checked, never the
    *  follow-up window, the instructions key or the occupancy. */
   resume?: boolean;
-  /** A fresh agent's follow-up window (default `FOLLOW_UP_WINDOW_MS`). */
-  followUpWindowMs?: number;
   /** The message waited for a run: its quiet time was judged when it queued. */
   waited?: boolean;
   /** Agents whose sessions leave a summary for the next one
@@ -226,13 +209,13 @@ const growthOf = (session: ThreadSession | undefined): number => {
 
 /** How long after its last exchange a session is still gone on in, unless the
  *  person asks for it; undefined: however long. */
-export function idleLimit(input: Pick<ThreadInput, "mode" | "candidate" | "session" | "whenFull" | "followUpWindowMs" | "cellBudgetTokens">): number | undefined {
+export function idleLimit(input: Pick<ThreadInput, "mode" | "candidate" | "session" | "whenFull" | "cellBudgetTokens">): number | undefined {
   const rolling = input.mode === "rolling";
   const budgeted = input.cellBudgetTokens !== undefined;
   // One that compacts keeps its one conversation.
   if (rolling && (!budgeted || input.whenFull === "compact")) return undefined;
-  const big = budgeted && !input.candidate?.running && growthOf(input.session) >= BIG_CELL_TOKENS;
-  return big ? BIG_CELL_IDLE_MS : input.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS;
+  const big = budgeted && growthOf(input.session) >= BIG_CELL_TOKENS;
+  return !input.candidate?.running && (big || input.session?.mixed) ? BIG_CELL_IDLE_MS : FOLLOW_UP_WINDOW_MS;
 }
 
 /** Continue a session or start a new one, and why. The same rules serve the
@@ -282,7 +265,7 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   if (full && !compacting) return { continue: false, reason: "context-full" };
   const limit = input.continuation === "auto" && !input.resume && !input.waited && !input.closing ? idleLimit(input) : undefined;
   if (limit !== undefined && input.now - candidate.at > limit) {
-    return { continue: false, reason: "idle" };
+    return { continue: false, reason: session.mixed && input.now - candidate.at <= FOLLOW_UP_WINDOW_MS ? "topic-changed" : "idle" };
   }
   // A compaction may have summarised the charter away: repeat it. A rolling
   // agent also repeats it when the occupancy is unknown.

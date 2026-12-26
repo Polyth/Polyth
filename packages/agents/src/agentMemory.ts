@@ -130,6 +130,13 @@ export interface ForgetPlan {
   note(monthIds: string[]): boolean;
 }
 
+/** An agent's memory, open: what it holds is told at once. */
+export interface AgentMemoryReader {
+  /** As `AgentMemory.recall`. Undefined also when the memory was turned off or
+   *  erased since it was opened. */
+  recall(intent: string, limits: RecallLimits): AgentRecalled[] | undefined;
+}
+
 export interface AgentMemory {
   /** The agent may have a memory: one owner, and the package is there. */
   serves(task: ScheduleTask): boolean;
@@ -161,6 +168,10 @@ export interface AgentMemory {
   sourceDeleted(task: ScheduleTask, sessionId: string): Promise<boolean>;
   /** Take a record that another now stands for out of recall. */
   retire(task: ScheduleTask, id: string, revision: number): Promise<boolean>;
+  /** Open the agent's memory for a run. A run begins this when it starts and
+   *  recalls with it right before it sends, without waiting for one that is
+   *  still being opened. Undefined when it may not be read; never rejects. */
+  reader(task: ScheduleTask): Promise<AgentMemoryReader | undefined>;
   /** Active records that bear on `intent`, the best first; empty when none does. */
   recall(task: ScheduleTask, intent: string, limits: RecallLimits): Promise<AgentRecalled[] | undefined>;
   /** Active records of every kind that bear on `q`, the best first, at most 8. */
@@ -434,6 +445,61 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
     return (writing ? mode === "auto" : mode !== "off") ? access : undefined;
   };
   type Access = NonNullable<Awaited<ReturnType<typeof open>>>;
+
+  const recallFrom = (access: Access, task: ScheduleTask, intent: string, limits: RecallLimits): AgentRecalled[] | undefined => {
+    try {
+      const { store, scope } = access;
+      if (!serves(task) || erasedNow(task) || store.getPolicy(scope).mode === "off") return undefined;
+      const q = intent.trim();
+      const own = limits.sessionId ? cellTag(limits.sessionId) : undefined;
+      const told = new Set((limits.toldOf ?? []).map(cellTag));
+      const forgot = ofForgotten(limits.forgotten ?? new Set());
+      const accept = (record: StoredListItem): boolean =>
+        !forgot({ sessionId: valueOf(record.tags, "cell"), sources: sourcesOf(record.tags) }) && !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
+        && !(kindOf(record.tags) !== "fact" && record.tags.some((tag) => told.has(tag)));
+      const isFact = (record: StoredListItem): boolean => kindOf(record.tags) === "fact";
+      // Apart, so a long list of facts leaves the summaries their places.
+      const found = limits.factChars ? [
+        ...store.search(scope, { q, accept: (record) => isFact(record) && accept(record), fill: { limit: FACTS_LIMIT, take: isFact } }).items,
+        ...store.search(scope, { q, limit: limits.records, accept: (record) => !isFact(record) && accept(record) }).items,
+      ] : store.search(scope, { q, limit: limits.records, accept }).items;
+      const recalled: AgentRecalled[] = [];
+      let left = limits.bytes;
+      let factsLeft = limits.factChars ?? 0;
+      for (const { id } of found) {
+        const record = store.get(scope, id);
+        if (!record || record.lifecycle !== "active") continue;
+        const kind = kindOf(record.tags);
+        let body = cleaned(record.body);
+        if (limits.factChars && kind === "fact") {
+          // Half an item of a list misleads: a fact comes whole or not at all.
+          if (body.length > factsLeft) continue;
+          factsLeft -= body.length;
+        } else {
+          if (left < LEAST_BYTES) continue;
+          body = cutBytes(body, left);
+          left -= Buffer.byteLength(body);
+        }
+        recalled.push({
+          id: record.id, revision: record.revision, title: record.title, body, at: record.updatedAt, kind,
+          ...(kind === "thread" && record.tags.includes("closed") ? { closed: true } : {}),
+        });
+      }
+      return recalled;
+    } catch (error) {
+      warn(error);
+      return undefined;
+    }
+  };
+  const reader: AgentMemory["reader"] = async (task) => {
+    try {
+      const access = await open(task, false);
+      return access && { recall: (intent, limits) => recallFrom(access, task, intent, limits) };
+    } catch (error) {
+      warn(error);
+      return undefined;
+    }
+  };
 
   const create = ({ store, scope }: Access, task: ScheduleTask, record: AgentRecordInput): "kept" | "refused" => {
     const body = cleaned(record.body);
@@ -939,52 +1005,8 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMem
       }
     },
 
-    async recall(task, intent, limits) {
-      try {
-        const q = intent.trim();
-        const access = await open(task, false);
-        if (!access) return undefined;
-        const { store, scope } = access;
-        const own = limits.sessionId ? cellTag(limits.sessionId) : undefined;
-        const told = new Set((limits.toldOf ?? []).map(cellTag));
-        const forgot = ofForgotten(limits.forgotten ?? new Set());
-        const accept = (record: StoredListItem): boolean =>
-          !forgot({ sessionId: valueOf(record.tags, "cell"), sources: sourcesOf(record.tags) }) && !limits.shown?.has(recallKey(record)) && !(own && record.tags.includes(own))
-          && !(kindOf(record.tags) !== "fact" && record.tags.some((tag) => told.has(tag)));
-        const isFact = (record: StoredListItem): boolean => kindOf(record.tags) === "fact";
-        // Apart, so a long list of facts leaves the summaries their places.
-        const found = limits.factChars ? [
-          ...store.search(scope, { q, accept: (record) => isFact(record) && accept(record), fill: { limit: FACTS_LIMIT, take: isFact } }).items,
-          ...store.search(scope, { q, limit: limits.records, accept: (record) => !isFact(record) && accept(record) }).items,
-        ] : store.search(scope, { q, limit: limits.records, accept }).items;
-        const recalled: AgentRecalled[] = [];
-        let left = limits.bytes;
-        let factsLeft = limits.factChars ?? 0;
-        for (const { id } of found) {
-          const record = store.get(scope, id);
-          if (!record || record.lifecycle !== "active") continue;
-          const kind = kindOf(record.tags);
-          let body = cleaned(record.body);
-          if (limits.factChars && kind === "fact") {
-            // Half an item of a list misleads: a fact comes whole or not at all.
-            if (body.length > factsLeft) continue;
-            factsLeft -= body.length;
-          } else {
-            if (left < LEAST_BYTES) continue;
-            body = cutBytes(body, left);
-            left -= Buffer.byteLength(body);
-          }
-          recalled.push({
-            id: record.id, revision: record.revision, title: record.title, body, at: record.updatedAt, kind,
-            ...(kind === "thread" && record.tags.includes("closed") ? { closed: true } : {}),
-          });
-        }
-        return recalled;
-      } catch (error) {
-        warn(error);
-        return undefined;
-      }
-    },
+    reader,
+    recall: async (task, intent, limits) => (await reader(task))?.recall(intent, limits),
 
     async find(task, q, limit) {
       try {

@@ -282,9 +282,11 @@ test("a full rolling session is compacted when the agent asks for it, and the co
   });
   await agents.runNow(agent.id);
   await settled(agent.id);
+  assert.deepEqual(compacted, ["ses1"], "compacted once the run that filled it ended, not when the next one starts");
   await agents.runNow(agent.id);
+  assert.equal(sent.length, 2);
   await settled(agent.id);
-  assert.deepEqual(compacted, ["ses1"], "the second run compacts instead of rotating");
+  assert.equal(compacted.length, 2, "this session stays as full");
   assert.equal(sent[1]!.sessionId, "ses1");
   assert.match(sent[1]!.text, /^You keep the build green\./, "after compaction the charter is repeated");
 

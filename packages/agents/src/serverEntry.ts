@@ -111,13 +111,10 @@ import {
   validateRunAttachments,
 } from "./index.ts";
 import {
-  AUTO_RECALL_WINDOW_MS,
-  autoThreadDecision,
   contextModeOf,
   exchangeAt,
   followUpRun,
   DEFAULT_CELL_BUDGET_TOKENS,
-  FOLLOW_UP_WINDOW_MS,
   idleLimit,
   threadDecision,
   type AgentContinuation,
@@ -127,7 +124,6 @@ import {
   type ThreadInput,
   type ThreadSession,
   type ThreadTarget,
-  type TopicVerdict,
 } from "./agentThread.ts";
 import {
   parseTopicVerdict,
@@ -392,7 +388,7 @@ export interface AgentThreadChoice {
  *  conversation, which may have moved on while the message waited. */
 export async function chooseThread(
   task: ScheduleTask,
-  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number; closing?: boolean },
+  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; closing?: boolean },
   sessionOf: ThreadSessionReader,
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
@@ -451,7 +447,6 @@ export async function chooseThread(
     ...(resume ? { resume: true } : {}),
     ...(waited ? { waited: true } : {}),
     ...(input.closing ? { closing: true } : {}),
-    ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
     // Only a session that leaves a summary may be left early.
     ...(keepsCells(task) ? { cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS } : {}),
   };
@@ -521,18 +516,21 @@ export async function agentFollowUp(task: ScheduleTask, sessionOf: ThreadSession
   return { sessionId: decision.sessionId, at, until: idleAfterMs !== undefined ? at + idleAfterMs : null };
 }
 
-/** A run waits this long for its memory at most. */
-const RECALL_TIMEOUT_MS = 3_000;
+/** What `work` answers without being waited for: an answer that is there, or
+ *  comes within this turn of the event loop. Undefined when it is still to
+ *  come. Only for work that never rejects. A run's start uses it for all that
+ *  helps the run but is not needed to begin it. */
+const atOnce = <T>(work: Promise<T>): Promise<{ value: T } | undefined> => Promise.race([
+  work.then((value) => ({ value })),
+  new Promise<undefined>((resolve) => { setImmediate(resolve, undefined); }),
+]);
 
-/** `work`, unless the run is cancelled first: then it rejects, and whatever
- *  `work` answers later is ignored. */
-const unlessCancelled = <T>(work: Promise<T>, cancel: AbortSignal | undefined): Promise<T> =>
-  cancel ? new Promise<T>((resolve, reject) => {
-    const stop = (): void => reject(cancel.reason);
-    if (cancel.aborted) stop();
-    else cancel.addEventListener("abort", stop, { once: true });
-    work.then(resolve, reject).finally(() => cancel.removeEventListener("abort", stop));
-  }) : work;
+/** Sessions remembered for their next run; the oldest are let go of past this many. */
+const NOTED_SESSIONS = 500;
+const noteSession = (noted: Set<string>, sessionId: string): void => {
+  noted.add(sessionId);
+  if (noted.size > NOTED_SESSIONS) noted.delete(noted.values().next().value!);
+};
 
 /** The task as a prompt may quote it: its journal notes, open questions and run errors hold no secrets. */
 const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
@@ -1448,10 +1446,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
     assertMayRun: assertTrusted,
     routes: scheduleExecutionRoutes,
-    onRoute: async (task, routes, attempt) => (await withRouteFailover(routes, 0, async (execution) => {
-      await assertRouteSignedIn(task, execution);
-      return attempt(execution);
-    })).value,
+    onRoute: async (task, routes, attempt) => (await withRouteFailover(routes, 0, (execution) =>
+      signedInAttempt(task, execution, () => attempt(execution)))).value,
     applyPermissions: (sessions, sessionId, level, owned) => applyPermissions(sessions, sessionId, level, { ownSession: true, owned }),
     admission: scheduleTurnAdmission,
     log: host.store,
@@ -1470,29 +1466,52 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     // growth from the same baseline.
     const baseTokens = librarianOf(task).baseline(task, sessionId, projection.contextWindow?.usedTokens);
     const forgotten = librarianEntry(task).cells.get(task.id, sessionId)?.state === "forgotten";
-    return { ...projection, ...(baseTokens !== undefined ? { baseTokens } : {}), ...(forgotten ? { forgotten } : {}) };
+    return {
+      ...projection,
+      ...(baseTokens !== undefined ? { baseTokens } : {}),
+      ...(forgotten ? { forgotten } : {}),
+      ...(task.conversations === "auto" && mixed.has(sessionId) ? { mixed: true } : {}),
+    };
   };
 
-  /** A route pinned to a signed-out or ended login is refused up front, from
-   *  the registry's latest check of that harness (the same cached evidence
-   *  the runtime resolver itself trusts), so the run says which login to
-   *  sign in again instead of a generic "unavailable". Without a registry or
-   *  an answer the route is attempted as before. */
-  const assertRouteSignedIn = async (task: ScheduleTask, execution: ScheduleExecutionSelection): Promise<void> => {
+  /** Why a route pinned to a signed-out or ended login is refused, from the
+   *  registry's latest check of that harness (the same cached evidence the
+   *  runtime resolver itself trusts), so the run says which login to sign in
+   *  again instead of a generic "unavailable". Undefined without a registry,
+   *  an answer or a reason. Never rejects. An old check is made anew, which
+   *  can start the harness's own program: see `signedInAttempt`. */
+  const signInRefusal = async (task: ScheduleTask, execution: ScheduleExecutionSelection): Promise<Error | undefined> => {
     const harnessId = execution.harness?.mode === "pinned" ? execution.harness.harnessId : undefined;
     const registry = harnessId ? host.services.get(serverServiceKey<HarnessRegistry>("harnesses")) : undefined;
-    if (!harnessId || !registry) return;
-    const project = await host.projects.get(task.projectId);
-    if (!project) return;
-    const rows = await registry.snapshots({
-      spaceId: project.spaceId ?? task.spaceId ?? "",
-      projectId: task.projectId,
-      cwd: project.path,
-      ...(project.remote ? { remote: true } : {}),
-    }, { harnessId }).catch(() => []);
-    const row = rows.find((candidate) => candidate.identity.id === harnessId);
-    const refusal = row ? harnessSignInRefusal(row) : undefined;
-    if (refusal) throw refusal;
+    if (!harnessId || !registry) return undefined;
+    try {
+      const project = await host.projects.get(task.projectId);
+      if (!project) return undefined;
+      const rows = await registry.snapshots({
+        spaceId: project.spaceId ?? task.spaceId ?? "",
+        projectId: task.projectId,
+        cwd: project.path,
+        ...(project.remote ? { remote: true } : {}),
+      }, { harnessId });
+      const row = rows.find((candidate) => candidate.identity.id === harnessId);
+      return row ? harnessSignInRefusal(row) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** `attempt` on a route, unless its login is known to be signed out. A check
+   *  still under way holds nothing up: the runtime makes its own, and when it
+   *  refuses the route, the answer that came meanwhile says why. */
+  const signedInAttempt = async <T>(task: ScheduleTask, execution: ScheduleExecutionSelection, attempt: () => Promise<T>): Promise<T> => {
+    const check = signInRefusal(task, execution);
+    const known = (await atOnce(check))?.value;
+    if (known) throw known;
+    try {
+      return await attempt();
+    } catch (error) {
+      throw (isRouteFailure(error) ? (await atOnce(check))?.value : undefined) ?? error;
+    }
   };
 
   /** One direct completion on the small model of the agent's owner; undefined without its project. */
@@ -1628,16 +1647,19 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
-  /** Automatic conversations: does the person's message stay on the subject
-   *  of `sessionId`? One direct small-model completion (never an agent turn:
-   *  the excerpt quotes agent output); anything but a clear answer is
-   *  `unknown`, which `autoThreadDecision` reads by the time rules alone. */
-  const topicVerdict = async (task: ScheduleTask, sessionId: string, message: string, runId: string): Promise<TopicVerdict> => {
-    const runs = (task.history ?? []).filter((record) => record.sessionId === sessionId && record.runId !== runId);
-    const prompt = topicPrompt(message, runs);
-    if (!prompt) return "unknown";
+  /** Automatic conversations that went over to another subject (see `ThreadSession.mixed`). */
+  const mixed = new Set<string>();
+  /** Automatic conversations: did the person's message stay on the subject of
+   *  `sessionId`, where it was just sent? One direct small-model completion
+   *  (never an agent turn: the excerpt quotes agent output), which no run waits
+   *  for: the answer is for where the next message goes, and without a clear
+   *  one the time rules stand alone. Never rejects. */
+  const noteTopic = async (task: ScheduleTask, sessionId: string, message: string, runId: string): Promise<void> => {
+    if (mixed.has(sessionId)) return;
     try {
-      return parseTopicVerdict(await askSmallModel(task, {
+      const prompt = topicPrompt(message, (task.history ?? []).filter((record) => record.sessionId === sessionId && record.runId !== runId));
+      if (!prompt) return;
+      const verdict = parseTopicVerdict(await askSmallModel(task, {
         systemPrompt: TOPIC_SYSTEM_PROMPT,
         prompt,
         maxOutputTokens: TOPIC_MAX_OUTPUT_TOKENS,
@@ -1645,54 +1667,70 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
         purpose: "agent-conversation-topic",
       }));
+      if (verdict === "new") noteSession(mixed, sessionId);
     } catch (error) {
       console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
-      return "unknown";
     }
   };
 
   /** What the agent's previous session leaves the new one. A run goes on
    *  without it when it cannot be had. */
-  const handoverFor = async (task: ScheduleTask, sessionId: string, prefer: string | undefined, wait: boolean): Promise<AgentHandover | undefined> => {
+  const handoverFor = async (task: ScheduleTask, sessionId: string, prefer: string | undefined, personal: boolean): Promise<AgentHandover | undefined> => {
     try {
-      return await librarianOf(task).handover(task, sessionId, prefer, wait);
+      return await librarianOf(task).handover(task, sessionId, prefer, personal);
     } catch (error) {
       console.warn("[schedule] handover could not be read", error instanceof Error ? error.message : error);
       return undefined;
     }
   };
 
+  /** Sessions whose first run started before the memory was open. */
+  const unrecalled = new Set<string>();
+  /** Agents whose memory is slow to open, told of once until it is. */
+  const slowMemory = new Set<string>();
   /** What the agent's memory gives this run, and the note to make once it was
    *  sent. A session is shown a record once; one that is new, or was compacted
-   *  since it was last shown any, holds none of them. */
+   *  since it was last shown any, holds none of them. `opening`: the memory,
+   *  which began to open when the run did. One that is still not open is not
+   *  waited for: the session's next run is then given what this one missed. */
   const recallFor = async (
     task: ScheduleTask, wake: AgentWake, sessionId: string, created: boolean, handedFrom: string | undefined,
+    opening: ReturnType<AgentMemory["reader"]> | undefined,
   ): Promise<{ records: AgentRecalled[]; answered: boolean; sent(): void }> => {
     const nothing = { records: [], answered: false, sent: () => {} };
-    if (wake.closing || !agentMemory.serves(task)) return nothing;
+    if (!opening) return nothing;
     try {
+      const opened = await atOnce(opening);
+      if (!opened) {
+        if (created) noteSession(unrecalled, sessionId);
+        if (!slowMemory.has(task.id)) {
+          console.warn("[schedule] an agent's memory was not open in time; its run started without it");
+          slowMemory.add(task.id);
+          void opening.then(() => slowMemory.delete(task.id));
+        }
+        return nothing;
+      }
+      if (!opened.value) return nothing;
       const { cells } = librarianEntry(task);
       const shown = cells.shown(task.id, sessionId);
       const compactedAt = created ? undefined : (await host.store.projection(sessionId))?.contextWindow?.compaction?.lastAt;
-      const anew = created || (compactedAt !== undefined && compactedAt > shown.at);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const records = await Promise.race([
-        agentMemory.recall(task, recallQuery(task, wake), {
-          records: RECALL_NEW_RECORDS,
-          bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
-          toldOf: [sessionId, ...(handedFrom ? [handedFrom] : [])],
-          forgotten: cells.forgottenIds(task.id),
-          ...(anew ? { factChars: RECALL_FACT_CHARS } : { sessionId, shown: new Set(shown.keys) }),
-        }),
-        // Memory is a file here, so this is only for one that hangs.
-        new Promise<undefined>((resolve) => { timer = setTimeout(resolve, RECALL_TIMEOUT_MS, undefined); timer.unref?.(); }),
-      ]).finally(() => clearTimeout(timer));
+      const anew = created || unrecalled.has(sessionId) || (compactedAt !== undefined && compactedAt > shown.at);
+      const records = opened.value.recall(recallQuery(task, wake), {
+        records: RECALL_NEW_RECORDS,
+        bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
+        toldOf: [sessionId, ...(handedFrom ? [handedFrom] : [])],
+        forgotten: cells.forgottenIds(task.id),
+        ...(anew ? { factChars: RECALL_FACT_CHARS } : { sessionId, shown: new Set(shown.keys) }),
+      });
       if (!records) return nothing;
-      if (!records.length) return { ...nothing, answered: true };
+      if (!records.length) return { ...nothing, answered: true, sent: () => { unrecalled.delete(sessionId); } };
       return {
         records,
         answered: true,
-        sent: () => cells.markShown(task.id, sessionId, records.map(recallKey), Date.now(), anew),
+        sent: () => {
+          unrecalled.delete(sessionId);
+          cells.markShown(task.id, sessionId, records.map(recallKey), Date.now(), anew);
+        },
       };
     } catch (error) {
       console.warn("[schedule] memory could not be read for a run", error instanceof Error ? error.name : "unknown error");
@@ -1701,7 +1739,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
 
   /** Close the cell of the session a new one leaves, as `runStarted` will,
-   *  before there is a new session: its handover may then ask the model. */
+   *  before there is a new session: its handover is then told from all its runs. */
   const closeLeft = (task: ScheduleTask, left: { sessionId: string; reason: string }, at: number): void => {
     if (!keepsCells(task) || agentMemory.mark(task)?.erased) return;
     if (task.history?.some((run) => run.sessionId === left.sessionId && run.status === "running")) return;
@@ -1713,6 +1751,34 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       cells.close(task.id, left.sessionId, at, left.reason);
     } catch (error) {
       console.warn("[schedule] could not close a session", error instanceof Error ? error.message : error);
+    }
+  };
+
+  /** Compact a conversation set to be compacted when it is full, once a run in
+   *  it has ended: the next run then finds room, and none waits for the
+   *  summary. A message that comes meanwhile is queued by the session behind
+   *  the compaction. Never rejects. */
+  const compactWhenFull = async (task: ScheduleTask, sessionId: string): Promise<void> => {
+    if (task.whenFull !== "compact" || contextModeOf(task) !== "dedicated-session") return;
+    try {
+      const { decision } = await chooseThread(task, { continuation: "auto", personal: false, now: Date.now() }, threadSessionOf);
+      if (!schedule || !decision.continue || !decision.compactFirst || decision.sessionId !== sessionId) return;
+      const sessions = await systemSessionsForSession(host, sessionId);
+      // The harness cannot compact: the next run starts a new session.
+      if (!sessions.compact) return;
+      // What the compaction appends is read after it: the summary it made of
+      // what it drops goes to the agent's memory.
+      const before = keepsCells(task) ? await host.store.latestSeq(sessionId).catch(() => undefined) : undefined;
+      await sessions.compact(sessionId);
+      if (before === undefined) return;
+      const appended = (await host.store.events(sessionId, before)).slice(-50);
+      const data = appended.findLast((event) => event.type === "session/compacted")?.data as
+        { summary?: unknown; epochMarkerSeq?: unknown } | undefined;
+      if (typeof data?.summary === "string" && typeof data.epochMarkerSeq === "number") {
+        await librarianOf(task).compacted(task, sessionId, data.summary, data.epochMarkerSeq);
+      }
+    } catch (error) {
+      console.warn("[schedule] could not compact an agent's session", error instanceof Error ? error.message : error);
     }
   };
 
@@ -1750,6 +1816,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // previous route was refused outright, so nothing ran on it.
       const routes = scheduleExecutionRoutes(task);
       let route = 0;
+      // Begun now and not waited for: most often both are there by the time
+      // the session is.
+      const opening = wake.closing || !agentMemory.serves(task) ? undefined : agentMemory.reader(task);
+      void signInRefusal(task, routes[0] ?? {});
       let sessionId: string | undefined;
       // A chosen session keeps its own history: it gets the charter every run.
       let continuing = false;
@@ -1766,6 +1836,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       let personal = false;
       // The session the person's message answers, should this run not go on in it.
       let answered: string | undefined;
+      // The run goes on in a conversation whose subject Polyth watches.
+      let watched = false;
       let createdSession = false;
       if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
@@ -1785,23 +1857,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
           ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
           ...(wake.closing ? { closing: true } : {}),
-          // An agent whose sessions leave a summary goes on from that past the
-          // ordinary window, so no older session is offered to the topic check.
-          ...(automatic && !keepsCells(task) ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
         }, threadSessionOf);
-        if (automatic && personal && choice.decision.continue && choice.candidate) {
-          const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
-          choice.decision = autoThreadDecision(choice.decision, {
-            lapsed: wake.at - choice.candidate.at > FOLLOW_UP_WINDOW_MS,
-            verdict,
-          });
-        }
         const { decision, currentKey } = choice;
         key = currentKey;
         if (decision.continue) {
           sessionId = decision.sessionId;
           continuing = !decision.resendCharter;
           continued = true;
+          watched = automatic && personal;
           key = choice.candidate?.key ?? currentKey;
           if (mode !== "dedicated-session" && choice.run && sessionId !== task.lastSessionId) followedAt = choice.run.startedAt;
           if (decision.compactFirst) {
@@ -1819,24 +1882,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
                 rollingKey = currentKey;
                 rotated = "context-full";
               }
-            } else {
-              // What the compaction appends is read after it: the summary it
-              // made of what it drops goes to the agent's memory.
-              const before = keepsCells(task) ? await host.store.latestSeq(sessionId).catch(() => undefined) : undefined;
-              await sessions.compact(sessionId);
-              if (before !== undefined) {
-                try {
-                  const appended = (await host.store.events(sessionId, before)).slice(-50);
-                  const data = appended.findLast((event) => event.type === "session/compacted")?.data as
-                    { summary?: unknown; epochMarkerSeq?: unknown } | undefined;
-                  if (typeof data?.summary === "string" && typeof data.epochMarkerSeq === "number") {
-                    void librarianEntry(task).librarian.compacted(task, sessionId, data.summary, data.epochMarkerSeq);
-                  }
-                } catch (error) {
-                  console.warn("[schedule] could not read what a compaction kept", error instanceof Error ? error.message : error);
-                }
-              }
             }
+            // Otherwise it is compacted once this run ends (`compactWhenFull`).
           }
         } else {
           if (choice.candidate && LEAVING.has(decision.reason)) left = { sessionId: choice.candidate.sessionId, reason: decision.reason };
@@ -1854,22 +1901,21 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }
       }
 
-      // A person waits for the model's summary of what they leave. It is read
-      // before the new session exists, so that Stop creates and sends nothing.
+      // What the person leaves is summarised from its runs, as they are now.
+      // The model's better summary is for the sessions after this one.
       const early = !sessionId && !wake.closing && personal;
       let handover: AgentHandover | undefined;
       if (early) {
         if (left) closeLeft(task, left, wake.at);
-        handover = await unlessCancelled(handoverFor(task, "", answered, true), cancel);
+        handover = await handoverFor(task, "", answered, true);
       }
       cancel?.throwIfAborted();
       let sessions = asOwner ?? (sessionId ? await systemSessionsForSession(host, sessionId) : await systemSessionsForProject(host, task.projectId));
       const ownSession = !sessionId || mode !== "existing-session";
       if (!sessionId) {
         const creator = sessions;
-        const created = await matters.makingRun(task.projectId, () => withRouteFailover(routes, route, async (execution) => {
-          await assertRouteSignedIn(task, execution);
-          return creator.create({
+        const created = await matters.makingRun(task.projectId, () => withRouteFailover(routes, route, (execution) =>
+          signedInAttempt(task, execution, () => creator.create({
             projectId: task.projectId,
             title: task.title ?? `Scheduled: ${task.prompt.slice(0, 48)}`,
             // The agent's own session: its page lists it, the session list does not.
@@ -1878,8 +1924,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             origin: { source: AGENTS_PACKAGE_ID, wake: wake.trigger, label: task.title?.trim() || "Agent" },
             ...execution,
             ...profileOf(task),
-          });
-        }));
+          }))));
         route = created.route;
         sessionId = created.value.id;
         createdSession = true;
@@ -1905,7 +1950,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
       if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
-      const recalled = await unlessCancelled(recallFor(task, wake, sessionId, createdSession, handover?.sessionId), cancel);
+      const recalled = await recallFor(task, wake, sessionId, createdSession, handover?.sessionId, opening);
       const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
         continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
@@ -1917,13 +1962,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // machinery: the chat shows only what the person wrote, or nothing.
       const displayText = wake.input?.trim() ?? "";
       cancel?.throwIfAborted();
-      const delivered = await withRouteFailover(routes, route, async (execution) => {
-        await assertRouteSignedIn(task, execution);
-        return sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task));
-      });
+      const delivered = await withRouteFailover(routes, route, (execution) => signedInAttempt(task, execution, () =>
+        sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task))));
       route = delivered.route;
       const sent = delivered.value;
       recalled.sent();
+      // Small-model work for the runs after this one, now that nothing waits.
+      if (early && handover) librarianOf(task).digestSoon(task, handover.sessionId);
+      if (watched) void noteTopic(task, target, displayText, runId);
       // Stopped while the prompt was on its way: the turn it started is ended.
       if (cancel?.aborted) await sender.abort(target, { source: "agent-stop" });
       return {
@@ -1943,80 +1989,84 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       };
     },
     lateReport: async (_task, run) => scanLateReport(await host.store.events(run.sessionId!, run.markerSeq), run.queueId),
-    settle: (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery, onLetters) => settleScheduledRun(run, {
-      signal,
-      events: (sessionId, afterSeq) => host.store.events(sessionId, afterSeq),
-      projectRoot: async () => (await host.projects.get(task.projectId))?.path,
-      ...(onWaiting ? { onWaiting } : {}),
-      ...(onLetters && run.sessionId ? {
-        letters: {
-          ...(run.letters ? { known: run.letters } : {}),
-          read: async (requestId: string) =>
-            (await ownerSessions(task) ?? await systemSessionsForSession(host, run.sessionId!)).permissionInput?.(run.sessionId!, requestId),
-          changed: onLetters,
-        },
-      } : {}),
-      ...(onActivity ? { onActivity } : {}),
-      ...(onBackground ? { onBackground } : {}),
-      ...(stopRequested ? { stopRequested } : {}),
-      ...(recovery ? {
-        carriedOver: recovery.carriedOver,
-        onRecovery: recovery.onRecovery,
-        // A restart leaves a cut turn's session `unknown` (or being
-        // recovered), never `working`: that is how the run tells a turn the
-        // restart cut from one that outlived it.
-        sessionStatus: async () => (await host.store.projection(run.sessionId!))?.status,
-      } : {}),
-      ...(run.sessionId ? {
-        // The turn was cut under the agent (a restart, an overlong tool
-        // call, a failed request) and nothing continued it: the run sends
-        // its own continuation into the same session, on the route it was
-        // on. The marker goes first, so a later pass over the same events
-        // sees that it was sent and never sends it twice.
-        onCut: async (attempt: number, cause: AgentRunCause) => {
-          const sessionId = run.sessionId!;
-          const routes = scheduleExecutionRoutes(task);
-          const execution = routes[run.backup ?? 0] ?? routes[0]!;
-          const sessions = await ownerSessions(task) ?? await systemSessionsForSession(host, sessionId);
-          await systemAppendSessionEvent(host, sessionId, RUN_RESUMED_EVENT, {
-            taskId: task.id, runId: run.runId, attempt, cause,
-          }, { ignorable: true, producerPlugin: host.pluginId });
-          await sessions.send(sessionId, {
-            text: composeResumePrompt(cause, attempt),
-            // The engine's own nudge: the chat shows no message for it.
-            displayText: "",
-            ...execution,
-            ...profileOf(task),
-          }, scheduleTurnAdmission(task));
-          return true;
-        },
-      } : {}),
-      ...(run.sessionId && scheduleExecutionRoutes(task).length > 1 ? {
-        backup: run.backup ?? 0,
-        // The provider refused or ran out mid-run: continue the same turn on
-        // the next backup through the session's own resume path, which
-        // re-sends the run's prompt on the chosen route.
-        onRouteFailure: async (next: number) => {
-          const routes = scheduleExecutionRoutes(task);
-          const execution = routes[next];
-          if (!execution) return false;
-          const sessions = await ownerSessions(task) ?? await systemSessionsForSession(host, run.sessionId!);
-          if (!sessions.resumeNow) return false;
-          await sessions.resumeNow(run.sessionId!, {
-            ...(execution.model ? { model: execution.model } : {}),
-            ...(execution.harness ? { harness: execution.harness } : {}),
-          });
-          return true;
-        },
-      } : {}),
-      ...(task.approvals && task.approvals.onTimeout !== "wait" && run.sessionId ? {
-        approvalTimeoutMs: task.approvals.timeoutMinutes * 60_000,
-        onApprovalTimeout: async (request) => {
-          const sessionId = run.sessionId!;
-          await answerForNobody(await systemSessionsForSession(host, sessionId), sessionId, request, task.approvals!.onTimeout);
-        },
-      } : {}),
-    }),
+    settle: async (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery, onLetters) => {
+      const settlement = await settleScheduledRun(run, {
+        signal,
+        events: (sessionId, afterSeq) => host.store.events(sessionId, afterSeq),
+        projectRoot: async () => (await host.projects.get(task.projectId))?.path,
+        ...(onWaiting ? { onWaiting } : {}),
+        ...(onLetters && run.sessionId ? {
+          letters: {
+            ...(run.letters ? { known: run.letters } : {}),
+            read: async (requestId: string) =>
+              (await ownerSessions(task) ?? await systemSessionsForSession(host, run.sessionId!)).permissionInput?.(run.sessionId!, requestId),
+            changed: onLetters,
+          },
+        } : {}),
+        ...(onActivity ? { onActivity } : {}),
+        ...(onBackground ? { onBackground } : {}),
+        ...(stopRequested ? { stopRequested } : {}),
+        ...(recovery ? {
+          carriedOver: recovery.carriedOver,
+          onRecovery: recovery.onRecovery,
+          // A restart leaves a cut turn's session `unknown` (or being
+          // recovered), never `working`: that is how the run tells a turn the
+          // restart cut from one that outlived it.
+          sessionStatus: async () => (await host.store.projection(run.sessionId!))?.status,
+        } : {}),
+        ...(run.sessionId ? {
+          // The turn was cut under the agent (a restart, an overlong tool
+          // call, a failed request) and nothing continued it: the run sends
+          // its own continuation into the same session, on the route it was
+          // on. The marker goes first, so a later pass over the same events
+          // sees that it was sent and never sends it twice.
+          onCut: async (attempt: number, cause: AgentRunCause) => {
+            const sessionId = run.sessionId!;
+            const routes = scheduleExecutionRoutes(task);
+            const execution = routes[run.backup ?? 0] ?? routes[0]!;
+            const sessions = await ownerSessions(task) ?? await systemSessionsForSession(host, sessionId);
+            await systemAppendSessionEvent(host, sessionId, RUN_RESUMED_EVENT, {
+              taskId: task.id, runId: run.runId, attempt, cause,
+            }, { ignorable: true, producerPlugin: host.pluginId });
+            await sessions.send(sessionId, {
+              text: composeResumePrompt(cause, attempt),
+              // The engine's own nudge: the chat shows no message for it.
+              displayText: "",
+              ...execution,
+              ...profileOf(task),
+            }, scheduleTurnAdmission(task));
+            return true;
+          },
+        } : {}),
+        ...(run.sessionId && scheduleExecutionRoutes(task).length > 1 ? {
+          backup: run.backup ?? 0,
+          // The provider refused or ran out mid-run: continue the same turn on
+          // the next backup through the session's own resume path, which
+          // re-sends the run's prompt on the chosen route.
+          onRouteFailure: async (next: number) => {
+            const routes = scheduleExecutionRoutes(task);
+            const execution = routes[next];
+            if (!execution) return false;
+            const sessions = await ownerSessions(task) ?? await systemSessionsForSession(host, run.sessionId!);
+            if (!sessions.resumeNow) return false;
+            await sessions.resumeNow(run.sessionId!, {
+              ...(execution.model ? { model: execution.model } : {}),
+              ...(execution.harness ? { harness: execution.harness } : {}),
+            });
+            return true;
+          },
+        } : {}),
+        ...(task.approvals && task.approvals.onTimeout !== "wait" && run.sessionId ? {
+          approvalTimeoutMs: task.approvals.timeoutMinutes * 60_000,
+          onApprovalTimeout: async (request) => {
+            const sessionId = run.sessionId!;
+            await answerForNobody(await systemSessionsForSession(host, sessionId), sessionId, request, task.approvals!.onTimeout);
+          },
+        } : {}),
+      });
+      if (run.sessionId && !signal.aborted) void compactWhenFull(task, run.sessionId);
+      return settlement;
+    },
   };
 
   const draft = async (request: AgentDraftRequest): Promise<AgentDraft | undefined> => {

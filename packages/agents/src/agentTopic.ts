@@ -1,6 +1,7 @@
 // Automatic conversations: the small-model check of whether the person's new
-// message is on the subject of the conversation it would continue. Pure and
-// browser-safe; the server sends the prompt (`host.smallModelComplete`, direct
+// message is on the subject of the conversation it went to. It is asked once
+// the message was sent, so no run waits for it; the next message's rules use
+// the answer (`ThreadSession.mixed`). Pure and browser-safe; the server sends the prompt (`host.smallModelComplete`, direct
 // completions only) and reads the answer with `parseTopicVerdict`.
 import type { ThreadRun, TopicVerdict } from "./agentThread.ts";
 
@@ -34,8 +35,8 @@ const clip = (text: string, max: number): string => {
 /** Keep the tags the prompt uses out of quoted text. */
 const quote = (text: string, max: number): string => clip(text, max).replace(/<\/?(conversation|message)>/gi, "");
 
-/** The prompt for `message` against the runs of the conversation it would
- *  continue (`runs`: that session's records, newest first, as tasks keep
+/** The prompt for `message` against the earlier runs of the conversation it
+ *  went to (`runs`: that session's records, newest first, as tasks keep
  *  them). Undefined when there is nothing to compare with. */
 export function topicPrompt(message: string, runs: readonly ThreadRun[]): string | undefined {
   const words = message.trim();

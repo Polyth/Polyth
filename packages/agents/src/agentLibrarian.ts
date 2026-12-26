@@ -128,10 +128,16 @@ export interface Librarian {
    *  settled turn, which is now if it has none yet. Never throws. */
   baseline(task: ScheduleTask, sessionId: string, usedTokens: number | undefined): number | undefined;
   /** What the agent's last conversation, or the one `prefer` names, hands to a
-   *  new session, still open or not. `wait`: a person wrote and is waiting, so
-   *  try the model first for a closed one, and quote the newest report of the
-   *  conversation `prefer` names: their message may answer it. */
-  handover(task: ScheduleTask, exceptSessionId: string, prefer?: string, wait?: boolean): Promise<AgentHandover | undefined>;
+   *  new session, still open or not. Only what is stored or can be told from
+   *  the runs: it never waits for a model (see `digestSoon`). `personal`: a
+   *  person wrote, so a closed one is summarised from its runs as they are now
+   *  and the newest report of the conversation `prefer` names is quoted: their
+   *  message may answer it. */
+  handover(task: ScheduleTask, exceptSessionId: string, prefer?: string, personal?: boolean): Promise<AgentHandover | undefined>;
+  /** Have the small model summarise this closed conversation now rather than
+   *  on a later tick, for the sessions after the one that just started.
+   *  Returns at once and never throws. */
+  digestSoon(task: ScheduleTask, sessionId: string): void;
   /** Keep what a compaction of `sessionId` summed up, as one more part of it. Never throws. */
   compacted(task: ScheduleTask, sessionId: string, summary: string, epochMarkerSeq: number): Promise<void>;
   /** Close idle cells, digest one due cell, backfill once per agent: at most
@@ -486,7 +492,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   };
 
   /** What a cell hands over; undefined when it has nothing to say. `quote`: with its newest report. */
-  const handoverFrom = async (task: ScheduleTask, cell: AgentCell, wait: boolean, quote: boolean): Promise<AgentHandover | undefined> => {
+  const handoverFrom = async (task: ScheduleTask, cell: AgentCell, personal: boolean, quote: boolean): Promise<AgentHandover | undefined> => {
     const { sessionId } = cell;
     // The newest runs are in the document.
     const exchanges = (task.history ?? []).filter((run) => run.sessionId === sessionId);
@@ -499,10 +505,8 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       return capsule ? { sessionId, capsule, threads: [], at, ...(report ? { report: report.text } : {}) } : undefined;
     }
     let told = cell;
-    if (wait && cell.state === "closed") {
-      const { runs, needsModel } = summarise(task, sessionId);
-      // One that failed lately is not worth the person's wait.
-      if (needsModel && (cell.digestNextAt ?? 0) <= deps.now()) await digest(task, cell, runs);
+    if (personal && cell.state === "closed") {
+      summarise(task, sessionId);
       told = (stopped ? undefined : cells.get(task.id, sessionId)) ?? cell;
     }
     if (!told.capsule || told.state === "forgotten") return undefined;
@@ -790,7 +794,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       }
     },
 
-    async handover(task, exceptSessionId, prefer, wait = false) {
+    async handover(task, exceptSessionId, prefer, personal = false) {
       if (!serves(task)) return undefined;
       try {
         const named = prefer && prefer !== exceptSessionId ? cells.get(task.id, prefer) : undefined;
@@ -799,13 +803,26 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
           ? [named, ...recent.filter((cell) => cell.sessionId !== named.sessionId)].slice(0, HANDOVER_CELLS)
           : recent;
         for (const cell of from) {
-          const handover = await handoverFrom(task, cell, wait, wait && cell.sessionId === prefer);
+          const handover = await handoverFrom(task, cell, personal, personal && cell.sessionId === prefer);
           if (handover) return handover;
         }
         return undefined;
       } catch (error) {
         warn("could not prepare a handover", error);
         return undefined;
+      }
+    },
+
+    digestSoon(task, sessionId) {
+      if (!serves(task)) return;
+      try {
+        const cell = cells.get(task.id, sessionId);
+        // One that failed lately has its own time to be tried again.
+        if (cell?.state !== "closed" || (cell.digestNextAt ?? 0) > deps.now()) return;
+        const { runs, whole } = runsOf(task, sessionId);
+        if (whole && needsModelDigest(runs)) void digest(task, cell, runs);
+      } catch (error) {
+        warn("could not have a conversation summarised", error);
       }
     },
 
