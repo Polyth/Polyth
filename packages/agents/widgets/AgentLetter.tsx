@@ -8,7 +8,7 @@ import type { JsonObject, PermissionInputDto } from "@polyth/contracts";
 import { api, errorCodeOf, type AgentRunLetterDto } from "@polyth/session/web-api";
 import { dayOf, leavingOf, outgoingContent, secondsLeft, type Leaving, type OutgoingContent, type OutgoingFact } from "@polyth/standing-chat";
 import {
-  factWords, leavingWords, StandingAct, StandingIcon, StandingLong, StandingMishap, StandingReplies, StandingUnder, StandingWait, useChatLog,
+  factWords, leavingWords, StandingAct, StandingIcon, StandingLong, StandingMishap, StandingReplies, StandingUnder, StandingWait, StandingWhole, useChatLog,
   useEntryPress, useLeft, useStanding, type StandingEntryProps,
 } from "@polyth/standing-chat/widgets";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -273,7 +273,12 @@ export function LetterView({ entry }: StandingEntryProps) {
   const versions = dto?.versions?.length ?? 0;
   const at = dto?.current ?? versions - 1;
   const time = <time dateTime={new Date(entry.at).toISOString()}>{labels.time(entry.at)}</time>;
-  const more = <StandingIcon icon={MoreIcon} label={tr("standing.aboutMessage")} aria-haspopup="dialog" aria-expanded={!!picked} onClick={(event) => openAbout(event.currentTarget)} />;
+  const more = (
+    <>
+      <StandingWhole entry={entry} />
+      <StandingIcon icon={MoreIcon} label={tr("standing.aboutMessage")} aria-haspopup="dialog" aria-expanded={!!picked} onClick={(event) => openAbout(event.currentTarget)} />
+    </>
+  );
   const matterTime = { labels, timeZone: zone, today };
   const words = state === "sent" ? leavingWords({ requestId: letter.request, tool: letter.tool, undo: "none", state: "gone", at: leaving?.at ?? letter.done ?? entry.at }, matterTime, false)
     : state === "failed" ? tr("standing.hold.send.failed")

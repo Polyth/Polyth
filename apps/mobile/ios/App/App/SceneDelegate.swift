@@ -342,6 +342,8 @@ final class PolythPageRecovery: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         serverPageLost = false
+        // A new document has said nothing yet about its words.
+        (webView as? PolythWebView)?.pageOwnsSelectionMenu = false
         capacitor.webView?(webView, didCommit: navigation)
     }
 
@@ -360,6 +362,40 @@ final class PolythPageRecovery: NSObject, WKNavigationDelegate {
         if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return true }
         // WebKitErrorFrameLoadInterruptedByPolicyChange
         return failure.domain == "WebKitErrorDomain" && failure.code == 102
+    }
+}
+
+/// Leaves out iOS's menu over selected words (Copy, Look Up, Translate) where
+/// the page has a strip of actions of its own beside them: apps/web
+/// systemSelectionMenu.ts says so when a touch lands in a conversation.
+/// Everywhere else, every text field above all, the system menu stays. The
+/// selection and its handles are not touched. Mirrors PolythSelectionMenu.java.
+final class PolythWebView: WKWebView {
+    /// Main thread only.
+    var pageOwnsSelectionMenu = false
+
+    /// The view inside that holds the selection asks its web view what the menu
+    /// may offer. A hardware keyboard's shortcuts ask the same way and stay.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if pageOwnsSelectionMenu, !(sender is UIKeyCommand) { return false }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// Since iOS 16 the system also builds parts of that menu without asking.
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard pageOwnsSelectionMenu, builder.system != .main else { return }
+        builder.replaceChildren(ofMenu: .root) { _ in [] }
+    }
+}
+
+/// The page's side of it: one switch, and nothing is answered.
+final class PolythSelectionMenuMessage: NSObject, WKScriptMessageHandler {
+    static let name = "polythSelectionMenu"
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let webView = message.webView as? PolythWebView else { return }
+        webView.pageOwnsSelectionMenu = message.body as? Bool == true
     }
 }
 
@@ -437,6 +473,11 @@ final class PolythRootBridgeViewController: CAPBridgeViewController {
             guard !observed.isLoading else { return }
             DispatchQueue.main.async { self?.refreshPageSafeArea() }
         }
+    }
+
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        configuration.userContentController.add(PolythSelectionMenuMessage(), name: PolythSelectionMenuMessage.name)
+        return PolythWebView(frame: frame, configuration: configuration)
     }
 
     override func capacitorDidLoad() {

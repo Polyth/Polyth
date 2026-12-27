@@ -4,13 +4,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { MarkdownDoc } from "../../../apps/web/src/markdown.tsx";
 import { copyText } from "../../../apps/web/src/utils.ts";
 import { quoteForReply, selectionTitle } from "../../../apps/web/src/selectionActions.ts";
 import { startNewSession } from "../../../apps/web/src/store.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import Sheet from "../../../apps/web/src/components/mobile/Sheet.tsx";
-import { CheckIcon, CopyIcon, Icon, Menu, NewChatIcon, Popover, QuoteIcon, ReplyIcon, SelectTextIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { CheckIcon, CopyIcon, Icon, Menu, NewChatIcon, Popover, QuoteIcon, ReplyIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { useActing, useStanding } from "./context.ts";
 import type { StandingAction } from "./types.ts";
 
@@ -41,10 +40,9 @@ function StandingDetails({ more, details }: { more?(entry: StandingEntryDto): re
   const phone = useShellMode() !== "wide";
   const acted = useActing(acting);
   const [copied, setCopied] = useState(false);
-  const [selecting, setSelecting] = useState(false);
   const from = useRef<HTMLElement | null>(null);
   if (acted) from.current = acted.from;
-  const close = (): void => { setCopied(false); setSelecting(false); acting.set(null); };
+  const close = (): void => { setCopied(false); acting.set(null); };
   if (!acted) return null;
   const { entry, lined } = acted;
   const text = entry.text ?? "";
@@ -55,12 +53,10 @@ function StandingDetails({ more, details }: { more?(entry: StandingEntryDto): re
     id: "copy", label: tr(copied ? "standing.copied" : "common.copy"), icon: copied ? CheckIcon : CopyIcon,
     run: () => { void copyText(text).then((done) => { if (done) setCopied(true); }); },
   };
-  const actions: readonly StandingAction[] = selecting ? [copy] : [
+  const actions: readonly StandingAction[] = [
     ...(reply ? [{ ...reply, run: (about: StandingEntryDto) => { reply.run(about); compose(); } }] : []),
     ...(text && !reply ? [{ id: "quote", label: tr("standing.matter.answer"), icon: ReplyIcon, run: () => compose({ text: quoteForReply(text) }) }] : []),
     ...(text ? [copy] : []),
-    // A long press opens this, so part of the words is chosen here.
-    ...(phone && text ? [{ id: "select", label: tr("standing.selectText"), icon: SelectTextIcon, run: () => setSelecting(true) }] : []),
     ...own.filter(({ id, pressed }) => pressed === undefined && id !== "reply"),
     ...(lined ? [] : own.filter(({ pressed }) => pressed !== undefined)),
   ];
@@ -71,11 +67,11 @@ function StandingDetails({ more, details }: { more?(entry: StandingEntryDto): re
         {actions.map(({ id, label, icon, pressed, run }) => (
           <button
             key={id} type="button" className={phone ? "ui-menu-sheet-item" : "ui-menu-item"} aria-pressed={pressed}
-            onClick={() => { run(entry); if (id !== "copy" && id !== "select") close(); }}
+            onClick={() => { run(entry); if (id !== "copy") close(); }}
           ><Icon icon={icon} size={size} /><span>{label}</span>{pressed && <Icon icon={CheckIcon} size={size} />}</button>
         ))}
       </div>
-      {selecting ? <div className="standing-selectable bubble" dir="auto"><MarkdownDoc text={text} keyBase={`select-${entry.id}`} /></div> : details(entry)}
+      {details(entry)}
       <span className="sr-only" role="status">{copied ? tr("standing.copied") : ""}</span>
     </div>
   );

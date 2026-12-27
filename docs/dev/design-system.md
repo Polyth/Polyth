@@ -615,20 +615,29 @@ same `data-overflow-*` marks, a bottom/top fade).
   the others stay on the bar. Package buttons use `ChatActionButton`.
 - Transcript text selection: a mouse selection gets the floating toolbar beside
   the selection; a touch/pen selection (or the phone shell before any pointer
-  is seen) gets the bottom selection dock (`SelectionDock.tsx`) instead, so it
-  never collides with the OS callout or the selection handles. The dock sits on
-  the measured frame (`--layer-frame-bottom`, above `--safe-bottom`), refreshes
-  its quote preview as the handles move, stays put while the timeline scrolls,
-  swipes down to clear the selection, and shares the selection-menu glass
-  rules. Both surfaces run the same commands (`selectionCommands.ts`) and list
-  the same package actions (`session.selection.actions`). A conversation other
-  than the chat timeline mounts the same `SelectionMenu` with its own
-  `SelectionCommands` (`commands`): its quote and its optional second action
-  take the place of Chat's, and the package actions, which are about a chat's
-  transcript, are not listed. An agent's page does through the shared standing
-  canvas: Quote goes into the agent's composer, and New chat opens a chat with
-  the same quote as a draft (`packages/standing-chat/widgets/actions.tsx`,
-  `Stream.tsx`).
+  is seen) gets a strip of signs near the finger (`SelectionStrip.tsx`,
+  `.selection-strip`), in every conversation. It stands under the last selected
+  line, clear of the handles, or over the first one when there is no room below,
+  past the OS callout either way (`besideSelection` in `selectionActions.ts`),
+  within the measured frame (`--layer-frame-bottom`). It follows the words as
+  they scroll, and fades while the handles move and while the words are out of
+  view. It shares the selection-menu glass rules. The installed app draws no OS
+  callout over these words, and then no room is kept for one
+  (`systemSelectionMenu.ts`).
+  - The signs have names for a screen reader only, so they are the few everyone
+    knows: quote, copy, share, then behind a rule what leads elsewhere (a new
+    session, the whole chat). Package actions (`session.selection.actions`)
+    stand under them as rows with their names.
+  - Both surfaces run the same commands (`selectionCommands.ts`). A conversation
+    other than the chat timeline mounts the same `SelectionMenu` with its own
+    `SelectionCommands` (`commands`, or `SelectionCommandsContext` around a
+    timeline mounted whole): its quote and its optional second action take the
+    place of Chat's, `whole` adds the sign that opens the whole chat behind the
+    selected words, and the package actions, which are about a chat's
+    transcript, are not listed. An agent's page does through the shared standing
+    canvas: Quote goes into the agent's composer, and New chat opens a chat with
+    the same quote as a draft (`packages/standing-chat/widgets/actions.tsx`,
+    `Stream.tsx`).
 - Quote in reply (`requestComposerQuote`) adds the quote as its own Markdown
   block after the draft, followed by a blank line, and focuses the composer
   inside the same tap/click (a phone raises its keyboard) with the caret at the

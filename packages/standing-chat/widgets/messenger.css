@@ -140,10 +140,6 @@
 .standing[data-bubbles] .standing-balloon .bubble > :first-child { margin-block-start: 0; }
 .standing[data-bubbles] .standing-balloon .bubble > :last-child { margin-block-end: 0; }
 .standing[data-bubbles] .standing-balloon :is(p, li) { text-wrap: wrap; }
-/* A long press is ours, so a finger selects words only once it asked to. */
-@media (pointer: coarse) {
-  .standing[data-bubbles] :is(.standing-balloon, .standing-said, .standing-you):not([data-selectable]) { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-}
 .standing[data-bubbles] :is(.standing-balloon, .standing-said)[data-picked] { background: var(--surface-overlay-strong); box-shadow: none; }
 /* Work under way, always one line: in the bubble the dots of someone writing and what is done, beside it how long and Stop.
    Long words are cut, their title has them whole. */
@@ -204,14 +200,12 @@
 .standing-about-pop .standing-sign { inline-size: var(--control-h); block-size: var(--control-h); background: none; }
 .standing-about-pop .standing-sign[aria-pressed="true"] { background: var(--surface-overlay-strong); }
 .standing-about > .standing-sheet-rows + .standing-sheet-row { margin-block-start: calc(var(--space-4) * -1); }
-.standing-selectable { max-block-size: 50dvh; margin: 0; overflow-y: auto; overscroll-behavior: contain; line-height: var(--font-response-lh); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .standing-facts { margin: 0; color: var(--muted); font-size: var(--font-label); }
 /* One message: what can be done with it in rows of the app's own menus, under them how it came about. */
 .standing-message-pop { inline-size: 17rem; padding: var(--space-1); }
 .standing-about[data-menu] { gap: var(--space-1); }
 .standing-about-sheet .standing-about[data-menu] { gap: 0; padding: var(--space-2) 0 var(--space-4); }
 .standing-about[data-menu] :is(.ui-menu-item, .ui-menu-sheet-item) > span { flex: 1; min-inline-size: 0; }
-.standing-about[data-menu] > .standing-selectable { padding-inline: var(--space-4); }
 .standing-about-rest { display: grid; min-inline-size: 0; padding: var(--space-1) var(--menu-item-inset, var(--space-2)) 0; border-block-start: 1px solid var(--surface-divider); color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 .standing-about-sheet .standing-about-rest { margin-inline: var(--space-2); padding: var(--space-2) var(--space-3) 0; font-size: var(--font-label); }
 .standing-about-rest > :is(p, section) { margin: 0; padding-block: var(--space-1); overflow-wrap: anywhere; }

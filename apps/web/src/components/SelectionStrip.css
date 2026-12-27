@@ -1,0 +1,84 @@
+/* The actions of a touch selection beside its words (SelectionStrip.tsx). The
+   frame is the measured interaction frame (it ends at --layer-frame-bottom, so
+   an open keyboard moves the strip with the composer); only the strip itself
+   takes pointers. The component writes its place. Glass and its fallbacks share
+   the selection-menu rules in styles.css; reduced motion and low-resource mode
+   are stopped there too. */
+.selection-strip-frame {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  height: var(--layer-frame-bottom, var(--visual-frame-bottom, 100dvh));
+  z-index: var(--z-popover);
+  pointer-events: none;
+}
+.selection-strip {
+  /* Signs over body text: floor the shared selection material higher than the
+     desktop toolbar does, so the transcript never reads through them. */
+  --strip-sign: max(var(--control-h-lg), var(--hit-min));
+  --selection-menu-glass-fill: calc(92% + var(--material-glass-fill) * 0.2);
+  --selection-menu-glass-edge: calc(86% + var(--material-glass-edge) * 0.3);
+  --selection-menu-glass-blur: calc(var(--material-glass-blur) * 3.2);
+  position: absolute;
+  max-inline-size: calc(100% - 2 * var(--space-2));
+  padding: var(--space-1);
+  border: 1px solid var(--material-glass-border);
+  border-radius: var(--radius-circle);
+  background: var(--material-glass-strong);
+  box-shadow: var(--material-glass-highlight), var(--shadow-lg);
+  color: var(--text);
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: 50% 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+  animation: selection-strip-in var(--motion-surface) var(--motion-ease) backwards;
+}
+.selection-strip:is([data-moving], [data-away]) { opacity: 0; pointer-events: none; }
+.selection-strip[data-phase="closing"] {
+  pointer-events: none;
+  animation: selection-strip-out var(--motion-surface) var(--motion-ease) both;
+}
+.selection-strip-signs { display: flex; align-items: center; }
+.selection-strip button {
+  display: grid;
+  place-items: center;
+  inline-size: calc(var(--strip-sign) + var(--space-1));
+  block-size: var(--strip-sign);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.selection-strip button:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.selection-strip button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.selection-strip button:disabled { opacity: .42; }
+.selection-strip button[data-action="whole"] { color: var(--accent-text); }
+.selection-strip button[data-state="done"] { color: var(--success); }
+.selection-strip button[data-state="failed"] { color: var(--danger); }
+.selection-strip:has(.selection-strip-named) { border-radius: var(--radius-island); }
+/* An action of a package: its sign says nothing yet, so it has its name. */
+.selection-strip button.selection-strip-named {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  padding-inline: var(--space-3);
+  font: inherit;
+  font-size: var(--font-label);
+  text-align: start;
+}
+.selection-strip-named > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selection-strip-rule { inline-size: 1px; block-size: 20px; margin-inline: 3px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+@keyframes selection-strip-in {
+  from { scale: .9; opacity: 0; }
+}
+@keyframes selection-strip-out {
+  50%, to { scale: .96; opacity: 0; }
+}

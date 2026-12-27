@@ -62,6 +62,9 @@ export interface StandingContextValue {
    *  composer says that own words will do as well. */
   asking(): () => void;
   acting: StandingActing;
+  /** What opens the chat an entry stands in, whole, out of the sign that was
+   *  pressed; `passage` is what to land on in it. Null where there is none. */
+  whole(entry: StandingEntryDto): ((from: HTMLElement, passage?: string) => void) | null;
   /** Both sides speak in bubbles, a day is one quiet word. */
   bubbles: boolean;
   /** Everything about an entry opens on a surface of its own (press.ts). */

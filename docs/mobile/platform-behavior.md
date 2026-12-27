@@ -391,6 +391,17 @@ would regress the scoped-permission model.
   server filesystem path to the phone.
 - Text copy uses the native clipboard when running in Capacitor and retains the
   browser clipboard/fallback path elsewhere.
+- Words selected in a conversation have Polyth's own strip of actions beside
+  them, so the app leaves out the system's selection menu (Copy, Look Up,
+  Translate) there. The selection and its handles stay the system's. Text
+  fields and all other text keep the system menu; so does a browser, where a
+  page cannot leave it out. The page says which words are its own when a touch
+  lands on them (`apps/web/src/systemSelectionMenu.ts`), over a channel that
+  carries one switch and answers nothing, `polythSelectionMenu`: a script
+  message handler on iOS (`PolythWebView` in `SceneDelegate.swift`), an object
+  on the page on Android (`PolythSelectionMenu.java`), where the Link page has
+  no Capacitor bridge. Every new document starts with the system menu. An app
+  built before this keeps showing both.
 - Light haptics confirm a successful connection and a successful native file
   selection. Navigation and routine taps remain silent.
 - All web-shell haptics go through `apps/web/src/haptics.ts`: six semantic

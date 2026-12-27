@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.ActionMode;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
@@ -26,6 +27,7 @@ public class MainActivity extends BridgeActivity {
 
     /** This activity's WebView already died and its replacement is scheduled. */
     private boolean renderRecoveryScheduled;
+    private final PolythSelectionMenu selectionMenu = new PolythSelectionMenu();
 
     private static void rememberPendingUrl(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
@@ -62,6 +64,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PolythPushPlugin.class);
         super.onCreate(savedInstanceState);
         installRenderProcessRecovery();
+        installSelectionMenu();
         if (!renderRecovery) routeNativePushOpen(getIntent());
     }
 
@@ -113,6 +116,24 @@ public class MainActivity extends BridgeActivity {
             recreate();
         });
         return true;
+    }
+
+    /** The page may keep the floating menu off its own words (PolythSelectionMenu). */
+    private void installSelectionMenu() {
+        if (getBridge() == null) return;
+        getBridge().getWebView().addJavascriptInterface(selectionMenu, PolythSelectionMenu.NAME);
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public void onPageStarted(WebView webView) {
+                selectionMenu.reset();
+            }
+        });
+    }
+
+    @Override
+    public ActionMode onWindowStartingActionMode(ActionMode.Callback callback, int type) {
+        ActionMode unseen = getBridge() == null ? null : selectionMenu.instead(getBridge().getWebView(), callback, type);
+        return unseen != null ? unseen : super.onWindowStartingActionMode(callback, type);
     }
 
     @Override

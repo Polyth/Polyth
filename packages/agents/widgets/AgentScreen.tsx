@@ -569,6 +569,19 @@ export default function AgentScreen({
     review: onReview,
   };
 
+  /** The chat a message stands in: its run's own. */
+  const chatOf = (entry: StandingEntryDto): string | null => {
+    const { runId, sessionId } = (entry.data ?? {}) as { runId?: string; sessionId?: string };
+    if (sessionId || !runId) return sessionId ?? null;
+    const kept = (agent.history ?? []).find((run) => run.runId === runId)?.sessionId;
+    if (kept) return kept;
+    // Older than the history the page keeps: the answer beside it carries the whole run.
+    for (const entries of stream.getState().entries.values()) {
+      for (const { data } of entries) if (data?.runId === runId && typeof data.sessionId === "string") return data.sessionId;
+    }
+    return null;
+  };
+
   /** What can be done with one message, beside answering and copying it. */
   const actionsOf = (entry: StandingEntryDto): readonly StandingAction[] => {
     const data = entry.data as (Partial<QueuedData> & Partial<ScheduleRunDto>) | undefined;
@@ -707,6 +720,7 @@ export default function AgentScreen({
           remember={agent.id}
           entryActions={actionsOf}
           details={(entry) => <AgentDetails entry={entry} />}
+          {...(host ? { chats: { of: chatOf, open: openSession } } : {})}
           talk={talk}
           thinking={tr("agents.thinking")}
           placeholder={tr("agents.talkShortPlaceholder")}

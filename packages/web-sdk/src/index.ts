@@ -240,13 +240,13 @@ export interface SelectionActionContext {
 }
 
 /** `meta.selectionAction` on a `session.selection.actions` contribution. The host
- *  draws the button in its floating toolbar and touch dock and clears the
+ *  draws the button in its floating toolbar and touch strip and clears the
  *  selection after `run`; the contribution's `render` is never mounted. */
 export interface SelectionActionSlotMeta {
   label: string | (() => string);
   /** Tooltip; `label` when omitted. */
   title?: string | (() => string);
-  /** Glyph in the touch dock (a host `ui` icon). */
+  /** Glyph in the touch strip, beside the label (a host `ui` icon). */
   icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
   available?: (context: SelectionActionContext) => boolean;
   run: (context: SelectionActionContext) => void | Promise<void>;

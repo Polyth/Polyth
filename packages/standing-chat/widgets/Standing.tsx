@@ -21,6 +21,7 @@ import { standingLabels } from "../src/labels.ts";
 import { entryKey, withLive } from "../src/live.ts";
 import type { StandingSpan } from "../src/telescope.ts";
 import { useBackStep } from "./backStep.ts";
+import { StandingPeek, type StandingPeeked } from "./Peek.tsx";
 import { createActing, StandingProvider, type StandingContextValue } from "./context.ts";
 import { StandingDock, type StandingAway } from "./Dock.tsx";
 import { foldedDays } from "./folded.ts";
@@ -71,7 +72,7 @@ export function Standing(props: StandingProps) {
   const {
     stream, who, headStart, talk, thinking, placeholder, status, waits, views, menu, history: options, today: arrange, awaits, lead, gist,
     entryActions, side, cards, field: own, maxLength, files: inbox, over, onOverBack, surfaces, empty, target, kind, tint, className,
-    details, bubbles = false, remember,
+    details, chats, bubbles = false, remember,
   } = props;
   const detailed = !!details;
   const latest = useRef(props);
@@ -410,9 +411,20 @@ export function Standing(props: StandingProps) {
     setQuestions((n) => n + 1);
     return () => setQuestions((n) => n - 1);
   }, []);
+  // The chat behind one message, whole, over the conversation.
+  const [peeked, setPeeked] = useState<StandingPeeked | null>(null);
+  const chatsNow = useRef(chats);
+  chatsNow.current = chats;
+  const whole = useCallback<StandingContextValue["whole"]>((entry) => {
+    const sessionId = chatsNow.current?.of(entry);
+    return sessionId ? (from, passage) => {
+      acting.set(null);
+      setPeeked({ entry, sessionId, from, ...(passage ? { passage } : {}) });
+    } : null;
+  }, [acting]);
   const value = useMemo<StandingContextValue>(
-    () => ({ stream, who, kinds, labels, projectId, say, compose, hint: setHint, jump: (to, back) => jump(to, back), openHistory, hold, asking, acting, detailed, bubbles }),
-    [stream, who, kinds, labels, projectId, say, compose, jump, openHistory, hold, asking, acting, detailed, bubbles],
+    () => ({ stream, who, kinds, labels, projectId, say, compose, hint: setHint, jump: (to, back) => jump(to, back), openHistory, hold, asking, acting, whole, detailed, bubbles }),
+    [stream, who, kinds, labels, projectId, say, compose, jump, openHistory, hold, asking, acting, whole, detailed, bubbles],
   );
 
   // ---- keys ----
@@ -769,6 +781,12 @@ export function Standing(props: StandingProps) {
           </>
         )}
         {over}
+        {peeked && chats && (
+          <StandingPeek
+            key={`${peeked.sessionId}:${peeked.entry.id}`} peeked={peeked} onOpen={chats.open} onClose={() => setPeeked(null)}
+            when={tr("standing.matter.dayAt", { day: labels.short(dayOf(peeked.entry.at, zone)), time: labels.time(peeked.entry.at) })}
+          />
+        )}
         {surfaces}
       </div>
       </MattersProvider>

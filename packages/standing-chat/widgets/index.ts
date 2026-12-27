@@ -10,6 +10,7 @@ export {
   StandingOffer, StandingRecord, StandingReplies, StandingTopic, StandingUnder, StandingWait, type StandingAnswer,
 } from "./pieces.tsx";
 export { useEntryPress } from "./press.ts";
+export { StandingWhole } from "./Peek.tsx";
 export { StandingLong, StandingTurn } from "./turn.tsx";
 export { quickAsk, StandingForm, useChatLog } from "./chatLog.tsx";
 export { permissionWords } from "./matters/ask.ts";

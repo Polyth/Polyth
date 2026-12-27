@@ -8262,7 +8262,7 @@ export const UI_SLOTS = [
   // for the chat also fills the icon and shows it though its setting is off.
   "session.prompt.tabs",
   // Actions on a transcript selection, beside Quote and Copy in the floating
-  // toolbar and the touch dock. Data only: `meta.selectionAction`
+  // toolbar and the touch strip. Data only: `meta.selectionAction`
   // (SelectionActionSlotMeta in @polyth/web-sdk); the host draws the buttons.
   "session.selection.actions",
   // Actions in a rendered code fence's header, beside Copy. Context:

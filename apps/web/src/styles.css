@@ -19681,6 +19681,10 @@ body .ui-btn .ui-spinner {
   color: var(--text);
   font-size: var(--font-input);
   text-align: left;
+  /* A finger held on a row, or still down from what opened the sheet, selects no words of it. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .ui-menu-sheet-item:active:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
 .ui-menu-sheet-item .ui-icon { color: var(--muted); }
@@ -19730,7 +19734,7 @@ body .ui-btn .ui-spinner {
      (its center) while the rim leans into the glass — more background shows
      through at the edges. Same blur amount throughout; only the tint's
      opacity varies, via a radial-gradient in place of a flat color-mix. */
-  :is(.ui-popover, .picker-pop, .menu-popup, .prompt-nav-panel, .selection-menu, .selection-dock) {
+  :is(.ui-popover, .picker-pop, .menu-popup, .prompt-nav-panel, .selection-menu, .selection-strip) {
     background: var(--material-glass-texture), radial-gradient(140% 140% at 50% 50%,
       color-mix(in srgb, var(--material-glass) var(--material-glass-readable-fill), transparent) 0%,
       color-mix(in srgb, var(--material-glass) var(--material-glass-readable-edge), transparent) 100%);
@@ -19817,11 +19821,11 @@ body .ui-btn .ui-spinner {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  body[data-desktop-low-resource="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ac-popup, .prompt-nav-panel, .selection-menu, .selection-dock, .ui-tooltip, .dialog-panel, .sheet, .workspace-customize-panel, .app > .header:not([data-top-rail-surface="floating"]), .sidebar, .railbar, .composer-card, .ui-glass-island, .ui-glass-dock, .msg.user .bubble, .msg .bubble pre, .msg .bubble .md-code-block, .mobile-island-sheet.sheet, .task-list){
+  body[data-desktop-low-resource="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ac-popup, .prompt-nav-panel, .selection-menu, .selection-strip, .ui-tooltip, .dialog-panel, .sheet, .workspace-customize-panel, .app > .header:not([data-top-rail-surface="floating"]), .sidebar, .railbar, .composer-card, .ui-glass-island, .ui-glass-dock, .msg.user .bubble, .msg .bubble pre, .msg .bubble .md-code-block, .mobile-island-sheet.sheet, .task-list){
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  body[data-desktop-low-resource="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ac-popup, .prompt-nav-panel, .selection-menu, .selection-dock, .ui-tooltip, .app > .header:not([data-top-rail-surface="floating"]), .sidebar, .railbar) { background: var(--sidebar-glass-surface, var(--material-glass)); }
+  body[data-desktop-low-resource="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ac-popup, .prompt-nav-panel, .selection-menu, .selection-strip, .ui-tooltip, .app > .header:not([data-top-rail-surface="floating"]), .sidebar, .railbar) { background: var(--sidebar-glass-surface, var(--material-glass)); }
   body[data-desktop-low-resource="true"] :is(.dialog-panel, .sheet, .composer-card, .workspace-customize-panel, .notify-card, .sync-catch-up){ background: var(--material-glass-strong); }
   body[data-desktop-low-resource="true"] .task-list { background: var(--surface-activity); }
   body[data-desktop-low-resource="true"] :is(.ui-glass-island, .ui-glass-dock) { background: var(--material-glass); }
@@ -21602,7 +21606,7 @@ body:not([data-glass="off"]) .attachment-pills .attachment-pill.att-removed { bo
        material and the local fill/edge/blur floors so user transparency still
        changes the look without discarding opaque fallbacks. */
     body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-menu,
-    body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-dock {
+    body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-strip {
       background: radial-gradient(140% 140% at 50% 50%,
         color-mix(in srgb, var(--material-glass-strong) var(--selection-menu-glass-fill), transparent) 0%,
         color-mix(in srgb, var(--material-glass-strong) var(--selection-menu-glass-edge), transparent) 100%);
@@ -21728,7 +21732,7 @@ body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
 body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-menu,
-    body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-dock {
+    body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-strip {
       -webkit-backdrop-filter: blur(var(--selection-menu-glass-blur)) saturate(var(--material-glass-saturation));
       backdrop-filter: blur(var(--selection-menu-glass-blur)) saturate(var(--material-glass-saturation));
 }
@@ -21824,7 +21828,7 @@ body[data-glass="off"] :is(
   .ac-popup,
   .prompt-nav-panel,
   .selection-menu,
-  .selection-dock,
+  .selection-strip,
   .ui-tooltip,
   .jump-latest
 ) {
@@ -21846,7 +21850,7 @@ body[data-glass="off"] :is(
   .ac-popup,
   .prompt-nav-panel,
   .selection-menu,
-  .selection-dock,
+  .selection-strip,
   .ui-tooltip,
   .jump-latest
 ) {
@@ -23325,7 +23329,7 @@ body[data-hide-borders="true"] :focus-visible {
    a surface go. Focus keeps its own edge. */
 body[data-hide-borders="true"] :is(
   .ui-popover, .picker-pop, .menu-popup, .ac-popup, .prompt-nav-panel,
-  .selection-menu, .selection-dock, .ui-tooltip, .dialog-panel, .sheet,
+  .selection-menu, .selection-strip, .ui-tooltip, .dialog-panel, .sheet,
   .sidebar-sessions-peek, .ui-glass-island, .ui-glass-dock:not(.composer-card), .jump-latest,
   .header-control, .header .ui-icon-btn, .header-actions-rail .capability-launcher,
   .workspace-mode-switch, .view-switcher-pill, .sidebar-search,

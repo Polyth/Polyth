@@ -4,11 +4,11 @@
 // is sent), and Copy. Buttons act on mousedown so the selection is still
 // alive when the handler runs; scrolling the timeline hides the menu instead
 // of chasing the selection rect. Touch and pen selections (and the phone
-// shell before any pointer is seen) get SelectionDock instead: a bottom card
-// that does not collide with the OS selection callout.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+// shell before any pointer is seen) get SelectionStrip instead: the same actions
+// as signs under the words, clear of the finger and the OS selection callout.
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { clampMenuPosition, isCopyShortcut, isEditableTarget, selectionSurface } from "../selectionActions.ts";
-import { quoteSelectionInComposer, startSessionFromSelection, type SelectionCommands } from "../selectionCommands.ts";
+import { quoteSelectionInComposer, SelectionCommandsContext, startSessionFromSelection, type SelectionCommands } from "../selectionCommands.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import { copyText } from "../utils.ts";
 import { useTimelineProjectId, useTimelineSessionId } from "../timelineSession.ts";
@@ -16,7 +16,7 @@ import { snapshotSelection, type SelectionSnapshot } from "../selectionSnapshot.
 import { tr } from "../i18n/index.ts";
 import { Button } from "./ui/index.ts";
 import { isImeComposing } from "./input/editorCore.ts";
-import SelectionDock from "./SelectionDock.tsx";
+import SelectionStrip from "./SelectionStrip.tsx";
 import { useSelectionActionContributions } from "./selectionContributions.ts";
 
 const MENU_W = 270;
@@ -28,11 +28,13 @@ interface MenuState {
   x: number;
   y: number;
   text: string;
+  /** The element the selected words are in. */
+  words: Element;
   snapshot: SelectionSnapshot;
 }
 
 // The pointer type of the latest press decides the surface, so a touch laptop
-// gets the dock for a finger selection and the toolbar for a mouse drag.
+// gets the strip for a finger selection and the toolbar for a mouse drag.
 let lastPointerType: string | null = null;
 const pointerListeners = new Set<() => void>();
 
@@ -55,15 +57,17 @@ function subscribePointerType(listener: () => void): () => void {
   };
 }
 
-export default function SelectionMenu({ container, commands }: {
+export default function SelectionMenu({ container, commands: own }: {
   container: React.RefObject<HTMLDivElement | null>;
   /** A conversation other than the chat timeline: its own quote and "new". */
   commands?: SelectionCommands;
 }) {
+  const around = useContext(SelectionCommandsContext);
+  const commands = own ?? around;
   const shellMode = useShellMode();
   const pointerType = useSyncExternalStore(subscribePointerType, () => lastPointerType, () => null);
-  return selectionSurface(shellMode, pointerType) === "dock"
-    ? <SelectionDock container={container} {...(commands ? { commands } : {})} />
+  return selectionSurface(shellMode, pointerType) === "strip"
+    ? <SelectionStrip container={container} {...(commands ? { commands } : {})} />
     : <FloatingSelectionMenu container={container} {...(commands ? { commands } : {})} />;
 }
 
@@ -100,7 +104,7 @@ function FloatingSelectionMenu({ container, commands }: {
       rect.left + rect.width / 2 - MENU_W / 2, rect.top - MENU_H - 10,
       MENU_W, MENU_H, window.innerWidth, window.innerHeight,
     );
-    setMenu({ centre: rect.left + rect.width / 2, x: pos.x, y: pos.y, text, snapshot: snapshotSelection(range, text) });
+    setMenu({ centre: rect.left + rect.width / 2, x: pos.x, y: pos.y, text, words: host, snapshot: snapshotSelection(range, text) });
   }, [container]);
 
   useEffect(() => {
@@ -159,9 +163,10 @@ function FloatingSelectionMenu({ container, commands }: {
   const quote = () => {
     const { text } = menu;
     dismiss();
-    if (commands) commands.quote(text);
+    if (commands) commands.quote?.(text);
     else quoteSelectionInComposer(text);
   };
+  const openWhole = commands?.whole?.at(menu.words);
 
   // The surface's own "new" (a new conversation with an agent), or Chat's
   // new session with the quote as its draft.
@@ -202,12 +207,15 @@ function FloatingSelectionMenu({ container, commands }: {
         ? <span className="selection-menu-flash">{flash}</span>
         : (
           <>
-            <Button size="sm" variant="ghost" title={tr("selectionmenu.quoteTheSelectionInTheComposer")} onClick={quote}>{tr("selectionmenu.quoteInReply")}</Button>
+            {commands?.quote !== null && <Button size="sm" variant="ghost" title={tr("selectionmenu.quoteTheSelectionInTheComposer")} onClick={quote}>{tr("selectionmenu.quoteInReply")}</Button>}
             {startNew && <Button size="sm" variant="ghost" title={startNew.title} onClick={runNew} disabled={startNew.disabled}>{startNew.label}</Button>}
             <Button size="sm" variant="ghost" title={tr("selectionmenu.copyTheSelection")} onClick={() => void copySelection(menu.text)}>{tr("common.copy")}</Button>
             {shownContributions.map((entry) => (
               <Button key={entry.id} size="sm" variant="ghost" title={entry.title} onClick={() => runContribution(entry)}>{entry.label}</Button>
             ))}
+            {openWhole && (
+              <Button size="sm" variant="ghost" onClick={(event) => { openWhole(event.currentTarget, menu.text); dismiss(); }}>{commands!.whole!.label}</Button>
+            )}
           </>
         )}
     </div>

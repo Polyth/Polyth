@@ -1,13 +1,10 @@
 // How a hand reaches one message where everything about it opens on its own
-// surface: a tap shows the line under it, a long press or the second button
-// opens the rest. A link, a control and selected words stay their own.
-import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
+// surface: a tap shows the line under it, whose dots open the rest, and so
+// does the second button. A long press is the device's own: it selects words, as
+// in every chat (SelectionMenu). A link and a control stay their own too.
+import { useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import { useStanding } from "./context.ts";
-
-const LONG_MS = 450;
-/** Further than this it is a scroll. */
-const SLOP_PX = 10;
 
 const ofItsOwn = (target: EventTarget): boolean => !!(target as Element).closest("a, button, input, textarea, summary, [role='button']");
 const selecting = (): boolean => !(document.getSelection()?.isCollapsed ?? true);
@@ -20,10 +17,9 @@ export function useEntryPress(entry: StandingEntryDto, always = false) {
   const { acting } = useStanding();
   const [told, setTold] = useState(false);
   const lined = always || told;
-  const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
-  const opened = useRef(false);
-  const drop = (): void => { if (press.current) clearTimeout(press.current.timer); press.current = null; };
-  useEffect(() => drop, []);
+  const finger = useRef(false);
+  /** Words were selected as the press began: the tap only lets go of them. */
+  const held = useRef(false);
   const picked = useSyncExternalStore(acting.subscribe, () => acting.get()?.entry.id === entry.id);
   return {
     /** A tap has brought up the line under it. */
@@ -34,29 +30,18 @@ export function useEntryPress(entry: StandingEntryDto, always = false) {
     open: (from: HTMLElement): void => { acting.set(picked ? null : { entry, from, lined }); },
     on: {
       onPointerDown(event: PointerEvent<HTMLElement>) {
-        opened.current = false;
-        if (event.pointerType === "mouse" || !event.isPrimary || ofItsOwn(event.target)) return;
-        const from = event.currentTarget;
-        drop();
-        press.current = { x: event.clientX, y: event.clientY, timer: setTimeout(() => { press.current = null; opened.current = true; acting.set({ entry, from, lined }); }, LONG_MS) };
+        finger.current = event.pointerType !== "mouse";
+        held.current = selecting();
       },
-      onPointerMove(event: PointerEvent<HTMLElement>) {
-        const at = press.current;
-        if (at && Math.hypot(event.clientX - at.x, event.clientY - at.y) > SLOP_PX) drop();
-      },
-      onPointerUp: drop,
-      onPointerCancel: drop,
+      onPointerUp() { finger.current = false; },
       onContextMenu(event: MouseEvent<HTMLElement>) {
-        if (ofItsOwn(event.target) || selecting()) return;
+        // Android asks for a menu by a long press; refused, it would select nothing.
+        if (finger.current || ofItsOwn(event.target) || selecting()) return;
         event.preventDefault();
-        drop();
-        opened.current = true;
         acting.set({ entry, from: event.currentTarget, lined });
       },
       onClick(event: MouseEvent<HTMLElement>) {
-        // The finger that opened it is only being lifted.
-        if (opened.current) { opened.current = false; return; }
-        if (plainTap(event)) setTold(!told);
+        if (!held.current && plainTap(event)) setTold(!told);
       },
     },
   };

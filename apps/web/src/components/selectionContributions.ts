@@ -1,5 +1,5 @@
 // Package actions on a transcript selection (`session.selection.actions`,
-// described by `meta.selectionAction`). The floating toolbar and the touch dock
+// described by `meta.selectionAction`). The floating toolbar and the touch strip
 // list them beside their own actions and run them on the host's copy of the
 // selection; the host owns both surfaces, so a package supplies data, not a view.
 import type { SelectionActionContext, SelectionActionSlotMeta } from "@polyth/web-sdk";

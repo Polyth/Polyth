@@ -98,7 +98,6 @@ export const bg: StandingChatMessages = {
   "standing.search.nothing": "Нищо не е намерено. Може би друга дума или дата?",
   "standing.search.only": "Само {time}",
   "standing.search.placeholder": "Дума, дата или седмица",
-  "standing.selectText": "Избери текст",
   "standing.sendsLater": "Ще се изпрати, щом има връзка.",
   "standing.showAll": "Покажи всичко",
   "standing.showLess": "Покажи по-малко",
@@ -362,4 +361,7 @@ export const bg: StandingChatMessages = {
   "standing.hold.start": "{title}: ще отиде след десет секунди. Може да се откаже.",
   "standing.hold.nothingSent": "„{button}“ не изпраща нищо.",
   "standing.page.rather": "По-добре „{name}“",
+  "standing.whole": "Цялата сесия",
+  "standing.wholeHint": "Пишете в тази сесия…",
+  "standing.wholeOpen": "Отваряне като обикновена сесия",
 };

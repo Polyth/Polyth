@@ -9,9 +9,8 @@ import { assertInAppearanceLayer } from "./appearanceLayer.ts";
 import { CSS_LAYER_ORDER, layerStylesheet } from "../src/cssLayers.ts";
 import { chromium, type Browser, type Page } from "playwright-core";
 import {
+  besideSelection,
   clampMenuPosition,
-  dockDragDismisses,
-  dockDragOffset,
   isCopyShortcut,
   isEditableTarget,
   quoteForReply,
@@ -23,7 +22,7 @@ import { findChromium } from "./chromium.ts";
 
 const stylesSource = () => readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 const tokensSource = () => readFile(new URL("../src/tokens.css", import.meta.url), "utf8");
-const dockSource = () => readFile(new URL("../src/components/SelectionDock.css", import.meta.url), "utf8");
+const stripSource = () => readFile(new URL("../src/components/SelectionStrip.css", import.meta.url), "utf8");
 const CHROME = await findChromium();
 if (!CHROME && process.env.POLYTH_REQUIRE_CHROMIUM === "1") {
   throw new Error("This layout test requires an installed Chromium (set POLYTH_CHROMIUM_PATH).");
@@ -52,14 +51,14 @@ test("selection glass separates overlapping text while retaining user transparen
   assert.doesNotMatch(base, /calc\(\(100% \+ var\(--material-glass-(?:fill|edge)\)\) \/ 2\)/);
 
   const selector = 'body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .selection-menu';
-  // The touch selection dock shares this material rule.
-  const start = css.indexOf(`${selector},\n    ${selector.replace(".selection-menu", ".selection-dock")} {`);
+  // The touch strip shares this material rule.
+  const start = css.indexOf(`${selector},\n    ${selector.replace(".selection-menu", ".selection-strip")} {`);
   assert.ok(start >= 0);
   const rule = css.slice(start, css.indexOf("}", start));
   assert.match(rule, /var\(--material-glass-strong\) var\(--selection-menu-glass-fill\)/);
   assert.match(rule, /var\(--material-glass-strong\) var\(--selection-menu-glass-edge\)/);
   // The blur travels in the appearance layer, as a sibling of the fill rule above.
-  const blur = /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.selection-menu,\s*body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.selection-dock \{\s*-webkit-backdrop-filter:[^}]*backdrop-filter: blur\(var\(--selection-menu-glass-blur\)\)/;
+  const blur = /body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.selection-menu,\s*body:not\(\[data-glass="off"\]\):not\(\[data-desktop-low-resource="true"\]\) \.selection-strip \{\s*-webkit-backdrop-filter:[^}]*backdrop-filter: blur\(var\(--selection-menu-glass-blur\)\)/;
   assert.match(css, blur);
   assertInAppearanceLayer(css, blur, "the selection blur sits in the appearance layer");
   const glassOff = /body\[data-glass="off"\][^{]*\.selection-menu[^}]*backdrop-filter:\s*none;/s;
@@ -182,6 +181,30 @@ test("clampMenuPosition keeps the menu inside the viewport", () => {
   assert.deepEqual(clampMenuPosition(2000, 2000, 270, 34, 1280, 800), { x: 1280 - 270 - 8, y: 800 - 34 - 8 });
 });
 
+test("the strip beside the words clears the finger and the system callout, and never leaves the screen", () => {
+  const strip = { width: 210, height: 56 };
+  const area = { width: 390, top: 0, bottom: 800 };
+  const at = (top: number, bottom: number, right = 220, left = 40) => besideSelection({ first: { top }, last: { left, right, bottom } }, strip, area, area);
+  assert.deepEqual(at(180, 200), { x: 115, y: 236 }, "under the end of the selection, a finger's height below it");
+  assert.deepEqual(at(20, 40), { x: 115, y: 104 }, "no room above: the callout is under the words, and the strip under the callout");
+  assert.deepEqual(at(740, 760), { x: 115, y: 620 }, "at the bottom it goes above the callout");
+  assert.equal(at(10, 790)!.y, 736, "a selection as tall as the screen leaves it on the lower edge");
+  assert.equal(at(180, 200, 385)!.x, 172);
+  assert.equal(at(180, 200, 30)!.x, 8);
+  assert.equal(besideSelection({ first: { top: 180 }, last: { left: 200, right: 380, bottom: 200 } }, strip, area, area, { rtl: true })!.x, 95, "right to left the words end on the left");
+  assert.equal(at(-60, -10), null, "scrolled out of view");
+  assert.equal(at(820, 850), null);
+  // The conversation ends above its composer; the strip itself may still lie on the composer.
+  const over = (top: number, bottom: number) => besideSelection({ first: { top }, last: { left: 40, right: 220, bottom } }, strip, area, { top: 60, bottom: 700 });
+  assert.equal(over(710, 730), null, "words under the composer are out of view, though the screen goes on");
+  assert.equal(over(20, 40), null, "and so are words under what stands over the conversation");
+  assert.equal(over(660, 680)!.y, 716);
+  // The installed app draws no callout over these words, so no room is kept for one.
+  const alone = (top: number, bottom: number) => besideSelection({ first: { top }, last: { left: 40, right: 220, bottom } }, strip, area, area, { callout: false })!.y;
+  assert.equal(alone(20, 40), 76);
+  assert.equal(alone(740, 760), 676);
+});
+
 test("Cmd/Ctrl+C is recognised on every layout, including Ukrainian, and nothing else is", () => {
   const press = (over: Partial<CopyKeyEvent>): CopyKeyEvent => ({
     key: "c", code: "KeyC", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, ...over,
@@ -212,103 +235,76 @@ test("a focused text field keeps its native copy", () => {
   assert.equal(isEditableTarget(null), false);
 });
 
-test("touch and pen selections get the bottom dock; mouse keeps the floating toolbar", () => {
-  assert.equal(selectionSurface("wide", "touch"), "dock");
-  assert.equal(selectionSurface("wide", "pen"), "dock");
+test("touch and pen selections get the strip; mouse keeps the floating toolbar", () => {
+  assert.equal(selectionSurface("wide", "touch"), "strip");
+  assert.equal(selectionSurface("wide", "pen"), "strip");
   assert.equal(selectionSurface("phone", "mouse"), "float");
   // No press seen yet (keyboard selection, first paint): the shell decides.
-  assert.equal(selectionSurface("phone", null), "dock");
+  assert.equal(selectionSurface("phone", null), "strip");
   assert.equal(selectionSurface("compact", null), "float");
   assert.equal(selectionSurface("wide", null), "float");
 });
 
-test("the dock follows a downward drag, resists upward, and dismisses on distance or flick", () => {
-  assert.equal(dockDragOffset(0), 0);
-  assert.equal(dockDragOffset(42), 42);
-  assert.ok(dockDragOffset(-4) < 0);
-  assert.equal(dockDragOffset(-10_000), -18, "upward travel is capped");
-  // 160px card: 40% is 64px.
-  assert.equal(dockDragDismisses(30, 0, 160), false);
-  assert.equal(dockDragDismisses(70, 0, 160), true);
-  assert.equal(dockDragDismisses(20, 0.8, 160), true, "a flick dismisses early");
-  assert.equal(dockDragDismisses(8, 0.8, 160), false, "a twitch is not a flick");
-  assert.equal(dockDragDismisses(-10, 2, 160), false);
-  // Small cards still need a deliberate pull.
-  assert.equal(dockDragDismisses(40, 0, 60), false);
-});
-
-test("the dock sits on the measured interaction frame, above the safe area, with shared glass", async () => {
-  const dock = await dockSource();
-  const frame = dock.slice(dock.indexOf(".selection-dock-frame {"), dock.indexOf("}", dock.indexOf(".selection-dock-frame {")));
+test("the strip sits on the measured interaction frame, with shared glass and motion", async () => {
+  const strip = await stripSource();
+  const frame = strip.slice(strip.indexOf(".selection-strip-frame {"), strip.indexOf("}", strip.indexOf(".selection-strip-frame {")));
   assert.match(frame, /height: var\(--layer-frame-bottom, var\(--visual-frame-bottom, 100dvh\)\)/);
-  assert.match(frame, /max\(var\(--space-3\), var\(--safe-bottom\)\)/);
   assert.match(frame, /z-index: var\(--z-popover\)/);
   assert.match(frame, /pointer-events: none/);
   // Motion uses the shared surface duration/curve; no component-local timing.
-  for (const m of dock.matchAll(/animation:\s*([^;]+);/g)) {
-    assert.match(m[1]!, /var\(--motion-surface\) var\(--motion-ease\)/, m[0]);
-  }
-  assert.doesNotMatch(dock, /transition:[^;]*\b\d+m?s\b/, "transitions use motion tokens");
-  // A drag owns `transform`; keyframes only touch the individual properties.
-  for (const kf of dock.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n\}/g)) {
-    assert.doesNotMatch(kf[1]!, /transform:/, "keyframes must not fight the drag transform");
-  }
+  const animations = [...strip.matchAll(/animation:\s*([^;]+);/g)];
+  assert.ok(animations.length >= 2);
+  for (const m of animations) assert.match(m[1]!, /var\(--motion-surface\) var\(--motion-ease\)/, m[0]);
+  assert.doesNotMatch(strip, /transition:[^;]*\b\d+m?s\b/, "transitions use motion tokens");
   const css = await stylesSource();
-  const dockOff = /body\[data-glass="off"\][^{]*\.selection-dock[^}]*backdrop-filter:\s*none;/s;
-  assert.match(css, dockOff);
-  assertInAppearanceLayer(css, dockOff, "the glass-off dock reset sits in the appearance layer");
-  assert.match(css, /body\[data-desktop-low-resource="true"\] :is\([^)]*\.selection-dock[^{]*\{\s*-webkit-backdrop-filter: none/s);
+  const glassOff = /body\[data-glass="off"\][^{]*\.selection-strip[^}]*backdrop-filter:\s*none;/s;
+  assert.match(css, glassOff);
+  assertInAppearanceLayer(css, glassOff, "the glass-off strip reset sits in the appearance layer");
+  assert.match(css, /body\[data-desktop-low-resource="true"\] :is\([^)]*\.selection-strip[^{]*\{\s*-webkit-backdrop-filter: none/s);
 });
 
-test("the dock renders as a bottom card over transcript on a phone viewport", {
+test("the strip fits the narrowest phone in one row of thumb-sized signs, names under them", {
   skip: !CHROME,
 }, async () => {
   assert.ok(browser);
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
+  const phone = await browser.newPage({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, hasTouch: true });
   try {
-    const css = `${await tokensSource()}\n${await stylesSource()}\n${await dockSource()}`;
-    const transcript = "Polyth keeps one canonical history for every session. ".repeat(40);
+    const css = `${await tokensSource()}\n${await stylesSource()}\n${await stripSource()}`;
+    const sign = '<button type="button"><svg width="18" height="18"></svg></button>';
+    const named = (label: string) => `<button type="button" class="selection-strip-named"><svg width="18" height="18"></svg><span>${label}</span></button>`;
     await phone.setContent(`<style>${css}
-      html, body { margin: 0; background: #f4f1ea; color: #1a1814; font: 16px/1.45 sans-serif; }
-      .stage { padding: 24px; }
+      html, body { margin: 0; background: #f4f1ea; color: #1a1814; }
     </style>
-    <div class="stage"><p>${transcript}</p></div>
-    <div class="selection-dock-frame">
-      <div class="selection-dock" role="toolbar" data-phase="open">
-        <span class="selection-dock-grabber"></span>
-        <div class="selection-dock-preview"><p class="selection-dock-preview-text">${transcript}</p></div>
-        <div class="selection-dock-actions">
-          ${["Quote", "New session", "Copy", "Share"].map((label, i) => `
-            <button type="button" class="selection-dock-action" style="--selection-dock-i:${i}" ${i === 0 ? "data-primary=\"true\"" : ""}>
-              <span class="selection-dock-action-icon"><svg width="18" height="18"></svg></span>
-              <span class="selection-dock-action-label">${label}</span>
-            </button>`).join("")}
-        </div>
+    <div class="selection-strip-frame">
+      <div class="selection-strip" role="toolbar" data-phase="open">
+        <div class="selection-strip-signs">${sign.repeat(3)}<span class="selection-strip-rule"></span>${sign.repeat(2)}</div>
       </div>
     </div>`);
-    // Let the entrance finish before measuring.
-    await phone.waitForTimeout(700);
-    const box = await phone.evaluate(() => {
-      const dock = document.querySelector<HTMLElement>(".selection-dock")!;
-      const r = dock.getBoundingClientRect();
-      const preview = document.querySelector<HTMLElement>(".selection-dock-preview-text")!;
-      const actions = [...document.querySelectorAll<HTMLElement>(".selection-dock-action")].map((b) => b.getBoundingClientRect());
+    const measure = () => phone.evaluate(() => {
+      const strip = document.querySelector<HTMLElement>(".selection-strip")!;
+      const signs = [...strip.querySelectorAll<HTMLElement>(".selection-strip-signs > button")].map((b) => b.getBoundingClientRect());
+      const names = [...strip.querySelectorAll<HTMLElement>(".selection-strip-named")].map((b) => b.getBoundingClientRect());
       return {
-        left: r.left, right: r.right, bottom: r.bottom, height: r.height,
-        opacity: getComputedStyle(dock).opacity,
-        previewLines: Math.round(preview.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(preview).lineHeight)),
-        minAction: Math.min(...actions.map((a) => Math.min(a.width, a.height))),
-        sameRow: new Set(actions.map((a) => Math.round(a.top))).size,
+        opacity: getComputedStyle(strip).opacity, width: strip.offsetWidth, height: strip.offsetHeight,
+        least: Math.min(...[...signs, ...names].map((b) => Math.min(b.width, b.height))),
+        rows: new Set(signs.map((b) => Math.round(b.top))).size,
+        under: names.every((b) => b.top >= signs[0]!.bottom - 1), inside: names.every((b) => b.right <= strip.getBoundingClientRect().right),
       };
     });
-    assert.equal(box.opacity, "1");
-    assert.ok(Math.abs(844 - box.bottom - 12) <= 1, `docked above the bottom edge, got ${box.bottom}`);
-    assert.ok(box.left >= 12 && 390 - box.right >= 12, "inline margins");
-    assert.ok(box.height < 190, `compact enough to leave the transcript readable, got ${box.height}`);
-    assert.equal(box.previewLines, 2, "preview clamps to two lines");
-    assert.ok(box.minAction >= 44, `thumb-sized targets, got ${box.minAction}`);
-    assert.equal(box.sameRow, 1, "actions share one row");
-    if (process.env.SELECTION_DOCK_SHOT) await phone.screenshot({ path: process.env.SELECTION_DOCK_SHOT });
+    await phone.waitForTimeout(500);
+    const alone = await measure();
+    assert.equal(alone.opacity, "1");
+    assert.ok(alone.width <= 320 - 16, `margins on both sides, got ${alone.width}`);
+    assert.ok(alone.height <= 60, `covers little of the transcript, got ${alone.height}`);
+    assert.ok(alone.least >= 44, `thumb-sized targets, got ${alone.least}`);
+    assert.equal(alone.rows, 1, "one row");
+
+    await phone.evaluate((html) => { document.querySelector(".selection-strip")!.insertAdjacentHTML("beforeend", html); },
+      named("Keep") + named("A name of an action that is far longer than the narrowest phone is wide"));
+    const more = await measure();
+    assert.ok(more.width <= 320 - 16, `a long name does not widen it past the margins, got ${more.width}`);
+    assert.ok(more.least >= 44);
+    assert.ok(more.under && more.inside);
   } finally {
     await phone.close();
   }

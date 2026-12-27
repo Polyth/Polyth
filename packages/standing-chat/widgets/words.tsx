@@ -13,20 +13,29 @@ import { CloseIcon, Icon, MoreIcon, RedoIcon } from "../../../apps/web/src/compo
 import { useStanding } from "./context.ts";
 import { useOffline } from "./offline.ts";
 import { StandingAct, StandingIcon, StandingMishap, StandingUnder } from "./pieces.tsx";
+import { StandingWhole } from "./Peek.tsx";
 import { plainTap, useEntryPress } from "./press.ts";
 import { useSteadyText } from "./steady.ts";
 import type { StandingEntryProps } from "./types.ts";
 
 function useActions(entry: StandingEntryDto) {
-  const { acting, detailed } = useStanding();
+  const { acting, detailed, labels } = useStanding();
   const press = useEntryPress(entry);
   const shown = useSyncExternalStore(acting.subscribe, () => acting.get()?.entry.id === entry.id);
   // The menu is the button's; the bar a tap brings up is not.
   const menu = shown && acting.get()!.from.tagName === "BUTTON";
-  if (detailed) return { picked: shown || undefined, on: press.on, told: press.told, more: null };
+  if (detailed) return {
+    picked: shown || undefined, on: press.on, more: null,
+    /** What a tap brings up under the words; its dots open everything about them. */
+    line: press.told && <>
+      <time dateTime={new Date(entry.at).toISOString()}>{labels.time(entry.at)}</time>
+      <StandingWhole entry={entry} />
+      <StandingIcon icon={MoreIcon} label={tr("standing.aboutMessage")} aria-haspopup="dialog" aria-expanded={shown} onClick={(event) => press.open(event.currentTarget)} />
+    </>,
+  };
   return {
     picked: shown || undefined,
-    told: false,
+    line: null,
     on: { onClick: (event: MouseEvent<HTMLElement>) => { if (plainTap(event)) acting.set(shown ? null : { entry, from: event.currentTarget }); } },
     /** For a mouse and the keyboard: one quiet button beside the words. */
     more: (
@@ -79,7 +88,7 @@ export function StandingYou({ entry, under }: Pick<StandingEntryProps, "entry"> 
   under?: ReactNode;
 }) {
   const { projectId, who, labels } = useStanding();
-  const { picked, on, told, more } = useActions(entry);
+  const { picked, on, line, more } = useActions(entry);
   return (
     <>
       <div className="msg user standing-you" data-picked={picked} {...on} role="article" aria-label={`${who.you}, ${labels.time(entry.at)}`}>
@@ -92,7 +101,7 @@ export function StandingYou({ entry, under }: Pick<StandingEntryProps, "entry"> 
         )}
       </div>
       {under ?? (entry.clientId && <Underway id={entry.clientId} />)}
-      {told && <StandingUnder side="you"><time dateTime={new Date(entry.at).toISOString()}>{labels.time(entry.at)}</time></StandingUnder>}
+      {line && <StandingUnder side="you">{line}</StandingUnder>}
     </>
   );
 }
@@ -103,7 +112,7 @@ export function StandingSaid({ entry, writing = false, lead }: Pick<StandingEntr
   lead?: string;
 }) {
   const { projectId, who, labels } = useStanding();
-  const { picked, on, told, more } = useActions(entry);
+  const { picked, on, line, more } = useActions(entry);
   const still = useRef(motionIsReduced());
   const { text, done } = useSteadyText(entry.text ?? "", writing, still.current);
   const words = (
@@ -117,5 +126,5 @@ export function StandingSaid({ entry, writing = false, lead }: Pick<StandingEntr
       {!writing && more}
     </div>
   );
-  return told ? <>{words}<StandingUnder><time dateTime={new Date(entry.at).toISOString()}>{labels.time(entry.at)}</time></StandingUnder></> : words;
+  return line ? <>{words}<StandingUnder>{line}</StandingUnder></> : words;
 }

@@ -98,7 +98,6 @@ export const es: StandingChatMessages = {
   "standing.search.nothing": "Nada encontrado. ¿Quizá otra palabra o fecha?",
   "standing.search.only": "Solo {time}",
   "standing.search.placeholder": "Una palabra, fecha o semana",
-  "standing.selectText": "Seleccionar texto",
   "standing.sendsLater": "Se enviará en cuanto haya conexión.",
   "standing.showAll": "Mostrar todo",
   "standing.showLess": "Mostrar menos",
@@ -362,4 +361,7 @@ export const es: StandingChatMessages = {
   "standing.hold.start": "{title}: sale en diez segundos. Se puede cancelar.",
   "standing.hold.nothingSent": "«{button}» no envía nada.",
   "standing.page.rather": "Mejor «{name}»",
+  "standing.whole": "Sesión completa",
+  "standing.wholeHint": "Escribe en esta sesión…",
+  "standing.wholeOpen": "Abrir como sesión normal",
 };

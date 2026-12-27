@@ -1,8 +1,9 @@
 // Selection quick actions: pure text helpers behind the
 // transcript-selection surfaces. All DOM stays in SelectionMenu.tsx and
-// SelectionDock.tsx — these are the testable bits: markdown quoting for the
+// SelectionStrip.tsx — these are the testable bits: markdown quoting for the
 // composer, a session title derived from the selection, viewport clamping for
-// the floating menu, and the touch dock's surface choice and drag physics.
+// the floating menu, the choice between it and the touch strip, and the strip's
+// place beside the words.
 
 import { tr } from "./i18n/index.ts";
 
@@ -67,30 +68,49 @@ export function isEditableTarget(target: { tagName?: string; isContentEditable?:
 }
 
 /** Which selection surface a transcript selection gets. Touch and pen
- *  selections get the bottom dock: the OS draws its own callout beside the
- *  selection, and a floating toolbar there would fight it and the handles.
+ *  selections get the strip: the OS draws its own callout beside the selection,
+ *  and the strip stands clear of it and of the handles.
  *  Without a pointer signal yet, the phone shell decides. */
-type SelectionSurface = "dock" | "float";
+type SelectionSurface = "strip" | "float";
 
 export function selectionSurface(
   shellMode: "wide" | "compact" | "phone",
   pointerType: string | null,
 ): SelectionSurface {
-  if (pointerType === "touch" || pointerType === "pen") return "dock";
+  if (pointerType === "touch" || pointerType === "pen") return "strip";
   if (pointerType) return "float";
-  return shellMode === "phone" ? "dock" : "float";
+  return shellMode === "phone" ? "strip" : "float";
 }
 
-/** Drag offset for the selection dock: downward follows the finger, upward
- *  resists (rubber band) so the dock never detaches from the bottom edge. */
-export function dockDragOffset(dy: number): number {
-  if (dy >= 0) return dy;
-  return -Math.min(18, Math.sqrt(-dy) * 2);
+/** Room for the finger that still rests on the lower handle. */
+const FINGER_ROOM = 36;
+/** The OS's own strip of words, with its gap to the selection. */
+const CALLOUT_ROOM = 56;
+const EDGE = 8;
+
+/** The first and the last line of a selection, in viewport pixels. */
+export interface SelectionLines {
+  first: { top: number };
+  last: { left: number; right: number; bottom: number };
 }
 
-/** A released drag dismisses past ~40% of the dock height or on a downward
- *  flick (px/ms); otherwise the dock settles back. */
-export function dockDragDismisses(offset: number, velocity: number, height: number): boolean {
-  if (offset <= 0) return false;
-  return offset > Math.max(48, height * 0.4) || (velocity > 0.45 && offset > 12);
+/** Where the strip of signs stands: under the end of the selection, clear of
+ *  the finger. The OS draws its callout over the selection, or under it where
+ *  there is no room above, and the strip goes past it either way. Null while
+ *  the selection is scrolled out of `seen`, the conversation's own box: under
+ *  its composer the words are gone, though the screen goes on. */
+export function besideSelection(
+  { first, last }: SelectionLines,
+  strip: { width: number; height: number },
+  area: { width: number; top: number; bottom: number },
+  seen: { top: number; bottom: number },
+  { rtl = false, callout = true }: { rtl?: boolean; /** False in an app that draws none here. */ callout?: boolean } = {},
+): { x: number; y: number } | null {
+  if (last.bottom < Math.max(area.top, seen.top) || first.top > Math.min(area.bottom, seen.bottom)) return null;
+  const x = Math.max(EDGE, Math.min((rtl ? last.left : last.right) - strip.width / 2, area.width - strip.width - EDGE));
+  const calloutUnder = callout && first.top - area.top < CALLOUT_ROOM;
+  const under = last.bottom + (calloutUnder ? CALLOUT_ROOM + EDGE : FINGER_ROOM);
+  if (under + strip.height <= area.bottom - EDGE) return { x, y: under };
+  const over = first.top - EDGE - (callout && !calloutUnder ? CALLOUT_ROOM : 0) - strip.height;
+  return { x, y: over >= area.top + EDGE ? over : area.bottom - EDGE - strip.height };
 }

@@ -98,7 +98,6 @@ export const uk: StandingChatMessages = {
   "standing.search.nothing": "Нічого не знайдено. Може, інше слово або дата?",
   "standing.search.only": "Лише {time}",
   "standing.search.placeholder": "Слово, дата або тиждень",
-  "standing.selectText": "Виділити текст",
   "standing.sendsLater": "Буде надіслано, щойно з’явиться зв’язок.",
   "standing.showAll": "Показати все",
   "standing.showLess": "Згорнути",
@@ -362,4 +361,7 @@ export const uk: StandingChatMessages = {
   "standing.hold.start": "{title}: піде за десять секунд. Можна скасувати.",
   "standing.hold.nothingSent": "«{button}» нічого не надсилає.",
   "standing.page.rather": "Краще «{name}»",
+  "standing.whole": "Уся сесія",
+  "standing.wholeHint": "Напишіть у цю сесію…",
+  "standing.wholeOpen": "Відкрити як звичайну сесію",
 };

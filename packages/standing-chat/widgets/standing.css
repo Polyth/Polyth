@@ -8,6 +8,7 @@
      sheet on a phone. */
 @import "./matters/matters.css";
 @import "./messenger.css";
+@import "./peek.css";
 
 /* ==== frame =============================================================== */
 /* Nothing that must be read goes below 12px, whatever the text size is set to. */

@@ -169,6 +169,13 @@ export interface StandingProps {
   /** Everything about one entry, under its actions (one called "reply" stands in for quoting): a sheet on a phone, beside the
    *  message on a wide screen. With it a long press or the second button opens them. */
   details?(entry: StandingEntryDto): ReactNode;
+  /** The chats the stream is taken from. A message whose chat is known has the sign that opens it whole, over the
+   *  conversation: under it, and beside words selected in it. */
+  chats?: {
+    of(entry: StandingEntryDto): string | null;
+    /** The same chat as an ordinary one, from the head of that window. */
+    open(sessionId: string): void;
+  };
   /** Both sides speak in bubbles and a day is one quiet word (messenger.css). */
   bubbles?: boolean;
   /** Which stream it is, for what the device remembers of it: the days a person folded. */

@@ -39,6 +39,13 @@ the package owns height and any sheet. Nothing in it is package-specific.
   turn canonically. A rejected send takes the message back into the field and
   shows the host error toast. A message to a working agent goes to that chat's
   queue, which this view does not show: it appears once it is admitted.
+- **Selection.** Words selected in it have Quote and Copy, and Quote goes into the
+  view's own field; a reader who cannot write there has no Quote. New chat and the
+  package actions are not offered: they are about the active chat.
+- **`moment` is the host's own.** The component can open at one message with words
+  in it lit (`conversationMoment.ts`); it reads older pages until that message is
+  there. Only `packages/standing-chat` uses it, so it is not in
+  `ConversationViewProps` until a package outside this repository needs it.
 - **Teardown.** Unmounting stops the feed timer and the session-cache pin and
   ignores late replies.
 
@@ -102,7 +109,13 @@ service where one is needed, not an allowed import.
 An agent's conversation was first drawn as a report: a card per run with checks,
 counters and buttons. It read as a planner, not as somebody one talks to. It is
 now the same stream with `bubbles`: words on two sides, a day as one quiet word,
-everything else about a run behind a long press or the dots.
+everything else about a run behind the dots. A long press selects words, as in
+every chat.
+
+The steps of a run stay out of that stream and are one press away: the run's own
+chat opens in a window over the conversation, by `ConversationView`. Leading to
+the chat instead was refused as the only way, because the person lost their place
+in the talk each time they looked how something was done.
 
 What the agent asks stands where it was said, as its message, with the answers on
 the person's side. Nothing docks above the field, so the newest thing on the page

@@ -7,6 +7,7 @@ import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { MoreIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { useStanding } from "./context.ts";
 import { StandingAct, StandingIcon, StandingUnder } from "./pieces.tsx";
+import { StandingWhole } from "./Peek.tsx";
 import { useEntryPress } from "./press.ts";
 
 export function StandingTurn({ entry, text, label, always = false, note, signs, className, children }: {
@@ -28,7 +29,12 @@ export function StandingTurn({ entry, text, label, always = false, note, signs, 
   const about = useMemo(() => (text === undefined || text === entry.text ? entry : { ...entry, text }), [entry, text]);
   const { told, picked, on, open } = useEntryPress(about, always);
   const time = <time dateTime={new Date(entry.at).toISOString()}>{labels.time(entry.at)}</time>;
-  const more = <StandingIcon icon={MoreIcon} label={tr("standing.aboutMessage")} aria-haspopup="dialog" aria-expanded={!!picked} onClick={(event) => open(event.currentTarget)} />;
+  const more = (
+    <>
+      <StandingWhole entry={entry} />
+      <StandingIcon icon={MoreIcon} label={tr("standing.aboutMessage")} aria-haspopup="dialog" aria-expanded={!!picked} onClick={(event) => open(event.currentTarget)} />
+    </>
+  );
   return (
     <article className={`standing-turn${className ? ` ${className}` : ""}`} aria-label={label}>
       <div className="msg assistant standing-balloon" data-picked={picked} {...on}>{children}</div>

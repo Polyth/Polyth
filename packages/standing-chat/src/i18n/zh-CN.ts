@@ -98,7 +98,6 @@ export const zhCN: StandingChatMessages = {
   "standing.search.nothing": "没有找到。换个词或日期试试？",
   "standing.search.only": "仅 {time}",
   "standing.search.placeholder": "词、日期或周",
-  "standing.selectText": "选择文本",
   "standing.sendsLater": "有网络后会发送。",
   "standing.showAll": "显示全部",
   "standing.showLess": "收起",
@@ -362,4 +361,7 @@ export const zhCN: StandingChatMessages = {
   "standing.hold.start": "{title}：将在十秒后发送。可以取消。",
   "standing.hold.nothingSent": "“{button}”不会发送任何内容。",
   "standing.page.rather": "更想用“{name}”",
+  "standing.whole": "完整会话",
+  "standing.wholeHint": "在此会话中输入…",
+  "standing.wholeOpen": "作为普通会话打开",
 };

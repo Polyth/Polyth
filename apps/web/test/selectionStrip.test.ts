@@ -1,8 +1,8 @@
-// Touch selection dock: a finger selection in the transcript summons the
-// bottom dock (not the desktop toolbar), its preview follows the selection,
-// actions quote/copy and then clear the selection, a tap that collapses the
-// selection under the dock does not swallow the action, and a swipe down
-// dismisses. Mounts the real SelectionMenu router in happy-dom.
+// Touch selection strip: a finger selection in any conversation summons a strip
+// of signs beside the words (not the desktop toolbar), it steps aside while the
+// handles move, its actions quote/copy/start and then clear the selection, and a
+// tap that collapses the selection under it does not swallow the action. Mounts
+// the real SelectionMenu router in happy-dom.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -35,7 +35,7 @@ Object.defineProperty(globalThis, "requestAnimationFrame", {
   configurable: true,
 });
 Object.defineProperty(globalThis, "cancelAnimationFrame", { value: () => {}, configurable: true });
-// Wide shell: only the pointer type can pick the dock in these tests.
+// Wide shell: only the pointer type can pick the strip in these tests.
 Object.defineProperty(dom, "matchMedia", {
   configurable: true,
   value: (query: string) => ({
@@ -111,9 +111,10 @@ function collapse() {
   document.dispatchEvent(new EventCtor("selectionchange"));
 }
 
-const dock = () => document.querySelector<HTMLElement>(".selection-dock");
-const action = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".selection-dock-action")]
-  .find((b) => b.textContent === label);
+const strip = () => document.querySelector<HTMLElement>(".selection-strip");
+const labels = () => [...strip()!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label") ?? button.textContent);
+const action = (label: string) => [...strip()!.querySelectorAll<HTMLButtonElement>("button")]
+  .find((button) => (button.getAttribute("aria-label") ?? button.textContent) === label);
 
 async function mount(commands?: SelectionCommands) {
   const ticket = store.beginProjectListRequest();
@@ -132,36 +133,54 @@ async function mount(commands?: SelectionCommands) {
   };
 }
 
-test("a touch selection summons the bottom dock with a live preview, never the floating toolbar", async () => {
+test("a touch selection summons the strip beside the words, never the floating toolbar", async () => {
   const view = await mount();
   try {
     await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
     await act(async () => { select(0, 6); });
-    assert.equal(dock(), null, "the dock waits for the long-press selection to settle");
+    assert.equal(strip(), null, "it waits for the long-press selection to settle");
     await sleep(PAST_SETTLE_MS);
-    const card = dock();
-    assert.ok(card, "dock mounted");
-    assert.equal(card.parentElement?.className, "selection-dock-frame");
-    assert.equal(card.parentElement?.parentElement, document.body, "portaled out of the timeline");
-    assert.equal(card.dataset.phase, "open");
+    const shown = strip();
+    assert.ok(shown, "strip mounted");
+    assert.equal(shown.parentElement?.className, "selection-strip-frame");
+    assert.equal(shown.parentElement?.parentElement, document.body, "portaled out of the timeline");
+    assert.equal(shown.dataset.phase, "open");
     assert.equal(document.querySelector(".selection-menu"), null, "no floating toolbar on touch");
-    assert.equal(card.querySelector(".selection-dock-preview-text")?.textContent, "Polyth");
+    assert.deepEqual(labels(), ["Quote", "Copy", "New session"], "Share appears only where the platform has a share sheet");
     assert.deepEqual(
-      [...card.querySelectorAll(".selection-dock-action-label")].map((n) => n.textContent),
-      ["Quote", "New session", "Copy"],
-      "Share appears only where the platform has a share sheet",
+      [...shown.querySelector(".selection-strip-signs")!.children].map((part) => (part as HTMLElement).dataset.action ?? part.className),
+      ["quote", "copy", "selection-strip-rule", "session"],
+      "what leads elsewhere stands apart",
     );
 
-    // Dragging a handle extends the selection: the preview follows in place.
+    // Dragging a handle extends the selection: the strip is out of its way and comes back.
     await act(async () => { extend(23); });
-    assert.equal(card.querySelector(".selection-dock-preview-text")?.textContent, "Polyth keeps one canoni");
-    assert.equal(dock(), card, "same card, no remount while the handles move");
+    assert.ok(shown.hasAttribute("data-moving"));
+    await sleep(PAST_EXIT_MS);
+    assert.equal(shown.hasAttribute("data-moving"), false);
+    assert.equal(strip(), shown, "same strip, no remount while the handles move");
   } finally {
     await view.unmount();
   }
 });
 
-test("Quote inserts a markdown quote, clears the selection, and the dock exits before unmounting", async () => {
+test("New session starts one in this project with the selection as its unsent draft", async () => {
+  const view = await mount();
+  try {
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
+    await act(async () => { select(0, 6); });
+    await sleep(PAST_SETTLE_MS);
+    await act(async () => { action("New session")!.click(); });
+    const intent = store.getState().newSessionIntent;
+    assert.ok(intent, "a new session is on its way");
+    assert.match(JSON.stringify(intent), /> Polyth/);
+    assert.equal(document.getSelection()!.isCollapsed, true, "selection cleared");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("Quote inserts a markdown quote, clears the selection, and the strip exits before unmounting", async () => {
   const view = await mount();
   const inserts: string[] = [];
   const onInsert = (e: Event) => { inserts.push(String((e as CustomEvent).detail)); };
@@ -173,16 +192,16 @@ test("Quote inserts a markdown quote, clears the selection, and the dock exits b
     await act(async () => { action("Quote")!.click(); });
     assert.deepEqual(inserts, ["> Polyth\n\n"]);
     assert.equal(document.getSelection()!.isCollapsed, true, "selection cleared");
-    assert.equal(dock()?.dataset.phase, "closing", "presentation-only exit frame");
+    assert.equal(strip()?.dataset.phase, "closing", "presentation-only exit frame");
     await sleep(PAST_EXIT_MS);
-    assert.equal(dock(), null);
+    assert.equal(strip(), null);
   } finally {
     window.removeEventListener(COMPOSER_QUOTE, onInsert);
     await view.unmount();
   }
 });
 
-test("a tap that collapses the selection under the dock still runs Copy, then the dock leaves", async () => {
+test("a tap that collapses the selection under the strip still runs Copy, then the strip leaves", async () => {
   const view = await mount();
   clipboardWrites.length = 0;
   try {
@@ -193,23 +212,23 @@ test("a tap that collapses the selection under the dock still runs Copy, then th
     await act(async () => { pointer("pointerdown", copy, { pointerType: "touch" }); });
     // Some engines collapse the selection on the tap, before its click.
     await act(async () => { collapse(); });
-    assert.equal(dock()?.dataset.phase, "open", "a finger on the dock holds it open");
+    assert.equal(strip()?.dataset.phase, "open", "a finger on the strip holds it open");
     await act(async () => { pointer("pointerup", copy, { pointerType: "touch" }); });
     await act(async () => { copy.click(); });
     await sleep(20);
     assert.deepEqual(clipboardWrites, ["keeps"]);
     assert.equal(copy.dataset.state, "done");
-    assert.equal(copy.textContent, "Copied");
+    assert.equal(copy.getAttribute("aria-label"), "Copied");
     await sleep(500);
-    assert.equal(dock()?.dataset.phase, "open", "the outcome stays readable through the hold release");
+    assert.equal(strip()?.dataset.phase, "open", "the outcome stays readable through the hold release");
     await sleep(900);
-    assert.equal(dock(), null);
+    assert.equal(strip(), null);
   } finally {
     await view.unmount();
   }
 });
 
-test("a package action sits beside Quote and runs on the dock's copy of a collapsed selection", async () => {
+test("a package action stands under the signs with its name and runs on the strip's copy of a collapsed selection", async () => {
   const runs: Array<Record<string, unknown>> = [];
   const off = registerSlot("session.selection.actions", "test.keep", () => null, 10, {
     selectionAction: { label: "Keep", title: "Keep this", run: (context: Record<string, unknown>) => { runs.push(context); } },
@@ -222,10 +241,8 @@ test("a package action sits beside Quote and runs on the dock's copy of a collap
     await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
     await act(async () => { select(7, 12); });
     await sleep(PAST_SETTLE_MS);
-    const labels = [...document.querySelectorAll(".selection-dock-action")].map((button) => button.textContent);
-    assert.equal(labels[0], "Quote");
-    assert.equal(labels[1], "Keep");
-    assert.equal(labels.includes("Never"), false);
+    assert.deepEqual(labels(), ["Quote", "Copy", "New session", "Keep"], "an unavailable one is left out");
+    assert.equal(action("Keep")!.className, "selection-strip-named");
     const keep = action("Keep")!;
     await act(async () => { pointer("pointerdown", keep, { pointerType: "touch" }); });
     await act(async () => { collapse(); });
@@ -237,44 +254,11 @@ test("a package action sits beside Quote and runs on the dock's copy of a collap
     assert.equal(runs[0]!.messageRole, "assistant");
     assert.equal(runs[0]!.projectId, "alpha");
     await sleep(PAST_EXIT_MS);
-    assert.equal(dock() === null, true, "the dock leaves after the action");
+    assert.equal(strip() === null, true, "the strip leaves after the action");
   } finally {
     await view.unmount();
     off();
     skipped();
-  }
-});
-
-test("swiping the dock down dismisses it and clears the selection; a short drag springs back", async () => {
-  const view = await mount();
-  try {
-    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
-    await act(async () => { select(0, 6); });
-    await sleep(PAST_SETTLE_MS);
-    const card = dock()!;
-    await act(async () => { pointer("pointerdown", card, { pointerType: "touch", clientY: 600 }); });
-    await act(async () => { pointer("pointermove", card, { pointerType: "touch", clientY: 610 }); });
-    assert.equal(card.dataset.dragging, "true");
-    assert.equal(card.style.getPropertyValue("--selection-dock-drag"), "10px");
-    // Upward drags resist instead of lifting the dock off the bottom edge.
-    await act(async () => { pointer("pointermove", card, { pointerType: "touch", clientY: 500 }); });
-    assert.ok(Number.parseFloat(card.style.getPropertyValue("--selection-dock-drag")) >= -18);
-    await act(async () => { pointer("pointerup", card, { pointerType: "touch", clientY: 500 }); });
-    assert.equal(card.style.getPropertyValue("--selection-dock-drag"), "0px", "springs back");
-    assert.equal(card.dataset.phase, "open");
-    await sleep(400);
-
-    await act(async () => { pointer("pointerdown", card, { pointerType: "touch", clientY: 600 }); });
-    await act(async () => { pointer("pointermove", card, { pointerType: "touch", clientY: 640 }); });
-    await act(async () => { pointer("pointermove", card, { pointerType: "touch", clientY: 760 }); });
-    await act(async () => { pointer("pointerup", card, { pointerType: "touch", clientY: 760 }); });
-    assert.equal(card.dataset.phase, "closing");
-    assert.equal(card.dataset.exit, "drag");
-    assert.equal(document.getSelection()!.isCollapsed, true);
-    await sleep(PAST_EXIT_MS);
-    assert.equal(dock(), null);
-  } finally {
-    await view.unmount();
   }
 });
 
@@ -288,14 +272,14 @@ test("a mouse selection keeps the desktop floating toolbar", async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     await sleep(PAST_SETTLE_MS);
-    assert.equal(dock(), null);
+    assert.equal(strip(), null);
     assert.ok(document.querySelector(".selection-menu"));
   } finally {
     await view.unmount();
   }
 });
 
-test("a surface with its own commands gets the same dock and toolbar, aimed at its composer", async () => {
+test("a surface with its own commands gets the same strip and toolbar, aimed at its composer", async () => {
   const calls: string[] = [];
   const inserts: string[] = [];
   const onInsert = (e: Event) => { inserts.push(String((e as CustomEvent).detail)); };
@@ -313,8 +297,8 @@ test("a surface with its own commands gets the same dock and toolbar, aimed at i
     await act(async () => { select(0, 6); });
     await sleep(PAST_SETTLE_MS);
     assert.deepEqual(
-      [...dock()!.querySelectorAll(".selection-dock-action-label")].map((n) => n.textContent),
-      ["Quote", "New conversation", "Copy"],
+      labels(),
+      ["Quote", "Copy", "New conversation"],
     );
     await act(async () => { action("New conversation")!.click(); });
     assert.equal(document.getSelection()!.isCollapsed, true, "selection cleared");
@@ -354,9 +338,56 @@ test("a surface with nothing new to start offers Quote and Copy only", async () 
     await act(async () => { select(0, 6); });
     await sleep(PAST_SETTLE_MS);
     assert.deepEqual(
-      [...dock()!.querySelectorAll(".selection-dock-action-label")].map((n) => n.textContent),
+      labels(),
       ["Quote", "Copy"],
     );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a conversation with a chat behind its words offers the way to the whole of it", async () => {
+  const quoted: string[] = [];
+  const opened: Array<{ text: string; connected: boolean }> = [];
+  const view = await mount({
+    quote: (text) => { quoted.push(text); }, startNew: null,
+    whole: {
+      label: "Whole session",
+      at: (words) => (words.closest(".msg") ? (from, text) => { opened.push({ text, connected: from.isConnected }); } : null),
+    },
+  });
+  try {
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
+    await act(async () => { select(0, 6); });
+    await sleep(PAST_SETTLE_MS);
+    assert.deepEqual(labels(), ["Quote", "Copy", "Whole session"]);
+    // While the handles move it steps aside, and it comes back with the words chosen by then.
+    await act(async () => { extend(10); });
+    assert.ok(strip()!.hasAttribute("data-moving"));
+    await sleep(PAST_EXIT_MS);
+    assert.equal(strip()!.hasAttribute("data-moving"), false);
+    await act(async () => { action("Whole session")!.click(); });
+    assert.deepEqual(opened, [{ text: "Polyth kee", connected: true }], "it is asked while its sign still stands");
+    assert.equal(document.getSelection()!.isCollapsed, true);
+    await sleep(PAST_EXIT_MS);
+    assert.equal(strip(), null);
+
+    await act(async () => { select(0, 6); });
+    await sleep(PAST_SETTLE_MS);
+    await act(async () => { action("Quote")!.click(); });
+    assert.deepEqual(quoted, ["Polyth"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a conversation without a field of its own offers no Quote", async () => {
+  const view = await mount({ quote: null, startNew: null });
+  try {
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
+    await act(async () => { select(0, 6); });
+    await sleep(PAST_SETTLE_MS);
+    assert.deepEqual(labels(), ["Copy"]);
   } finally {
     await view.unmount();
   }

@@ -176,7 +176,8 @@ shape a variant:
 | `files`, `maxLength` | The field takes files (picked, pasted or dropped on the page); how long the words may be |
 | `field` | More ways for the words to go: `menu` behind the plus, `chip` for the one chosen, `take` to deliver them that way. `aside` in its answer sends words about one thing on the page that are not said in the conversation; when they do not arrive they return to the field |
 | `bubbles`, `remember` | Both sides speak in bubbles (see [In bubbles](#in-bubbles)); the name under which the device keeps which days are folded |
-| `details(entry)` | All about one entry: a sheet on a phone by a long press, beside the message on a wide screen by the second button or the dots. Its actions stand first, each with its name; one with `pressed` is left out while the line under the message shows it. What is returned here stands under them, so do not repeat what the message shows |
+| `details(entry)` | All about one entry: a sheet on a phone, beside the message on a wide screen, by the dots in the line under it or the second button. A long press selects words, with the actions of a selection near the finger. Its actions stand first, each with its name; one with `pressed` is left out while the line under the message shows it. What is returned here stands under them, so do not repeat what the message shows |
+| `chats` | The chat behind an entry: `of(entry)` names it, or nothing; `open(sessionId)` opens it as an ordinary one. With it a message can be opened up into its whole chat (see [The whole chat](#the-whole-chat)) |
 | `cards`, `side`, `over` | Cards above the field, a third column, the whole page for a while; `onOverBack` closes the last, also by the device's own Back |
 | `target` | Bring the reader to a day or an entry, with a way back |
 | `matters.show` | Bring the reader to the page of a matter (`{ id }`, a new object goes again) or to the `"list"`; a closed or missing one opens the conversation |
@@ -209,7 +210,8 @@ Compose these before drawing anything new; that is what makes variants one hand.
 | `StandingMishap`, `StandingWait` | What went wrong, where it did; words on their way |
 | `StandingTurn`, `StandingLong` | One message of the counterpart as a bubble with its line under it; a long one folded to its beginning |
 | `StandingUnder`, `StandingIcon` | The line under a bubble: a state in words, an action as an icon with a name |
-| `useEntryPress` | A long press, the second button and the keyboard's menu key, as `details` opens by them |
+| `StandingWhole` | The sign that opens the chat behind an entry, for a line an owner draws itself; nothing where `chats` names none |
+| `useEntryPress` | The second button and the keyboard's menu key, as `details` opens by them, and the tap that shows the line under it |
 
 A page that tells of a chat in its own words reads it with `useChatLog(sessionId)`
 (its messages, permissions and how far the reading is). `permissionWords` says
@@ -228,7 +230,9 @@ this repository takes these from here, never from the web app's private files.
   device remembers which are folded.
 - The counterpart's message is a bubble, its line under it: time and state in
   words, actions as icons. On the newest message they stand; on the others they
-  come with the pointer, a tap or a long press.
+  come with the pointer or a tap.
+- Words selected by touch get the strip of icons every chat has, and by a mouse
+  its toolbar: quote, copy, share where the device can, and the whole chat.
 - Under 45rem (`data-islands`) the head floats over the stream as two glass
   islands, in the place of every chat's islands on a phone. They hold signs
   alone: the name is kept for a screen reader and the status is not drawn,
@@ -244,6 +248,22 @@ this repository takes these from here, never from the web app's private files.
   counterpart is words, and only one of them on the page carries the accent.
 - A run of messages by one side stands closer than a change of sides. Distances
   still come from `src/rhythm.ts`.
+
+### The whole chat
+
+A message says what came of the work; the chat behind it holds every step. With
+`chats` a sign in the line under the message, and one among the actions of a
+selection, opens that chat in a window over the conversation (`widgets/Peek.tsx`).
+
+- The window grows out of the sign that was pressed and goes back into it. The
+  chat is read meanwhile and drawn once the window stands still. Without motion
+  it is simply there.
+- It is the host's own transcript and field (`ConversationView`), standing at the
+  message it was opened from, with the selected words lit. What is written or
+  quoted there goes to that chat, not to the page.
+- Close, Escape, a press beside it and the device's own Back put it away. Its
+  second sign opens the same chat as an ordinary one, and Back from there leads
+  to the page.
 
 ### Behind the three dots
 

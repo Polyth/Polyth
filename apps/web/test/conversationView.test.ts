@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { Window } from "happy-dom";
 import type { SessionEvent, SessionProjection } from "@polyth/contracts";
+import type { RenderMessage } from "../src/reduce/types.ts";
 
 register("./tsxHooks.mjs", import.meta.url);
 
@@ -39,6 +40,7 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { api } = await import("@polyth/session/web-api");
 const store = await import("../src/store.ts");
+const { messageAt } = await import("../src/conversationMoment.ts");
 const { default: ConversationView } = await import("../src/components/ConversationView.tsx");
 const { webPackageHost: webHost } = await import("../src/packages/webHost.ts").catch(() => ({ webPackageHost: undefined }));
 
@@ -245,6 +247,44 @@ test("unmount stops the feed: no further reads after teardown", async () => {
   eventReads = [];
   await settle(1500);
   assert.deepEqual(eventReads, []);
+});
+
+test("a moment finds the message said then: the person's opens its turn, the answer had ended it", () => {
+  const said = (kind: "user" | "assistant", eventSeq: number, time: number, over: object = {}) => ({ kind, id: `m${eventSeq}`, eventSeq, time, text: "words", ...over }) as unknown as RenderMessage;
+  const messages = [said("user", 1, 10_000), said("assistant", 2, 14_000), said("assistant", 5, 20_000), said("user", 7, 60_000), said("assistant", 9, 65_000)];
+  const at = (time: number, by: "user" | "assistant") => messageAt(messages, { at: time, by })?.eventSeq;
+  assert.equal(at(20_400, "assistant"), 5, "the last answer before the run ended");
+  assert.equal(at(9_900, "user"), 1);
+  assert.equal(at(59_800, "user"), 7);
+  assert.equal(at(62_000, "assistant"), 7, "a run that failed without an answer is at its own prompt");
+  assert.equal(at(90_000, "user"), undefined);
+  assert.equal(messageAt([said("assistant", 2, 100, { undone: true }), said("assistant", 3, 200, { text: " " })], { at: 300, by: "assistant" }), null);
+});
+
+test("it opens at a moment, reading older history until it has it", async () => {
+  const id = "s-long";
+  const all = [event(id, 1, "the first question"), event(id, 2, "a later one"), event(id, 3, "the newest one")]
+    .map((row, index) => ({ ...row, time: (index + 1) * 100_000 }));
+  const reads: Array<number | undefined> = [];
+  const kept = api.getEvents;
+  api.getEvents = (async (_id: string, _after?: number, options?: { beforeSeq?: number }) => {
+    reads.push(options?.beforeSeq);
+    return options?.beforeSeq ? all.filter(({ seq }) => seq < options.beforeSeq!) : all.slice(2);
+  }) as typeof api.getEvents;
+  const seen: Element[] = [];
+  const proto = window.HTMLElement.prototype as unknown as { scrollIntoView?: () => void };
+  const scroll = proto.scrollIntoView;
+  proto.scrollIntoView = function (this: Element) { seen.push(this); };
+  try {
+    const view = await mount({ sessionId: id, moment: { at: 100_000, by: "user" } });
+    await settle(120);
+    assert.ok(reads.includes(3), "older messages were asked for");
+    assert.ok(seen.some((node) => node.textContent?.includes("the first question")), "and the one said then is brought into view");
+    await view.unmount();
+  } finally {
+    api.getEvents = kept;
+    proto.scrollIntoView = scroll;
+  }
 });
 
 test("the host exposes the view on conversation.View", () => {

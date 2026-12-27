@@ -39,6 +39,7 @@ const { activateProject, applyProjectUpsert, beginProjectListRequest, publishPro
 const { getUiSettings, setUiSettings } = await import("../../../apps/web/src/uiPrefs.ts");
 const { default: AgentsPage } = await import("../widgets/AgentsPage.tsx");
 const { default: AgentScreen } = await import("../widgets/AgentScreen.tsx");
+const { api } = await import("@polyth/session/web-api");
 const { agentStream, resetAgentStreams } = await import("../widgets/agentStanding.ts");
 const { agentLive } = await import("../widgets/agentLive.ts");
 const { agentsSnapshot, putAgent, refreshAgents, requestAgentPage } = await import("../widgets/agentsStore.ts");
@@ -276,6 +277,91 @@ test("what the agent gives stands in its message; the details name every action 
     await act(async () => { files.click(); await delay(10); });
     assert.match(about.textContent ?? "", /stock\.md/, "a file it only changed is told here alone");
   } finally { await view.unmount(); }
+});
+
+test("a finger held on a message is left to select its words; a tap and its dots open everything about it", async () => {
+  resetRegistry();
+  const task = agent({ history: [
+    run({ runId: "r2", ago: 10 * MIN, trigger: "manual", input: "And cups?", sessionId: "s2", signal: "update", summary: "Cups are fine too." }),
+    run({ runId: "r1", ago: 20 * MIN, trigger: "manual", input: "Any mugs?", sessionId: "s1", signal: "update", summary: "Yes, forty in stock." }),
+  ] });
+  fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(150); });
+  const media = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
+  Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener() {}, removeEventListener() {} }) });
+  const opened = (): number => document.querySelectorAll(".standing-about").length;
+  const down = (node: Element, pointerType: string) => node.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, isPrimary: true, pointerType }) as unknown as Event);
+  const up = (node: Element) => node.dispatchEvent(new dom.PointerEvent("pointerup", { bubbles: true, isPrimary: true }) as unknown as Event);
+  const menu = (node: Element) => node.dispatchEvent(new dom.MouseEvent("contextmenu", { bubbles: true, cancelable: true }) as unknown as Event);
+  try {
+    const own = [...view.container.querySelectorAll<HTMLElement>(".standing-you")].find((words) => words.textContent?.includes("Any mugs?"))!;
+    for (const words of [turnWith(view.container, "Yes, forty").querySelector<HTMLElement>(".standing-balloon")!, own]) {
+      let left = false;
+      await act(async () => { down(words, "touch"); await delay(520); left = menu(words); up(words); await delay(10); });
+      assert.equal(opened(), 0, "nothing covers the words");
+      assert.equal(left, true, "Android's own long press is not refused");
+    }
+    // The person's words have no sign of their own until a tap: it must lead to the same surface.
+    await act(async () => { down(own, "touch"); up(own); own.click(); await delay(10); });
+    const line = own.parentElement!.querySelector<HTMLElement>('.standing-under-line[data-side="you"]')!;
+    await act(async () => { buttonNamed(line, "Details")!.click(); await delay(10); });
+    assert.equal(opened(), 1);
+    assert.ok(buttonNamed(document.querySelector(".standing-about")!, "Copy"));
+    await act(async () => { buttonNamed(line, "Details")!.click(); await delay(10); });
+    assert.equal(opened(), 0);
+    let left = true;
+    await act(async () => { down(own, "mouse"); left = menu(own); await delay(10); });
+    assert.equal(left, false);
+    assert.equal(opened(), 1, "the second button opens it at once");
+  } finally {
+    if (media) Object.defineProperty(globalThis, "matchMedia", media); else delete (globalThis as { matchMedia?: unknown }).matchMedia;
+    await view.unmount();
+  }
+});
+
+test("the whole session opens over the conversation from the sign under a message, and goes back into it", async () => {
+  resetRegistry();
+  const task = agent({ history: [
+    run({ runId: "r2", ago: 10 * MIN, trigger: "manual", input: "And cups?", sessionId: "s2", signal: "update", summary: "Cups are fine too." }),
+    run({ runId: "r1", ago: 20 * MIN, trigger: "manual", input: "Any mugs?", signal: "update", summary: "Yes, forty in stock." }),
+  ] });
+  fakeServer([task]);
+  const kept = { getEvents: api.getEvents, getSession: api.getSession };
+  const read: string[] = [];
+  api.getEvents = (async (id: string) => {
+    read.push(id);
+    return [{ id: "e1", sessionId: id, seq: 1, time: now - 10 * MIN, type: "user/message", data: { text: "And cups, step by step?" }, v: 1 }];
+  }) as unknown as typeof api.getEvents;
+  api.getSession = (async () => { throw Object.assign(new Error("not found"), { status: 404 }); }) as typeof api.getSession;
+  const { host, sessions } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(150); });
+  const peek = () => view.container.querySelector<HTMLElement>(".standing-peek");
+  const sign = () => buttonNamed(turnWith(view.container, "Cups are fine"), "Whole session")!;
+  try {
+    assert.equal(buttonNamed(turnWith(view.container, "Yes, forty"), "Whole session"), undefined, "a run without a session has no such sign");
+    await act(async () => { sign().click(); await delay(20); });
+    assert.equal(peek()!.dataset.phase, "grows");
+    assert.ok(view.container.querySelector(".standing-body")!.hasAttribute("inert"), "the conversation under it is out of reach");
+    await act(async () => { await delay(560); });
+    assert.equal(peek()!.dataset.phase, "open");
+    assert.ok(read.includes("s2"));
+    assert.match(peek()!.querySelector(".timeline")!.textContent ?? "", /And cups, step by step/);
+    await act(async () => { buttonNamed(peek()!, "Close")!.click(); await delay(20); });
+    assert.equal(peek()!.dataset.phase, "leaves");
+    await act(async () => { await delay(380); });
+    assert.equal(peek(), null);
+    assert.equal(view.container.querySelector(".standing-body")!.hasAttribute("inert"), false);
+
+    await act(async () => { sign().click(); await delay(560); });
+    await act(async () => { buttonNamed(peek()!, "Open as an ordinary session")!.click(); await delay(200); });
+    assert.deepEqual(sessions, ["s2"]);
+  } finally {
+    await view.unmount();
+    Object.assign(api, kept);
+  }
 });
 
 test("useful only fills; not useful asks in the stream and a typed answer is the note, not a message", async () => {

@@ -98,7 +98,6 @@ export const ar: StandingChatMessages = {
   "standing.search.nothing": "لم يُعثر على شيء. ربما كلمة أو تاريخ آخر؟",
   "standing.search.only": "فقط {time}",
   "standing.search.placeholder": "كلمة أو تاريخ أو أسبوع",
-  "standing.selectText": "تحديد النص",
   "standing.sendsLater": "سيُرسل بمجرد توفر اتصال.",
   "standing.showAll": "عرض الكل",
   "standing.showLess": "عرض أقل",
@@ -362,4 +361,7 @@ export const ar: StandingChatMessages = {
   "standing.hold.start": "{title}: سيُرسل خلال عشر ثوانٍ. يمكن الإلغاء.",
   "standing.hold.nothingSent": "«{button}» لا يرسل شيئًا.",
   "standing.page.rather": "بل «{name}»",
+  "standing.whole": "الجلسة كاملة",
+  "standing.wholeHint": "اكتب في هذه الجلسة…",
+  "standing.wholeOpen": "فتح كجلسة عادية",
 };

@@ -1,0 +1,69 @@
+/* The whole chat behind a message (Peek.tsx): a window over the conversation,
+   nearly as large as the page. While it grows and leaves, its edges travel and
+   what is inside keeps its full size, so nothing in it is laid out again. */
+.standing-peek { position: absolute; inset: 0; z-index: var(--z-overlay, 4); }
+.standing-peek-veil { position: absolute; inset: 0; background: var(--scrim); }
+.standing-peek-room {
+  position: absolute;
+  inset:
+    max(var(--space-6), calc(var(--safe-top, 0px) + var(--space-2)))
+    max(var(--space-2), var(--safe-right, 0px))
+    max(var(--space-2), var(--safe-bottom, 0px))
+    max(var(--space-2), var(--safe-left, 0px));
+  max-inline-size: 56rem;
+  margin-inline: auto;
+}
+.standing-peek-window {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: var(--radius-island);
+  outline: none;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--borderless-edge), var(--shadow-lg);
+}
+.standing-peek-in { display: flex; flex-direction: column; inline-size: 100%; block-size: 100%; }
+.standing-peek-in > .conversation-view { flex: 1; block-size: auto; }
+.standing-peek-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: linear-gradient(var(--borderless-edge) 0 0) no-repeat 0 100% / 100% 1px;
+}
+.standing-peek-head > div { flex: 1; min-inline-size: 0; }
+.standing-peek-head :is(h2, p) { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.standing-peek-head h2 { font-size: var(--font-response); font-weight: 600; line-height: 1.3; }
+.standing-peek-head p { color: var(--muted); font-size: var(--standing-small); line-height: 1.3; }
+.standing-peek-wait { padding: var(--space-4); }
+.standing-peek-seed { display: none; position: absolute; inset: 0; place-items: center; color: var(--accent-text); pointer-events: none; }
+
+.standing-peek:is([data-phase="grows"], [data-phase="leaves"]) {
+  --peek-time: calc(var(--motion-stack) * 1.5);
+  & .standing-peek-in { position: absolute; top: 0; left: 0; inline-size: var(--peek-width); block-size: var(--peek-height); }
+  & .standing-peek-seed { display: grid; }
+  & .standing-peek-window { animation: standing-peek-grow var(--peek-time) var(--motion-stack-ease) both; }
+  & .standing-peek-in { animation: standing-peek-show var(--peek-time) linear both; }
+  & .standing-peek-seed { animation: standing-peek-seed var(--peek-time) linear both; }
+  & .standing-peek-veil { animation: standing-peek-veil var(--peek-time) var(--motion-stack-ease) both; }
+}
+.standing-peek[data-phase="leaves"] {
+  --peek-time: var(--motion-stack);
+  pointer-events: none;
+  & .standing-peek-window { animation-name: standing-peek-shrink; }
+  & .standing-peek-in { animation-name: standing-peek-hide; }
+  & .standing-peek-seed { animation-name: standing-peek-sow; }
+  & .standing-peek-veil { animation-name: standing-peek-unveil; }
+}
+@keyframes standing-peek-grow {
+  from { inset: var(--peek-top) var(--peek-right) var(--peek-bottom) var(--peek-left); border-radius: var(--radius-island); }
+}
+@keyframes standing-peek-shrink {
+  to { inset: var(--peek-top) var(--peek-right) var(--peek-bottom) var(--peek-left); border-radius: var(--radius-island); }
+}
+@keyframes standing-peek-show { 0%, 20% { opacity: 0; } 62%, 100% { opacity: 1; } }
+@keyframes standing-peek-hide { 0% { opacity: 1; } 45%, 100% { opacity: 0; } }
+@keyframes standing-peek-seed { 0%, 6% { opacity: 1; } 22%, 100% { opacity: 0; } }
+@keyframes standing-peek-sow { 0%, 45% { opacity: 0; } 85%, 100% { opacity: 1; } }
+@keyframes standing-peek-veil { from { opacity: 0; } }
+@keyframes standing-peek-unveil { to { opacity: 0; } }

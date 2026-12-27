@@ -102,7 +102,6 @@ export const en = {
   "standing.search.nothing": "Nothing found. Perhaps another word or date?",
   "standing.search.only": "Only {time}",
   "standing.search.placeholder": "A word, date or week",
-  "standing.selectText": "Select text",
   "standing.sendsLater": "Will be sent once there is a connection.",
   "standing.showAll": "Show all",
   "standing.showLess": "Show less",
@@ -366,6 +365,9 @@ export const en = {
   "standing.hold.start": "{title}: it goes in ten seconds. It can be cancelled.",
   "standing.hold.nothingSent": "“{button}” sends nothing.",
   "standing.page.rather": "Rather “{name}”",
+  "standing.whole": "Whole session",
+  "standing.wholeHint": "Write to this session…",
+  "standing.wholeOpen": "Open as an ordinary session",
 } as const;
 
 export type StandingChatMessageKey = keyof typeof en;

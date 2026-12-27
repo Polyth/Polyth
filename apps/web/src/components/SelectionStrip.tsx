@@ -1,20 +1,21 @@
-// Touch selection dock: the phone take on the desktop selection toolbar
-// (SelectionMenu.tsx). A floating toolbar beside a touch selection collides
-// with the OS callout and the drag handles, so touch selections get a glass
-// card docked to the bottom of the interaction frame instead: a quote preview
-// that follows the handles live, then thumb-sized Quote / New session / Copy
-// (and Share where the platform has a share sheet).
+// The actions of a touch selection: the phone take on the desktop selection
+// toolbar (SelectionMenu.tsx). A strip of signs stands beside the words, where
+// the finger is: under the end of the selection and past the OS callout, which
+// only the installed app can leave out (systemSelectionMenu.ts). First what is done with the words (quote, copy, share
+// where the platform has a share sheet), then what leads elsewhere (something
+// new started from them, the whole chat behind them). Actions of packages come
+// under the signs with their names: nobody knows their signs yet.
 //
-// The dock does not depend on the selection rect, so it stays put while the
-// timeline scrolls. Swipe it down (or press Escape) to clear the selection.
-// A tap on the dock can collapse the selection before its click lands on some
-// engines, so the dock keeps its own copy of the text and ignores selection
-// changes while a finger is on it or an action is still running.
-import { useCallback, useEffect, useRef, useState } from "react";
+// The strip follows the words as they scroll and steps aside while the handles
+// move. A tap on it can collapse the selection before its click lands on some
+// engines, so it keeps its own copy of the text and ignores selection changes
+// while a finger is on it or an action is still running.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { dockDragDismisses, dockDragOffset } from "../selectionActions.ts";
+import { besideSelection, type SelectionLines } from "../selectionActions.ts";
 import { quoteSelectionInComposer, startSessionFromSelection, type SelectionCommands } from "../selectionCommands.ts";
+import { keepSystemMenuAway, systemMenuKeptAway } from "../systemSelectionMenu.ts";
 import { scheduleSurfaceExit } from "../motionPresence.ts";
 import { errorFeedback, selectionFeedback, successFeedback, tapFeedback } from "../haptics.ts";
 import { copyText } from "../utils.ts";
@@ -27,6 +28,7 @@ import { useSelectionActionContributions } from "./selectionContributions.ts";
 import {
   CheckIcon,
   CopyIcon,
+  ExpandIcon,
   Icon,
   NewChatIcon,
   QuoteIcon,
@@ -34,45 +36,30 @@ import {
   VisuallyHidden,
   type LucideIcon,
 } from "./ui/index.ts";
-import "./SelectionDock.css";
+import "./SelectionStrip.css";
 
-/** Quiet time before a fresh selection summons the dock (long-press settle). */
+/** Quiet time before a fresh selection summons the strip (long-press settle). */
 const SETTLE_MS = 140;
-/** How long a tap on the dock keeps selection changes from closing it. */
+/** How long a tap on the strip keeps selection changes from closing it. */
 const HOLD_RELEASE_MS = 350;
-/** Copy outcome stays on screen this long before the dock leaves. */
+/** Copy outcome stays on screen this long before the strip leaves. */
 const COPY_FLASH_MS = 900;
-const PREVIEW_CHARS = 280;
-const DRAG_SLOP = 6;
+/** The strip comes back once the handles have rested this long. */
+const REST_MS = 260;
 
-type DockExit = "collapse" | "action" | "drag";
-
-interface DockView {
+interface StripView {
   text: string;
   phase: "open" | "closing";
-  exit?: DockExit;
 }
 
-interface DragState {
-  id: number;
-  x: number;
-  y: number;
-  lastY: number;
-  lastT: number;
-  velocity: number;
-  offset: number;
-  active: boolean;
-}
-
-interface DockAction {
+interface StripAction {
   key: string;
   icon: LucideIcon;
   label: string;
   title: string;
-  run: () => void;
+  run: (from: HTMLElement) => void;
   disabled?: boolean;
-  primary?: boolean;
-  state?: "done" | "failed";
+  state?: "done" | "failed" | undefined;
 }
 
 function readSelection(container: HTMLElement | null): string | null {
@@ -84,7 +71,23 @@ function readSelection(container: HTMLElement | null): string | null {
   return sel.toString().trim() || null;
 }
 
-/** The dock's own copy of the selection: a tap can collapse the real one. */
+/** The element the selected words are in. */
+function selectedIn(): Element | null {
+  const sel = document.getSelection();
+  const node = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).commonAncestorContainer : null;
+  return !node || node.nodeType === Node.ELEMENT_NODE ? node as Element | null : node.parentElement;
+}
+
+/** The lines the selection begins and ends on; null when nothing is drawn. */
+function selectedLines(): SelectionLines | null {
+  const sel = document.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  const rects = [...sel.getRangeAt(0).getClientRects()].filter(({ width, height }) => width > 0 && height > 0);
+  const last = rects.at(-1);
+  return last ? { first: rects[0]!, last } : null;
+}
+
+/** The strip's own copy of the selection: a tap can collapse the real one. */
 function readSnapshot(text: string): SelectionSnapshot | null {
   const sel = document.getSelection();
   return sel && sel.rangeCount > 0 && !sel.isCollapsed ? snapshotSelection(sel.getRangeAt(0), text) : null;
@@ -94,7 +97,7 @@ function clearSelection(): void {
   document.getSelection()?.removeAllRanges();
 }
 
-export default function SelectionDock({ container, commands }: {
+export default function SelectionStrip({ container, commands }: {
   container: React.RefObject<HTMLDivElement | null>;
   /** A conversation other than the chat timeline: its own quote and "new". */
   commands?: SelectionCommands;
@@ -102,14 +105,12 @@ export default function SelectionDock({ container, commands }: {
   const projectId = useStore((s) => s.activeProjectId);
   const sessionId = useTimelineSessionId();
   const contributions = useSelectionActionContributions();
-  const [view, setView] = useState<DockView | null>(null);
+  const [view, setView] = useState<StripView | null>(null);
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
-  const dockRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
   const openRef = useRef(false);
   const holdRef = useRef(false);
   const busyRef = useRef(false);
-  const suppressClickRef = useRef(false);
-  const dragRef = useRef<DragState | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -117,14 +118,31 @@ export default function SelectionDock({ container, commands }: {
   const cancelExit = useRef<(() => void) | null>(null);
   const textRef = useRef("");
   const snapshotRef = useRef<SelectionSnapshot | null>(null);
+  const wordsRef = useRef<Element | null>(null);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-  const close = useCallback((exit: DockExit = "collapse") => {
+  // The strip's place is written straight to it: a scroll moves it every frame.
+  const place = useCallback(() => {
+    const strip = stripRef.current;
+    const lines = selectedLines();
+    if (!strip || !lines || !container.current) return;
+    const area = strip.parentElement!.getBoundingClientRect();
+    const rtl = !!wordsRef.current && getComputedStyle(wordsRef.current).direction === "rtl";
+    const at = besideSelection(lines, { width: strip.offsetWidth, height: strip.offsetHeight }, area, container.current.getBoundingClientRect(), { rtl, callout: !systemMenuKeptAway() });
+    strip.toggleAttribute("data-away", !at);
+    if (!at) return;
+    strip.style.left = `${at.x}px`;
+    strip.style.top = `${at.y - area.top}px`;
+  }, [container]);
+
+  useEffect(() => keepSystemMenuAway(() => container.current), [container]);
+
+  const close = useCallback(() => {
     clearTimeout(settleTimer.current);
     cancelAnimationFrame(frame.current);
     if (!openRef.current) return;
     openRef.current = false;
-    setView((v) => (v ? { ...v, phase: "closing", exit } : v));
+    setView((v) => (v ? { ...v, phase: "closing" } : v));
     cancelExit.current?.();
     cancelExit.current = scheduleSurfaceExit(() => {
       cancelExit.current = null;
@@ -138,9 +156,9 @@ export default function SelectionDock({ container, commands }: {
     cancelExit.current = null;
     textRef.current = text;
     snapshotRef.current = readSnapshot(text) ?? snapshotRef.current;
+    wordsRef.current = selectedIn() ?? wordsRef.current;
     if (!openRef.current) {
       openRef.current = true;
-      dockRef.current?.style.setProperty("--selection-dock-drag", "0px");
       setCopied(null);
       selectionFeedback();
     }
@@ -153,7 +171,15 @@ export default function SelectionDock({ container, commands }: {
       const text = readSelection(container.current);
       if (!text) return close();
       if (openRef.current) {
-        // Handles are moving: refresh the preview once per frame.
+        // The same words chosen elsewhere, or the same event told again.
+        if (text === textRef.current) return place();
+        // Handles are moving: out of their way until they rest.
+        stripRef.current?.setAttribute("data-moving", "");
+        clearTimeout(settleTimer.current);
+        settleTimer.current = setTimeout(() => {
+          stripRef.current?.removeAttribute("data-moving");
+          place();
+        }, REST_MS);
         cancelAnimationFrame(frame.current);
         frame.current = requestAnimationFrame(() => open(text));
         return;
@@ -168,18 +194,36 @@ export default function SelectionDock({ container, commands }: {
     const onKey = (e: KeyboardEvent) => {
       if (isImeComposing(e)) return;
       if (e.key !== "Escape" || !openRef.current) return;
-      close("action");
+      close();
       clearSelection();
     };
     document.addEventListener("selectionchange", sync);
     document.addEventListener("keydown", onKey);
-    // A selection that already exists when the dock mounts (surface switch).
+    // A selection that already exists when the strip mounts (surface switch).
     sync();
     return () => {
       document.removeEventListener("selectionchange", sync);
       document.removeEventListener("keydown", onKey);
     };
-  }, [close, container, open]);
+  }, [close, container, open, place]);
+
+  const opened = view?.phase === "open";
+  useLayoutEffect(() => {
+    if (!opened) return;
+    place();
+    let due = 0;
+    const follow = () => {
+      cancelAnimationFrame(due);
+      due = requestAnimationFrame(place);
+    };
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
+    window.addEventListener("resize", follow);
+    return () => {
+      cancelAnimationFrame(due);
+      document.removeEventListener("scroll", follow, { capture: true });
+      window.removeEventListener("resize", follow);
+    };
+  }, [opened, place]);
 
   useEffect(() => () => {
     clearTimeout(settleTimer.current);
@@ -191,12 +235,12 @@ export default function SelectionDock({ container, commands }: {
 
   if (!view) return null;
 
-  const finish = (exit: DockExit = "action") => {
-    close(exit);
+  const finish = () => {
+    close();
     clearSelection();
   };
 
-  // A tap may have collapsed the selection underneath the dock; once the
+  // A tap may have collapsed the selection underneath the strip; once the
   // finger has been gone long enough for its click, follow the real selection.
   const releaseHold = () => {
     clearTimeout(holdTimer.current);
@@ -212,7 +256,7 @@ export default function SelectionDock({ container, commands }: {
     tapFeedback();
     const text = textRef.current;
     finish();
-    if (commands) commands.quote(text);
+    if (commands) commands.quote?.(text);
     else quoteSelectionInComposer(text);
   };
 
@@ -257,7 +301,7 @@ export default function SelectionDock({ container, commands }: {
       busyRef.current = false;
       finish();
     } catch {
-      // Dismissing the share sheet is not an error; keep the dock while the
+      // Dismissing the share sheet is not an error; keep the strip while the
       // selection is still there.
       busyRef.current = false;
       if (!readSelection(container.current)) close();
@@ -266,72 +310,33 @@ export default function SelectionDock({ container, commands }: {
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (view.phase !== "open") return;
-    // Like the desktop toolbar's mousedown guard: the dock never takes focus
+    // Like the desktop toolbar's mousedown guard: the strip never takes focus
     // or starts a selection of its own.
     e.preventDefault();
     clearTimeout(holdTimer.current);
     holdRef.current = true;
-    suppressClickRef.current = false;
-    dragRef.current = {
-      id: e.pointerId, x: e.clientX, y: e.clientY,
-      lastY: e.clientY, lastT: e.timeStamp, velocity: 0, offset: 0, active: false,
-    };
   };
 
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    const el = e.currentTarget;
-    const dy = e.clientY - d.y;
-    if (!d.active) {
-      if (Math.abs(dy) < DRAG_SLOP || Math.abs(dy) < Math.abs(e.clientX - d.x)) return;
-      d.active = true;
-      suppressClickRef.current = true;
-      el.setPointerCapture?.(e.pointerId);
-      el.dataset.dragging = "true";
-    }
-    const dt = e.timeStamp - d.lastT;
-    if (dt > 0) d.velocity = 0.7 * ((e.clientY - d.lastY) / dt) + 0.3 * d.velocity;
-    d.lastY = e.clientY;
-    d.lastT = e.timeStamp;
-    d.offset = dockDragOffset(dy);
-    el.style.setProperty("--selection-dock-drag", `${d.offset}px`);
+  const openWhole = wordsRef.current && commands?.whole?.at(wordsRef.current);
+  // They are about a chat's transcript: a surface with its own commands gets none.
+  const actionContext = {
+    text: textRef.current,
+    markdown: snapshotRef.current?.markdown ?? textRef.current,
+    eventSeq: snapshotRef.current?.eventSeq ?? null,
+    messageRole: snapshotRef.current?.messageRole ?? null,
+    sessionId: sessionId ?? null,
+    projectId: projectId ?? null,
   };
+  const named = commands ? [] : contributions.filter((entry) => entry.available(actionContext));
 
-  const onPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    dragRef.current = null;
-    releaseHold();
-    if (!d.active) return;
-    const el = e.currentTarget;
-    delete el.dataset.dragging;
-    if (e.type === "pointerup" && dockDragDismisses(d.offset, d.velocity, el.offsetHeight)) {
-      tapFeedback();
-      finish("drag");
-    } else {
-      // Spring back through the transform transition.
-      el.style.setProperty("--selection-dock-drag", "0px");
-    }
-  };
-
-  const actions: DockAction[] = [
-    {
+  const here: StripAction[] = [
+    ...(commands?.quote === null ? [] : [{
       key: "quote",
       icon: QuoteIcon,
       label: tr("selectionmenu.quote"),
       title: tr("selectionmenu.quoteTheSelectionInTheComposer"),
       run: quote,
-      primary: true,
-    },
-    ...(startNew ? [{
-      key: "session",
-      icon: NewChatIcon,
-      label: startNew.label,
-      title: startNew.title,
-      run: runNew,
-      disabled: startNew.disabled,
-    } satisfies DockAction] : []),
+    }]),
     {
       key: "copy",
       icon: copied === "ok" ? CheckIcon : CopyIcon,
@@ -342,85 +347,71 @@ export default function SelectionDock({ container, commands }: {
       run: () => void copy(),
       state: copied === "ok" ? "done" : copied === "failed" ? "failed" : undefined,
     },
-  ];
-  // Package actions sit beside Quote, the other way to keep what was selected.
-  const actionContext = {
-    text: textRef.current,
-    markdown: snapshotRef.current?.markdown ?? textRef.current,
-    eventSeq: snapshotRef.current?.eventSeq ?? null,
-    messageRole: snapshotRef.current?.messageRole ?? null,
-    sessionId: sessionId ?? null,
-    projectId: projectId ?? null,
-  };
-  // They are about a chat's transcript: a surface with its own commands gets none.
-  actions.splice(1, 0, ...(commands ? [] : contributions.filter((entry) => entry.available(actionContext))).map((entry): DockAction => ({
-    key: `pkg:${entry.id}`,
-    icon: entry.icon,
-    label: entry.label,
-    title: entry.title,
-    run: () => {
-      tapFeedback();
-      void entry.run(actionContext);
-      finish();
-    },
-  })));
-  if (canShare) {
-    actions.push({
+    ...(canShare ? [{
       key: "share",
       icon: ShareIcon,
       label: tr("selectionmenu.share"),
       title: tr("selectionmenu.shareTheSelection"),
       run: () => void share(),
-    });
-  }
-
-  const preview = view.text.replace(/\s+/g, " ").slice(0, PREVIEW_CHARS);
+    }] : []),
+  ];
+  const elsewhere: StripAction[] = [
+    ...(startNew ? [{
+      key: "session",
+      icon: NewChatIcon,
+      label: startNew.label,
+      title: startNew.title,
+      run: runNew,
+      disabled: startNew.disabled,
+    }] : []),
+    ...(openWhole ? [{
+      key: "whole",
+      icon: ExpandIcon,
+      label: commands!.whole!.label,
+      title: commands!.whole!.label,
+      run: (from: HTMLElement) => {
+        tapFeedback();
+        // It grows out of this sign, so it is asked while the sign still stands.
+        openWhole(from, textRef.current);
+        finish();
+      },
+    }] : []),
+  ];
+  const sign = (action: StripAction) => (
+    <button
+      key={action.key} type="button" data-action={action.key} data-state={action.state} aria-label={action.label} title={action.title}
+      disabled={action.disabled} onClick={(e) => action.run(e.currentTarget)}
+    ><Icon icon={action.icon} size="md" /></button>
+  );
 
   return createPortal(
-    <div className="selection-dock-frame">
+    <div className="selection-strip-frame">
       <div
-        ref={dockRef}
-        className="selection-dock"
+        ref={stripRef}
+        className="selection-strip"
         role="toolbar"
         aria-label={tr("selectionmenu.selectionActions")}
         data-phase={view.phase}
-        data-exit={view.exit}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
+        onPointerUp={releaseHold}
+        onPointerCancel={releaseHold}
         onMouseDown={(e) => e.preventDefault()}
-        onClickCapture={(e) => {
-          if (!suppressClickRef.current) return;
-          suppressClickRef.current = false;
-          e.preventDefault();
-          e.stopPropagation();
-        }}
       >
-        <span className="selection-dock-grabber" aria-hidden="true" />
-        <div className="selection-dock-preview" aria-hidden="true">
-          <p className="selection-dock-preview-text" dir="auto">{preview}</p>
+        <div className="selection-strip-signs">
+          {here.map(sign)}
+          {elsewhere.length > 0 && <span className="selection-strip-rule" aria-hidden="true" />}
+          {elsewhere.map(sign)}
         </div>
-        <div className="selection-dock-actions">
-          {actions.map((action, index) => (
-            <button
-              key={action.key}
-              type="button"
-              className="selection-dock-action"
-              style={{ "--selection-dock-i": index } as React.CSSProperties}
-              data-primary={action.primary ? "true" : undefined}
-              data-state={action.state}
-              title={action.title}
-              disabled={action.disabled}
-              onClick={action.run}
-            >
-              <span className="selection-dock-action-icon" key={action.state ?? "idle"}>
-                <Icon icon={action.icon} size="md" />
-              </span>
-              <span className="selection-dock-action-label">{action.label}</span>
-            </button>
-          ))}
-        </div>
+        {named.map((entry) => (
+          <button
+            key={entry.id} type="button" className="selection-strip-named" title={entry.title}
+            onClick={() => {
+              tapFeedback();
+              void entry.run(actionContext);
+              finish();
+            }}
+          ><Icon icon={entry.icon} size="md" /><span>{entry.label}</span></button>
+        ))}
         <VisuallyHidden>
           <span aria-live="polite">
             {copied === "ok" ? tr("selectionmenu.copied") : copied === "failed" ? tr("selectionmenu.copyFailed") : ""}

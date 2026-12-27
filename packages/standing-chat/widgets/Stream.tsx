@@ -132,7 +132,7 @@ export interface StandingPaneProps extends Pick<StandingProps, "talk" | "thinkin
 export function StandingPane({
   state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, ending, onPlace, onAbove, place, onRetry, folds,
 }: StandingPaneProps) {
-  const { stream, kinds, labels, who, compose, projectId, bubbles } = useStanding();
+  const { stream, kinds, labels, who, compose, projectId, bubbles, whole } = useStanding();
   const scroller = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -282,6 +282,13 @@ export function StandingPane({
     );
   }
 
+  /** The entry these words are in: today's, or one of a day that was opened. */
+  const entryOf = (words: Element) => {
+    const id = words.closest<HTMLElement>("[data-row]")?.dataset.row;
+    if (!id) return undefined;
+    return shown.find((entry) => entry.id === id) ?? [...stream.getState().entries.values()].flat().find((entry) => entry.id === id);
+  };
+
   return (
     <div ref={scroller} className="standing-scroll">
       <div ref={column} className="standing-column standing-stream" role="log" aria-live="off" aria-busy={busy || undefined} aria-label={who.name}>
@@ -301,6 +308,13 @@ export function StandingPane({
         commands={{
           quote: (text) => compose({ text: quoteForReply(text) }),
           startNew: projectId ? { label: tr("standing.newChat"), title: tr("standing.newChatHint"), run: (text) => newChatFrom(projectId, text) } : null,
+          whole: {
+            label: tr("standing.whole"),
+            at: (words) => {
+              const entry = entryOf(words);
+              return entry ? whole(entry) : null;
+            },
+          },
         }}
       />
     </div>

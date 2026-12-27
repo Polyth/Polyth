@@ -3909,11 +3909,12 @@ and worktree creates file it right after). Session folders
 `CodeBlockActionSlotContext`.
 
 `session.selection.actions` adds an action to a transcript selection, beside
-Quote and Copy in the floating toolbar and the touch dock. It is data only
-(`meta.selectionAction`, `SelectionActionSlotMeta`): the host draws the button,
-runs it on its own copy of the selection (`text`, `markdown`, `eventSeq`,
-`messageRole`, `sessionId`, `projectId`, from `selectionSnapshot.ts`), then clears
-the selection. The contribution's `render` is never mounted.
+Quote and Copy in the floating toolbar, and under them with its icon and name in
+the touch strip. It is data only (`meta.selectionAction`,
+`SelectionActionSlotMeta`): the host draws the button, runs it on its own copy of
+the selection (`text`, `markdown`, `eventSeq`, `messageRole`, `sessionId`,
+`projectId`, from `selectionSnapshot.ts`), then clears the selection. The
+contribution's `render` is never mounted.
 
 `settings.users.invite.methods` adds one way of connecting a person to the
 Add user wizard (see *Settings → Users*). It is data only
@@ -8577,7 +8578,8 @@ was shown.
   `useBackgroundSessionFeed`), so it never changes the active chat and may sit
   beside the same chat. A session that is absent or not the reader's shows one
   neutral empty state (no composer); a view-only reader gets the transcript
-  without a composer. With `send`, submit calls `send({ text, clientId })` and
+  without a composer. Quote on words selected in it goes into its own field,
+  never the chat's. With `send`, submit calls `send({ text, clientId })` and
   the package owns delivery (hidden context, its own server call); otherwise
   the host's `sendToConversation`. Optional for older hosts: feature-detect it.
   See the [ADR](../architecture/adr-conversation-view.md).
