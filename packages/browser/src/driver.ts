@@ -53,8 +53,13 @@ export interface DriverPage {
   /** Return viewport bounds for a semantic target without mutating the page. */
   targetRect?(target: BrowserTarget): Promise<{ x: number; y: number; width: number; height: number } | null>;
   /** The viewport as an image. `quality` (JPEG, 1-100) is a wish a driver may
-   *  ignore; the default suits pictures a model reads. */
-  screenshot(options?: { quality?: number }): Promise<{ data: Uint8Array; mime: string }>;
+   *  ignore; the default suits pictures a model reads. `selector` takes one
+   *  element instead, `fullPage` the page from top to bottom; `note` says what
+   *  the picture leaves out of what was asked. */
+  screenshot(options?: { quality?: number; fullPage?: boolean; selector?: string }): Promise<{ data: Uint8Array; mime: string; note?: string }>;
+  /** Run an agent's script in the page and return its answer as JSON text
+   *  (`pageScript.ts`). The service decides which pages it may run on. */
+  evaluate?(script: string, options: { origin: string; timeoutMs: number }): Promise<string | undefined>;
   /** Start/stop a live CDP screencast. Frames are acknowledged by the driver
    *  and delivered through this callback; the service applies its own pacing
    *  and newest-only retention. */

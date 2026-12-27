@@ -1105,7 +1105,7 @@ Settings provide enabled/priority preferences, explicit detection refresh, offic
 
 ## Polyth tools in the agent's shell
 
-Polyth's agent tools reach a harness as an MCP server, and in a local chat also as the `polyth-tools` shell command under the same session grant ([CLI doc](../dev/cli.md#polyth-tools-agent-tools-from-the-shell)). The runtime pool's `beforeCreate` returns the chat's `launchEnv` from capability provisioning, the pool adds it to the context `createRuntime` gets, and each local launch applies it with `withLaunchEnv`: ACP (every ACP profile), Codex, Claude Code, Pi, Command Code and Antigravity. A remote leg and OpenCode's shared project process do not get it. A new launch site must apply it too, or the chat's shell silently lacks the tools.
+Polyth's agent tools reach a harness as an MCP server, and in a local chat also as the `polyth-tools` shell command under the same session grant ([CLI doc](../dev/cli.md#polyth-tools-agent-tools-from-the-shell)). The runtime pool's `beforeCreate` returns the chat's `launchEnv` from capability provisioning, the pool adds it to the context `createRuntime` gets, and each local launch applies it with `withLaunchEnv`: ACP (every ACP profile), Codex, Claude Code, Pi, Command Code and Antigravity. The same `launchEnv` names the server's own Chromium in `POLYTH_CHROMIUM_PATH`, except in a person's sandbox. A remote leg and OpenCode's shared project process do not get it. A new launch site must apply it too, or the chat's shell silently lacks the tools.
 
 ## Project-owned MCP installations
 

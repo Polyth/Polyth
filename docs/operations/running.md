@@ -30,7 +30,7 @@ everything in `POLYTH_DATA_DIR`.
 | `POLYTH_DATA_DIR` | `./data` | Data directory (one running server per directory) |
 | `POLYTH_PUBLIC_ORIGIN` | none | HTTPS origin when published behind a TLS proxy (requires `POLYTH_TRUSTED_PROXIES`) |
 | `POLYTH_TRUSTED_PROXIES` | none | Comma-separated exact proxy addresses allowed to report forwarded TLS |
-| `POLYTH_CHROMIUM_PATH` | auto | Chromium executable for the built-in browser |
+| `POLYTH_CHROMIUM_PATH` | auto | Chromium executable for the built-in browser. Agents' shells on this machine get the one that was found |
 | `POLYTH_LINK_HOST` | auto | `polyth-link-host` executable (otherwise the newer of `target/release` and `target/debug`, release on a tie; `npm run build:link` makes debug builds) |
 | `POLYTH_LINK_CLIENT` | auto | `polyth-link-client` executable for joining other Polyth servers (otherwise the newer of `target/release` and `target/debug`) |
 | `POLYTH_DEBUG_AGENT_ACCESS` | none | `1` allows loopback API access without sign-in, see [debug modes](#debug-and-disposable-modes) |

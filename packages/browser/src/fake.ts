@@ -15,6 +15,7 @@ export interface FakePage {
   /** password inputs present on the page (values must never be observed) */
   passwordFields?: Record<string, string>;
   consoleOnLoad?: string[];
+  errorsOnLoad?: string[];
   /** Actual focused editable metadata for click/press — never a generic hit-test. */
   focused?: JsonObject;
   /** What a page snapshot lists, as a real driver's page script would. */
@@ -24,6 +25,8 @@ export interface FakePage {
 
 export interface FakeWeb {
   pages: Record<string, FakePage>;
+  /** Answers an agent's page script, as JSON text. */
+  script?: (script: string, url: string) => string | undefined;
 }
 
 const targetKey = (t: BrowserTarget): string => {
@@ -83,6 +86,7 @@ export function createFakeDriver(web: FakeWeb): BrowserDriver {
           }
           emit({ kind: "navigation", url: hop });
           for (const line of page.consoleOnLoad ?? []) emit({ kind: "console", message: line, level: "log" });
+          for (const line of page.errorsOnLoad ?? []) emit({ kind: "console", message: line, level: "error" });
           return nav();
         }
       };
@@ -169,10 +173,14 @@ export function createFakeDriver(web: FakeWeb): BrowserDriver {
           }
           return { x: 0, y: 0, width: Math.min(240, viewport.width), height: Math.min(80, viewport.height) };
         },
-        async screenshot() {
+        async screenshot(options) {
           // deterministic bytes derived from the current URL (no real pixels)
-          const data = new TextEncoder().encode(`frame:${nav().url}:${index}`);
+          const part = options?.selector ? `:${options.selector}` : options?.fullPage ? ":full" : "";
+          const data = new TextEncoder().encode(`frame:${nav().url}:${index}${part}`);
           return { data, mime: "image/webp" };
+        },
+        async evaluate(script) {
+          return web.script?.(script, nav().url);
         },
         async startScreencast() {
           if (screencastOn) return;

@@ -41,9 +41,11 @@ import {
   type ProfileRegistry,
 } from "./index.ts";
 import {
+  browserInstruction,
   browserSkill,
   createBrowserAgentTool,
   createBrowserVaultFillAgentTool,
+  projectPageOwner,
 } from "./agentTool.ts";
 import {
   createBrowserVaultFillBroker,
@@ -51,7 +53,8 @@ import {
 } from "./vaultFill.ts";
 import { readBrowserAgentAutoApproveState, writeBrowserAgentAutoApprove } from "./agentToolSettings.ts";
 import { createNativeDriver } from "./nativeDriver.ts";
-import { originOf } from "./policy.ts";
+import { isLoopbackHost, originOf } from "./policy.ts";
+import { createProjectPages } from "./projectPages.ts";
 import { isBrowserArtifactId } from "./artifacts.ts";
 import { forgetBrowserHistory, readBrowserHistory, recordBrowserVisit } from "./history.ts";
 import { createLocalServerFinder, type LocalServerFinder } from "./localServers.ts";
@@ -744,7 +747,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
     : native
       ? createNativeDriver({ create: (options: NativeWebViewCreateOptions) => host.services.require(SERVER_NATIVE_WEB_VIEWS).create(options) })
       : chromiumPath
-        ? createChromiumDriver(chromiumPath)
+        ? createChromiumDriver(chromiumPath, { locate: findChromiumExecutable })
         : null;
   const profileDriver = process.env.POLYTH_FAKE_BROWSER === "1"
     ? createFakeProfileDriver()
@@ -753,6 +756,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
     driver: profileDriver,
     unavailableReason: "browser engine unavailable: no Chromium executable found (set POLYTH_CHROMIUM_PATH)",
   });
+  const projectPages = createProjectPages();
   const browser = createBrowserService({
     driver,
     unavailableReason: "Browser engine unavailable. Install a supported desktop build or configure Chromium for development.",
@@ -768,7 +772,19 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
     // loopback requests cannot inherit ambient operator/Space authority.
     exactAllowedOrigins: () => {
       const surface = host.services.get(SERVER_APPLICATION_SURFACE);
-      return [...(surface?.controlledBrowserSelfOrigins() ?? [])];
+      return [...(surface?.controlledBrowserSelfOrigins() ?? []), ...projectPages.origins()];
+    },
+    // An agent's script runs where nobody else is signed in: on files of its
+    // project, and on development servers of a machine its person works on.
+    // Never on Polyth itself, where a script could answer the agent's own
+    // permission requests; without a known own port no local page qualifies.
+    scriptablePage: (origin) => {
+      if (projectPages.origins().includes(origin)) return "project";
+      if (host.deployment !== "local-trusted") return undefined;
+      const { hostname, port, protocol } = new URL(origin);
+      const own = host.services.get(SERVER_APPLICATION_SURFACE)?.listenerPort?.();
+      if (!own || !isLoopbackHost(hostname)) return undefined;
+      return Number(port || (protocol === "https:" ? 443 : 80)) === own ? undefined : "local";
     },
     append: (sessionId, type, data) => host.events.append(sessionId, type, data, { ignorable: true, producerPlugin: "browser" }),
     // One profile per person per Space, in that Space's storage: a person's
@@ -843,12 +859,14 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
   let vaultFillTool: Disposable | undefined;
   let vaultFillEvents: Disposable | undefined;
   let agentSkill: Disposable | undefined;
+  let agentInstruction: Disposable | undefined;
+  let pageRelease: Disposable | undefined;
   return {
     remoteAccess: BROWSER_REMOTE_ACCESS,
     routes: async (request) => routes ? routes(request) : false,
     onEnable() {
       const capabilities = host.services.require(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
-      agentTool = capabilities.register("browser", createBrowserAgentTool(browser));
+      agentTool = capabilities.register("browser", createBrowserAgentTool(browser, undefined, projectPages));
       vaultFillTool = capabilities.register(
         "browser",
         createBrowserVaultFillAgentTool(
@@ -865,6 +883,13 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
       // Deployment skill: available in every Space/project, not a project-owned managed skill.
       // Design/debug skills remain opt-in; this only covers core browser usage.
       if (!agentSkill) agentSkill = capabilities.register("browser", browserSkill);
+      agentInstruction = capabilities.register("browser", browserInstruction);
+      // A chat's project pages are served while it has a tab.
+      pageRelease = browser.onEvent((event) => {
+        if (event.kind !== "closed") return;
+        const live = new Set(browser.list().map(projectPageOwner));
+        projectPages.retain((owner) => live.has(owner));
+      });
       routes = async (request) => {
         if (!request.path.startsWith("/api/browser/")) return false;
         const scoped = host.forSpace(request.space);
@@ -891,6 +916,10 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
       };
     },
     async onDisable() {
+      agentInstruction?.dispose();
+      agentInstruction = undefined;
+      pageRelease?.dispose();
+      pageRelease = undefined;
       agentSkill?.dispose();
       agentSkill = undefined;
       vaultFillTool?.dispose();
@@ -902,6 +931,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
       vaultFill.cancelAll();
       routes = null;
       await browser.closeAll();
+      await projectPages.close();
       await profiles.closeAll();
     },
   };

@@ -110,7 +110,7 @@ export const longRunningWorkBehaviorSection = longRunningWorkBehavior(DEFAULT_TO
  *  also a shell command in a local chat (`polyth-tools`, agentToolsMcp.mjs). */
 export const shellToolsBehaviorSection = `## Polyth tools from the shell
 
-In a chat on this machine, every Polyth tool in your list (polyth, memory_search and the rest) also runs from your shell, under this chat's own permissions: \`polyth-tools list\`, \`polyth-tools describe <tool>\`, \`polyth-tools call <tool> '<json arguments>'\`. Use it when a tool you need is not in your tool list. If it says the tools are not available in this shell, they are not.`;
+In a chat on this machine, every Polyth tool (in your list or behind polyth_more_tools) also runs from your shell, under this chat's own permissions: \`polyth-tools list\`, \`polyth-tools describe <tool>\`, \`polyth-tools call <tool> '<json arguments>'\`. Use it when a tool you need is not in your tool list. If it says the tools are not available in this shell, they are not.`;
 
 /** Server-owned default for every agent in every harness: where a rule for
  *  every project goes (`polyth_behavior_update`, behaviorTools.ts). */

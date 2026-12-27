@@ -1460,6 +1460,8 @@ export interface ServerApplicationSurface {
   /** The operator-declared public HTTPS origin (`POLYTH_PUBLIC_ORIGIN`), or
    *  null when this server is reachable only locally or over Polyth Link. */
   publicOrigin?(): string | null;
+  /** The port this server answers on, or null while it is not listening. */
+  listenerPort?(): number | null;
 }
 
 export const SERVER_APPLICATION_SURFACE =

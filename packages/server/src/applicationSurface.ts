@@ -78,6 +78,10 @@ export function createServerApplicationSurface(
       }
       return [...new Set(origins)];
     },
+    listenerPort() {
+      const address = opts.listener()?.address();
+      return address && typeof address !== "string" ? address.port : null;
+    },
     publicOrigin() {
       const canonical = canonicalOrigin();
       return canonical?.startsWith("https://") ? canonical : null;

@@ -6,7 +6,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { agentToolsShellLaunchers, AGENT_TOOLS_SHELL_COMMAND } from "../src/agentTools.ts";
+import type { AgentCapabilityDescriptor } from "@polyth/contracts";
+import { agentToolsShellLaunchers, AGENT_TOOLS_PATH, AGENT_TOOLS_SHELL_COMMAND, createAgentToolBridge } from "../src/agentTools.ts";
+import { moreToolsDescriptor } from "../src/contextSources.ts";
 
 const run = promisify(execFile);
 
@@ -93,6 +95,67 @@ test("polyth-tools lists, describes and calls tools under the grant file's token
   } finally {
     rmSync(dir, { recursive: true, force: true });
     await server.close();
+  }
+});
+
+test("polyth-tools lists and runs the tools a Space keeps out of the model's list, each authorized as itself", async () => {
+  type Tool = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
+  const tool = (name: string, description: string): Tool => ({
+    id: `example.${name}`, kind: "tool", owner: "example", scope: "deployment", revision: "1", name, description,
+    inputSchema: { type: "object", properties: { page: { type: "string" } } }, trust: "write", mutating: true,
+  });
+  const listed = tool("notes", "Read notes.");
+  const hidden = [tool("viewer", "See a page: a site or a file. Second sentence."), tool("locked", "Refused here.")];
+  const ran: unknown[] = [];
+  const asked: string[] = [];
+  const registered = new Map([listed, ...hidden].map((descriptor) => [descriptor.id, {
+    descriptor,
+    execute: async (input: unknown) => { ran.push({ id: descriptor.id, input }); return { output: `${descriptor.id} ran` }; },
+  }]));
+  const bridge = createAgentToolBridge({
+    executor: () => undefined,
+    contribution: (id) => registered.get(id),
+    resolveSession: async () => "s1",
+    authorize: (descriptor) => { asked.push(descriptor.id); return descriptor.name === "locked" ? "deny" : "allow"; },
+  });
+  const { token } = bridge.mint({ spaceId: "space", projectId: "p1", cwd: "/tmp", tools: [listed, moreToolsDescriptor(hidden)], lazyTools: hidden });
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    await bridge.route({
+      path: req.url, method: req.method, req, res, ingress: { kind: "public-http", loopback: true },
+      body: async () => JSON.parse(Buffer.concat(chunks).toString("utf8")),
+      json: (code: number, value: unknown) => { res.statusCode = code; res.end(JSON.stringify(value)); },
+    } as unknown as Parameters<typeof bridge.route>[0]);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const dir = mkdtempSync(join(tmpdir(), "polyth-tools-more-"));
+  try {
+    const grant = join(dir, "grant.json");
+    const { port } = server.address() as { port: number };
+    writeFileSync(grant, JSON.stringify({ url: `http://127.0.0.1:${port}${AGENT_TOOLS_PATH}`, token }));
+    const env = { POLYTH_TOOLS_GRANT_FILE: grant };
+
+    const list = await cli(env, ["list"]);
+    assert.equal(list.stdout, "notes\tRead notes.\nviewer\tSee a page: a site or a file.\nlocked\tRefused here.\n", list.stderr);
+
+    const described = await cli(env, ["describe", "viewer"]);
+    assert.match(described.stdout, /^viewer\n\nSee a page[\s\S]*Input schema:[\s\S]*"page"/, described.stderr);
+    assert.deepEqual([ran, asked], [[], []], "describing a tool runs nothing");
+
+    const called = await cli(env, ["call", "viewer", '{"page":"a.html"}']);
+    assert.deepEqual([called.code, called.stdout], [0, "example.viewer ran\n"], called.stderr);
+    assert.deepEqual(ran, [{ id: "example.viewer", input: { page: "a.html" } }]);
+    assert.deepEqual(asked, ["example.viewer"]);
+
+    assert.equal((await cli(env, ["call", "locked"])).code, 1, "the shell is no way around a refusal");
+    assert.equal(ran.length, 1);
+    const unknown = await cli(env, ["call", "nope"]);
+    assert.equal(unknown.code, 2);
+    assert.match(unknown.stderr, /no tool "nope" here/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 

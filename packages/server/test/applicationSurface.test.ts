@@ -19,11 +19,13 @@ test("controlled Browser self-origins follow listener lifetime and strict UI aut
   });
 
   assert.deepEqual(surface.controlledBrowserSelfOrigins(), [], "not exposed before listener/auth readiness");
+  assert.equal(surface.listenerPort!(), null, "no port before it listens");
   listener.listen(0, "127.0.0.1");
   await once(listener, "listening");
   const address = listener.address();
   assert.ok(address && typeof address !== "string");
   assert.deepEqual(surface.controlledBrowserSelfOrigins(), [], "auth-off loopback must not inherit owner authority");
+  assert.equal(surface.listenerPort!(), address.port, "known whatever the sign-in policy");
   authRequired = true;
   assert.deepEqual(surface.controlledBrowserSelfOrigins(), [`http://127.0.0.1:${address.port}`]);
   authRequired = false;
@@ -33,6 +35,7 @@ test("controlled Browser self-origins follow listener lifetime and strict UI aut
   const closed = once(listener, "close");
   listener.close();
   assert.deepEqual(surface.controlledBrowserSelfOrigins(), [], "listener close revokes the origin before port reuse");
+  assert.equal(surface.listenerPort!(), null);
   await closed;
 
   const live = createServer((_request, response) => response.end("ok"));

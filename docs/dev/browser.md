@@ -4,6 +4,8 @@
 
 `polyth_browser` projects through the generic `polyth-agent-tools` contribution for every shipped local harness: Claude, Codex, OpenCode, ACP profiles, Antigravity, Command Code and Pi. MCP-capable harnesses use the scoped MCP bridge; Command Code and Pi use private generated adapters backed by an inherited FD relay. Antigravity's native CLI only reads MCP servers from its global Gemini config, so Polyth launches it with a private per-runtime `HOME` whose `~/.gemini/config/mcp_config.json` carries the bridge while the real app data and home stay linked.
 
+**An agent has to know it has a browser.** A Space may keep package tools on demand (Settings → Context; the default for harnesses that send every schema with every request), and then `polyth_browser` is not in the tool list: the model calls it through `polyth_more_tools`, a shell through `polyth-tools call polyth_browser`. The one instruction `browser.policy.polyth-browser` is therefore in every chat's prompt. Without it agents searched the disk for a Chromium or installed Playwright.
+
 **Every project.** Project relevance also narrows agent tools (`packages/server/src/capabilityProvisioning.ts`), so the package descriptor is direction-universal and agents get `polyth_browser`, the Vault-fill tool and the skill in every project unless the project explicitly excludes the package. The browser's own chrome (launcher, window, `browser.app` widget, "Open in browser" message action) carries contribution-level `projectAffinity` with the engineering/research directions, so a wellbeing, home, finance or operations project gains no browser chrome unless it includes the package. The Vault-fill approval card stays universal so an agent's request is never stranded. Guarded by `packages/browser/test/browserProjectScope.test.ts` and `packages/plugins/test/projectCompositionMetadata.test.ts`.
 
 **Host gotcha.** `/usr/bin/chromium-browser` on Ubuntu is a snap. snap-confine needs `/tmp/snap-private-tmp` (root, 0700), which snapd's tmpfiles rule creates only at boot. A `/tmp` cleanup that deletes it makes every launch fail with "cannot create temporary directory for the root file system". Restore it with `sudo systemd-tmpfiles --create --boot /usr/lib/tmpfiles.d/snapd.conf`, and keep `/tmp/snap-private-tmp` out of any `/tmp` sweep.
@@ -30,7 +32,7 @@ HTTP and WebSocket access validate project/session Space ownership. Origin appro
 
 Messages with http(s) links get an "Open links in Browser" action (`session.message.actions`): it reuses the chat's live Browser tab or creates one for that session, lists GitHub/GitLab/Bitbucket PR/MR links first, and navigates through the same user navigation route as the address bar, so policy and origin approval still apply; credentialed and non-http(s) URLs never open. The More menu has a plain-text Reader view built from the server's already-redacted page observation. Details: [`packages/browser/README.md`](../../packages/browser/README.md).
 
-Desktop builds stage the browser revision selected by locked `playwright-core` at build time; see [desktop architecture](desktop.md). Packaged startup performs no browser download. Development may use `POLYTH_CHROMIUM_PATH` or an installed browser. Chromium smoke tests are gated by `POLYTH_REAL_CHROMIUM=1`; fake/runtime tests are not desktop or device evidence.
+Desktop builds stage the browser revision selected by locked `playwright-core` at build time; see [desktop architecture](desktop.md). Packaged startup performs no browser download. Development may use `POLYTH_CHROMIUM_PATH` or an installed browser. A browser whose file is gone (an update, a cache cleaner) is looked for again when the browser next starts, without a server restart. The path the server found is also `POLYTH_CHROMIUM_PATH` in the agent's shell of a local chat, except in a person's sandbox, which may not reach the browser's files. A project's own suite passes it on, for example `chromium.launch({ executablePath: process.env.POLYTH_CHROMIUM_PATH })`; Playwright reads no environment variable for this. Chromium smoke tests are gated by `POLYTH_REAL_CHROMIUM=1`; fake/runtime tests are not desktop or device evidence.
 
 ## Start page
 
@@ -51,6 +53,20 @@ Paired devices reach the three routes through the Browser capability (`BROWSER_R
 `browser.snapshot` returns the page text and an outline of roles, names, states and link paths (`src/axOutline.ts`, one implementation for both engines, at most 4,000 characters) that leaves out text the page text already has and never holds a field's value. `selector` narrows both parts, `maxChars` (200 to 20,000) limits them, and a cut says how much it left out.
 
 A click on a covered element fails with the covering element, its dialog or overlay, and the point tried (`coveredBy` in `src/pageProbe.ts`): short, single-line, quoted page text.
+
+`errors` lists what the page logged as an error since the previous answer, and `notLoaded` the files a project page asked for and did not get.
+
+`browser.capture` pictures the view, one element (`selector`) or the whole page (`fullPage`, at most 8,000 px of its height, and the answer says when it was cut). Desktop's engine pictures only the view for `fullPage` and says so.
+
+## An agent's own pages
+
+An agent checks a page it wrote in one call, with nothing to install, serve or clean up:
+
+- **`browser.open` with `file`** opens an HTML file of the chat's project (`src/projectPages.ts`). A `file:` address inside the project works too. One listener on 127.0.0.1 and a random port serves such pages, and only while the chat that opened one has a tab. Every folder opened this way has its own host, `project-<32 hex characters>.localhost`, and a request with any other `Host` is dropped, so another site cannot reach the files by guessing. The page loads files from its own folder, or from the project folder named in `root`; hidden files, `..` and links that leave that folder are refused, and only GET and HEAD are answered. A page written for Apps finds `window.polyth.storage` there.
+- **`browser.evaluate`** runs one script in the page and answers with plain data (`src/pageScript.ts`, over the DevTools Protocol in both engines). A script that does not finish is stopped, and the tab keeps working.
+- **`browser.run`** does up to 30 steps in one call. It stops at the first that fails and returns the finished steps with `failed`. No step starts later than 45 s into the call, because harnesses give a tool call about a minute. With auto-approval off a run asks the person once, and the card names its steps.
+
+**Where a script may run** is the service's `scriptablePage` decision, made in `src/serverEntry.ts`: on files of the project, and on a local-trusted deployment also on a development server of the same machine. Never on another site, where the person may be signed in, and never on Polyth's own port (`ServerApplicationSurface.listenerPort`; while it is unknown no local page qualifies), where a script could answer the agent's own permission requests. Scripts are also off in a tab after a Credential Vault fill, and in a local page's tab once a person took control or typed there. On Polyth Desktop no local page is scriptable: a person types into the live page itself, which the service does not see, and their tabs share sign-ins. The page's origin is checked again inside the page before the script starts. `evaluate` is deliberately not a `BrowserAction`: no HTTP route and no control MCP action reaches it.
 
 ## Page snapshots and page actions
 

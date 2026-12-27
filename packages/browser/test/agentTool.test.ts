@@ -161,7 +161,7 @@ test("vault fill capability never exposes plaintext and binds approval to the li
   };
   const vault = {
     list: () => [entry],
-    useCredential: async (_request: unknown, use: (value: string) => unknown) => use("abc"),
+    useCredential: async (_request: unknown, use: (value: string) => unknown) => use("xyz"), // never part of a hexadecimal id
   } as unknown as SecureSafeService;
   const append = async (_sessionId: string, type: string, data: unknown) => {
     audit.push({ type, data });
@@ -198,16 +198,16 @@ test("vault fill capability never exposes plaintext and binds approval to the li
     assert.ok(request);
     assert.equal(request.origin, "http://127.0.0.1:5173");
     assert.equal(request.handle, "UI_PASSWORD");
-    assert.doesNotMatch(JSON.stringify(request), /abc/);
+    assert.doesNotMatch(JSON.stringify(request), /xyz/);
     assert.equal(broker.resolve(request.id, "allow"), true);
 
     const result = await fill;
     assert.equal(resolvedSpaceId, "space-a");
-    assert.doesNotMatch(result.output, /abc/);
+    assert.doesNotMatch(result.output, /xyz/);
     const observed = await browser.observe(session.id);
-    assert.doesNotMatch(observed.text, /abc/);
+    assert.doesNotMatch(observed.text, /xyz/);
     assert.match(observed.text, /\[redacted\]/);
-    assert.doesNotMatch(JSON.stringify(audit), /abc/);
+    assert.doesNotMatch(JSON.stringify(audit), /xyz/);
 
     const blockedCapture = await createBrowserAgentTool(browser).execute!({ action: "browser.capture" }, ctx);
     const blockedCaptureOutput = JSON.parse(blockedCapture.output) as Record<string, unknown>;
@@ -225,7 +225,7 @@ test("vault fill capability never exposes plaintext and binds approval to the li
       originBoundFill,
       (cause: Error & { code?: string }) => cause.code === "credential-origin-changed",
     );
-    assert.doesNotMatch((await browser.observe(session.id)).text, /abc/);
+    assert.doesNotMatch((await browser.observe(session.id)).text, /xyz/);
     assert.equal(await contribution.autoApprove?.({
       spaceId: ctx.spaceId,
       projectId: ctx.projectId,
@@ -340,5 +340,6 @@ test("a snapshot takes maxChars, says how much it left out, and tells selector i
   assert.match(descriptor.description, /snapshot with selector covers only that part and is cheaper/);
   // Every chat pays for these two.
   assert.ok(descriptor.description.length <= 1_700, String(descriptor.description.length));
-  assert.ok(JSON.stringify(descriptor.inputSchema).length <= 1_500);
+  // Seventeen actions and the steps of a run; a new parameter earns its place here.
+  assert.ok(JSON.stringify(descriptor.inputSchema).length <= 2_400, String(JSON.stringify(descriptor.inputSchema).length));
 });

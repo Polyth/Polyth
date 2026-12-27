@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -86,6 +86,7 @@ test("hosted Browser contribution follows the live self-origin seam only", async
     assert.equal(skill.descriptor.kind, "skill");
     assert.equal(skill.descriptor.scope, "deployment");
     assert.match(skill.descriptor.instructions, /polyth_browser/);
+    assert.equal(contributions.get("browser.policy.polyth-browser")?.descriptor.kind, "instruction", "every chat is told about the browser");
 
     const opened = JSON.parse((await tool.execute({
       action: "browser.open",
@@ -112,6 +113,17 @@ test("hosted Browser contribution follows the live self-origin seam only", async
     selfOrigins = [APPLICATION_URL, "https://192.168.1.20"];
     const canonical = await browser.navigate(opened.browserSessionId, "https://192.168.1.20/", "agent");
     assert.equal(canonical.url, "https://192.168.1.20/");
+    // Scripts run on files of the chat's own project. On a hosted server no
+    // address of the machine qualifies, Polyth's own least of all.
+    await browser.navigate(opened.browserSessionId, `${APPLICATION_URL}/`, "agent");
+    await assert.rejects(browser.evaluate(opened.browserSessionId, "1"), { code: "script-refused" });
+    const cwd = mkdtempSync(join(tmpdir(), "polyth-browser-project-"));
+    writeFileSync(join(cwd, "page.html"), "<title>Mine</title>");
+    const own = JSON.parse((await tool.execute({ action: "browser.open", parameters: { file: "page.html" } }, {
+      spaceId: "space-a", projectId: "project-a", sessionId: "session-b", cwd,
+    })).output) as { browserSessionId: string; url: string };
+    assert.match(own.url, /^http:\/\/project-[0-9a-f]{32}\.localhost:\d+\/page\.html$/);
+    await browser.evaluate(own.browserSessionId, "1");
     selfOrigins = [];
     await assert.rejects(
       () => browser.navigate(opened.browserSessionId, `${APPLICATION_URL}/after-auth-policy-change`, "agent"),
@@ -141,8 +153,10 @@ test("local-trusted Browser can inspect loopback and private dev origins", async
     executor: (id) => contributions.get(id)?.execute,
   };
   services.set(serverServiceKey("harness.capabilities").id, capabilities);
+  let ownPort: number | null = Number(new URL(APPLICATION_URL).port);
   services.set(SERVER_APPLICATION_SURFACE.id, {
     controlledBrowserSelfOrigins: () => [APPLICATION_URL],
+    listenerPort: () => ownPort,
   });
   const host = {
     deployment: "local-trusted",
@@ -189,6 +203,20 @@ test("local-trusted Browser can inspect loopback and private dev origins", async
     assert.equal(local.url, "http://127.0.0.1:39101/");
     const privateTarget = await browser.navigate(opened.browserSessionId, "http://10.1.2.3/", "agent");
     assert.equal(privateTarget.url, "http://10.1.2.3/");
+
+    // Scripts run on a development server of this machine: not on another
+    // machine, and not on Polyth's own port under any name.
+    const scriptAt = async (url: string) => {
+      await browser.navigate(opened.browserSessionId, url, "agent");
+      return browser.evaluate(opened.browserSessionId, "1");
+    };
+    await scriptAt("http://127.0.0.1:39101/");
+    await scriptAt("http://localhost:39101/");
+    for (const url of ["http://10.1.2.3/", `${APPLICATION_URL}/`, "http://localhost:4400/", "http://[::1]:4400/"]) {
+      await assert.rejects(scriptAt(url), { code: "script-refused" }, url);
+    }
+    ownPort = null;
+    await assert.rejects(scriptAt("http://127.0.0.1:39101/"), { code: "script-refused" }, "an unknown own port allows no local page");
   } finally {
     await pkg?.onDisable?.();
     if (previousFakeBrowser === undefined) delete process.env.POLYTH_FAKE_BROWSER;

@@ -145,12 +145,26 @@ export interface BrowserObserveOptions {
    *  is held to it too. */
   maxChars?: number;
   actor?: "user" | "agent";
+  /** With `includeScreenshot`: the page from top to bottom, or one element,
+   *  instead of the viewport. */
+  shot?: { fullPage?: boolean; selector?: string };
+}
+
+/** Whose page a script may run on: `project` is a file of the agent's own
+ *  project, `local` a development server on this machine. */
+export type ScriptablePage = "project" | "local";
+
+export interface PageScriptAnswer {
+  session: BrowserSessionDto;
+  /** What the script returned; absent when it returned nothing. */
+  value?: JsonValue;
+  note?: string;
 }
 
 export interface ObservationWithShot extends BrowserObservation {
   /** The size the page was laid out at when it was read (CSS px). */
   viewport: { width: number; height: number };
-  screenshot?: { data: Uint8Array; mime: string };
+  screenshot?: { data: Uint8Array; mime: string; note?: string };
 }
 
 export interface BrowserServiceOptions {
@@ -179,6 +193,9 @@ export interface BrowserServiceOptions {
   profileDirFor?: (owner: { projectId: string; ownerUserId: string }) => Promise<string | undefined>;
   /** Production controlled browser may permit public HTTP(S) after gateway authorization. */
   allowPublicOrigins?: boolean;
+  /** Whether an agent may run its own script on a page of this origin. A page
+   *  that may hold somebody's sign-in is not scriptable; absent: none is. */
+  scriptablePage?: (origin: string) => ScriptablePage | undefined;
 }
 
 export interface BrowserService {
@@ -205,6 +222,9 @@ export interface BrowserService {
    * value remains server-side and dies with the browser context. */
   protectSecret(id: string, value: string): void;
   observe(id: string, opts?: BrowserObserveOptions): Promise<ObservationWithShot>;
+  /** Run an agent's script on its own page (`scriptablePage`). Not a
+   *  `BrowserAction`: no HTTP route or control-MCP action reaches it. */
+  evaluate(id: string, script: string): Promise<PageScriptAnswer>;
   captureContext(id: string, input: BrowserContextCaptureInput, artifacts: BrowserArtifactStore): Promise<BrowserContext>;
   /** A frozen screenshot and element list of the tab. Not model-visible: no
    *  session event. */
@@ -240,6 +260,8 @@ interface SessionState {
   pauseGeneration: number;
   pendingOperations: Set<Promise<void>>;
   secrets: Set<string>;
+  /** A person typed into this page through Polyth (never known on Desktop). */
+  handTyped: boolean;
   ownerUserId?: string;
 }
 
@@ -252,14 +274,15 @@ const redactJsonValue = (
   value: JsonValue,
   secrets: ReadonlyArray<string>,
   strictSecrets: ReadonlyArray<string> = [],
+  maxChars = 2_000,
 ): JsonValue => {
   if (typeof value === "string") {
-    return redactObservationText(value, { secrets, strictSecrets, maxChars: 2_000 });
+    return redactObservationText(value, { secrets, strictSecrets, maxChars });
   }
-  if (Array.isArray(value)) return value.map((item) => redactJsonValue(item, secrets, strictSecrets));
+  if (Array.isArray(value)) return value.map((item) => redactJsonValue(item, secrets, strictSecrets, maxChars));
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, redactJsonValue(item, secrets, strictSecrets)]),
+      Object.entries(value).map(([key, item]) => [key, redactJsonValue(item, secrets, strictSecrets, maxChars)]),
     );
   }
   return value;
@@ -319,6 +342,8 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
   const maxLifetimeMs = opts.maxLifetimeMs ?? 30 * 60_000;
   const maxConsole = opts.maxConsoleEntries ?? 200;
   const actionTimeoutMs = opts.actionTimeoutMs ?? 20_000;
+  // Under the action limit, so a script that hangs is stopped and says so.
+  const scriptTimeoutMs = Math.min(15_000, Math.floor(actionTimeoutMs * 0.75));
   const sessions = new Map<string, SessionState>();
   // The no-session set is retained as a compatibility path for trusted local
   // callers; remote approval routes should always pass the browser session id.
@@ -657,6 +682,7 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
         pauseGeneration: 0,
         pendingOperations: new Set(),
         secrets: new Set(),
+        handTyped: false,
         ...(input.ownerUserId ? { ownerUserId: input.ownerUserId } : {}),
       };
       s.lifetimeTimer.unref?.();
@@ -827,6 +853,7 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
         await appendFailure(s.dto.sessionId, id, actor, failure, action.kind, strictSecretsOf(s));
         throw safeFailure(s, failure, action.kind);
       }
+      if (actor === "user" && (action.kind === "type" || action.kind === "insert-text" || action.kind === "press")) s.handTyped = true;
       let result: { actionId: string; session: BrowserSessionDto; result?: JsonObject };
       try {
         result = await enqueue(s, async () => withController(s, actor, async () => {
@@ -1015,8 +1042,7 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
           viewport: { width: s.dto.viewport.width, height: s.dto.viewport.height },
         };
         if (o.includeScreenshot) {
-          const shot = await s.page.screenshot();
-          observed.screenshot = shot;
+          observed.screenshot = await s.page.screenshot(o.shot);
         }
         await syncViewport(s);
         observed.viewport = { width: s.dto.viewport.width, height: s.dto.viewport.height };
@@ -1035,6 +1061,61 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
       } satisfies JsonObject;
       await appendFor(s.dto.sessionId, "browser/action-completed", observationMeta);
       await appendFor(s.dto.sessionId, "browser/observation", observationMeta);
+      return out;
+    },
+
+    async evaluate(id, script) {
+      const s = stateOf(id);
+      if (s.agentPaused) throw err("agent-paused", "agent control is paused for this browser session");
+      const operation = "evaluate";
+      const requested = { browserSessionId: id, actor: "agent", operation } satisfies JsonObject;
+      await appendFor(s.dto.sessionId, "browser/action-requested", { ...requested, actionSummary: "run a script on its own page" });
+      let out: PageScriptAnswer;
+      try {
+        out = await enqueue(s, async () => withController(s, "agent", async () => {
+          if (!s.page.evaluate) throw err("unavailable", "This browser engine cannot run page scripts");
+          // The live address, read inside the queue; the engine checks the
+          // origin once more in the page before the script starts.
+          const origin = originOf(s.page.current().url);
+          const kind = origin === null ? undefined : opts.scriptablePage?.(origin);
+          if (!origin || !kind) {
+            throw err("script-refused", "Scripts run only on your own pages: a project file (browser.open with file) or a development server on this machine. Read other pages with browser.snapshot and use click, type and select.");
+          }
+          if (s.secrets.size > 0) {
+            throw err("sensitive-content", "Scripts are off after a Credential Vault fill in this tab. Use browser.snapshot, or open the page in a new tab.");
+          }
+          // On Desktop a person types into the live page itself, unseen here,
+          // and their tabs share sign-ins: no local page is known to be free of one.
+          if (kind === "local" && driver?.native) {
+            throw err("script-refused", "On Polyth Desktop scripts run only on project files (browser.open with file): a local page may hold the person's sign-in. Use browser.snapshot, click, type and select here.");
+          }
+          if (kind === "local" && (s.pauseGeneration > 0 || s.handTyped)) {
+            throw err("script-refused", "A person used this tab, so it may hold their sign-in and scripts are off in it. Use browser.snapshot, or open the page in a new tab.");
+          }
+          noteScreencastActivity(s.pacing);
+          const answer = await withTimeout(s, s.page.evaluate(script, { origin, timeoutMs: scriptTimeoutMs }), actionTimeoutMs, "page script");
+          syncNav(s);
+          await captureFrame(s);
+          await syncViewport(s);
+          const session = { ...s.dto };
+          if (answer === undefined) {
+            return { session, note: "The script returned nothing. Write one expression, or end the statements with return." };
+          }
+          const cap = opts.maxObservationChars ?? 20_000;
+          const mask = { secrets: opts.secrets ?? [], strictSecrets: strictSecretsOf(s) };
+          return answer.length > cap
+            ? { session, value: redactObservationText(answer, { ...mask, maxChars: cap, countCut: true }), note: "The answer is too long and was cut; return less." }
+            : { session, value: redactJsonValue(JSON.parse(answer) as JsonValue, mask.secrets, mask.strictSecrets, cap) };
+        }, { actionKind: operation }), "agent", s.pauseGeneration);
+      } catch (failure) {
+        await appendFailure(s.dto.sessionId, id, "agent", failure, undefined, strictSecretsOf(s), operation);
+        throw safeFailure(s, failure);
+      }
+      await appendFor(s.dto.sessionId, "browser/action-completed", {
+        ...requested,
+        url: durableUrl(out.session.url),
+        title: safeSessionText(s, out.session.title, 500),
+      });
       return out;
     },
 

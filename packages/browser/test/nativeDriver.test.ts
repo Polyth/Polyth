@@ -307,6 +307,28 @@ test("screenshots, clips and screencast frames are jpeg", { skip }, async () => 
   }
 });
 
+test("an agent's pictures and page scripts work in Desktop's engine too", { skip }, async () => {
+  const { page } = await openPage();
+  try {
+    await page.goto(`${origin}/`);
+    const whole = await page.screenshot({ fullPage: true });
+    assert.match(whole.note ?? "", /^The page is 3\d{3}px tall; Polyth Desktop pictures the 600px in view/);
+    const field = await page.screenshot({ selector: "#name" });
+    assert.equal(field.note, undefined);
+    assert.ok(field.data.length < whole.data.length);
+
+    const run = (script: string, timeoutMs = 3_000, at = origin) => page.evaluate!(script, { origin: at, timeoutMs });
+    assert.equal(await run("document.title"), '"Native fixture"');
+    assert.equal(await run("const width = innerWidth; return { width }"), '{"width":800}');
+    await assert.rejects(run("nope.x"), /ReferenceError: nope is not defined$/);
+    await assert.rejects(run("document.title", 3_000, "http://another.test"), "the page is asked for its address first");
+    await assert.rejects(run("while (true) {}", 500), /did not finish in 0\.5 s/);
+    assert.equal(await run("1 + 1"), "2", "and the page still works");
+  } finally {
+    await page.close();
+  }
+});
+
 test("resize, device scale factor and color scheme emulation; a shown view keeps its window size", { skip }, async () => {
   const { page, view, events } = await openPage();
   try {

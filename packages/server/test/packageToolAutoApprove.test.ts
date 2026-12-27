@@ -113,6 +113,11 @@ test("the permission card gets a bounded argument summary without credential fie
     body: `${"x".repeat(200)}…`,
   });
   assert.equal(summarizeToolInput({ event: {} }), undefined);
+  assert.deepEqual(summarizeToolInput({ action: "browser.run", parameters: { steps: [
+    { action: "browser.open", parameters: { url: "https://example.com" } },
+    { action: "browser.type", parameters: { value: "typed text" } },
+    { action: "browser.type", parameters: { value: "more" } }, null, { action: 7 },
+  ] } }), { action: "browser.run", steps: "open, type" }, "a call of several steps names them and nothing they were given");
   let metadata: unknown;
   await authorizePackageToolAfterPermissions({
     tool: browserTool,

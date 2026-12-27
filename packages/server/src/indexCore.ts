@@ -17,6 +17,7 @@ import { createCapabilityContributionRegistry, createHarnessPool, createHarnessR
 import { createStandbyLedger, hostHasMemoryToSpare, hostHasProcessorToSpare } from "./standbyRuntimes.ts";
 import { createSessionCreateAliases } from "./sessionCreateIdempotency.ts";
 import { createContext, loadPlugin } from "@polyth/kernel";
+import { findChromiumExecutable } from "@polyth/kernel/chromium-executable";
 import { refreshWindowsPath, watchWindowsPath } from "@polyth/kernel/windows-path";
 import {
   activePinnedMessages,
@@ -2074,7 +2075,10 @@ export async function boot(opts: BootOptions = {}) {
       // Read from the chat's row for every new runtime, never from the chat.
       const bare = await capabilityController?.withoutAccountConnectors(context, provider.descriptor.id)
         ? { ...launchRevision, withoutAccountConnectors: true as const } : launchRevision;
-      if (!tools && !personHome) return bare;
+      // A test suite the agent runs drives the browser this server already
+      // uses, instead of searching the disk for one or downloading its own.
+      const chromium = context.remote ? null : await findChromiumExecutable().catch(() => null);
+      if (!tools && !personHome && !chromium) return bare;
       // Where the host can contain files too, the process starts in the
       // person's sandbox. It sees the tools' launchers and this chat's own
       // grant folder, never the other chats' grants.
@@ -2099,7 +2103,9 @@ export async function boot(opts: BootOptions = {}) {
       return {
         ...bare,
         launchEnv: {
-          env: tools?.env ?? {}, pathPrepend: tools?.pathPrepend ?? [],
+          // A person's sandbox may not reach the browser's own files.
+          env: { ...(chromium && !policy ? { POLYTH_CHROMIUM_PATH: chromium } : {}), ...tools?.env },
+          pathPrepend: tools?.pathPrepend ?? [],
           ...(personHome ? { personHome } : {}), ...(sandbox ? { sandbox } : {}),
         },
       };

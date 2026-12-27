@@ -161,6 +161,11 @@ async function readStdin() {
 
 const firstLine = (text) => String(text ?? "").split("\n")[0].slice(0, 160);
 
+// A Space may keep tools out of the model's list to save prompt; they answer
+// through one stand-in tool. A shell has no prompt to save, so here they are
+// listed and named like any other. The server authorizes each as itself.
+const MORE_TOOLS_ID = "polyth.more-tools";
+
 async function runCli(argv) {
   const [command, name, raw] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") {
@@ -177,25 +182,33 @@ async function runCli(argv) {
     return 1;
   }
   const tools = Array.isArray(listed.tools) ? listed.tools : [];
+  const more = tools.find((item) => item.id === MORE_TOOLS_ID);
+  /** The tools behind the stand-in, as `name: summary` lines. */
+  const onDemand = async () => {
+    const answer = more ? await call("POST", { id: more.id, arguments: { action: "list" } }) : {};
+    return String(answer.output ?? "").split("\n").filter((line) => line.includes(": "))
+      .map((line) => ({ name: line.slice(0, line.indexOf(": ")), description: line.slice(line.indexOf(": ") + 2) }));
+  };
   if (command === "list") {
-    for (const tool of tools) process.stdout.write(`${tool.name}\t${firstLine(tool.description)}\n`);
+    const shown = [...tools.filter((tool) => tool !== more), ...await onDemand()];
+    for (const tool of shown) process.stdout.write(`${tool.name}\t${firstLine(tool.description)}\n`);
     return 0;
   }
-  const tool = tools.find((item) => item.name === name);
   if (command !== "describe" && command !== "call") {
     process.stderr.write(`polyth-tools: unknown command "${command}"\n${CLI_USAGE}`);
     return 2;
   }
-  if (!tool) {
+  const tool = tools.find((item) => item.name === name);
+  if (!tool && !(await onDemand()).some((item) => item.name === name)) {
     process.stderr.write(`polyth-tools: no tool "${name ?? ""}" here; run polyth-tools list\n`);
     return 2;
   }
-  if (command === "describe") {
+  if (command === "describe" && tool) {
     process.stdout.write(`${tool.name}\n\n${tool.description ?? ""}\n\nInput schema:\n${JSON.stringify(tool.inputSchema ?? {}, null, 2)}\n`);
     return 0;
   }
   let args = {};
-  const text = raw === "-" ? await readStdin() : raw;
+  const text = command === "describe" ? undefined : raw === "-" ? await readStdin() : raw;
   if (text !== undefined && text.trim()) {
     try { args = JSON.parse(text); } catch {
       process.stderr.write("polyth-tools: arguments must be one JSON object\n");
@@ -206,7 +219,9 @@ async function runCli(argv) {
       return 2;
     }
   }
-  const result = await call("POST", { id: tool.id ?? tool.name, arguments: args });
+  const result = await call("POST", tool
+    ? { id: tool.id ?? tool.name, arguments: args }
+    : { id: more.id, arguments: { action: command, tool: name, ...(command === "call" ? { arguments: args } : {}) } });
   if (result.error) {
     process.stderr.write(`${result.error.message ?? "tool failed"}\n`);
     return 1;

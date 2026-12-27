@@ -2,11 +2,14 @@
 // executable (POLYTH_CHROMIUM_PATH or a well-known path); never downloads a
 // browser. Isolated context: no downloads, popups, permissions, or storage
 // reuse. Navigation hops run through the manager's policy guard via routing.
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
 import type { BrowserTarget, JsonObject } from "@polyth/contracts";
 import type { BrowserDriver, DriverFrame, DriverNav, DriverPage, DriverPageEvent } from "./driver.ts";
 import { isInternalBrowserUrl } from "./policy.ts";
 import { accessibilityOutline } from "./axOutline.ts";
 import { coveredBy, CoveredError, describeHit, pageRectHit } from "./pageProbe.ts";
+import { runPageScript, type DevToolsSend } from "./pageScript.ts";
 import { redactUrl } from "./redact.ts";
 
 // The locator is the kernel's, shared with layout tests of other packages;
@@ -28,20 +31,41 @@ export const findChromiumExecutable = (env: NodeJS.ProcessEnv = process.env): Pr
  *  why instead of ending as a bare timeout. */
 const CLICK_TIMEOUT_MS = 18_000;
 
-export function createChromiumDriver(executablePath: string, driverOptions: { clickTimeoutMs?: number } = {}): BrowserDriver {
+/** Tallest full-page picture, in CSS px: models refuse or shrink larger ones. */
+const MAX_FULL_PAGE_HEIGHT = 8_000;
+
+export interface ChromiumDriverOptions {
+  clickTimeoutMs?: number;
+  /** Finds the browser again when it is gone from `executablePath`: an update
+   *  or a cache cleanup may move it while this server runs. */
+  locate?: () => Promise<string | null>;
+}
+
+export function createChromiumDriver(executablePath: string, driverOptions: ChromiumDriverOptions = {}): BrowserDriver {
   const clickTimeoutMs = driverOptions.clickTimeoutMs ?? CLICK_TIMEOUT_MS;
+  let path = executablePath;
   // Lazy import: the package loads and typechecks even where playwright-core
   // is pruned; the driver is only constructed when an executable exists.
   let browserP: Promise<import("playwright-core").Browser> | null = null;
   const launch = async (): Promise<import("playwright-core").Browser> => {
     if (!browserP) {
-      const pending = import("playwright-core").then((pw) =>
-        pw.chromium.launch({
-          executablePath,
+      const pending = import("playwright-core").then(async (pw) => {
+        const start = (): Promise<import("playwright-core").Browser> => pw.chromium.launch({
+          executablePath: path,
           headless: true,
           args: ["--disable-extensions", "--disable-background-networking", "--no-default-browser-check"],
-        }),
-      );
+        });
+        if (!driverOptions.locate || await access(path, constants.X_OK).then(() => true, () => false)) return start();
+        const found = await driverOptions.locate().catch(() => null);
+        if (!found) {
+          throw Object.assign(new Error(
+            `Polyth's browser engine is gone from ${path} and no other one was found on this machine. `
+            + "Install Chromium or set POLYTH_CHROMIUM_PATH, then try again.",
+          ), { code: "unavailable" });
+        }
+        path = found;
+        return start();
+      });
       browserP = pending;
       // A rejected launch must not poison every later open attempt. Likewise,
       // a disconnected Chromium process is no longer an owned live authority
@@ -552,8 +576,30 @@ export function createChromiumDriver(executablePath: string, driverOptions: { cl
         async screenshot(options) {
           const wished = options?.quality;
           const quality = typeof wished === "number" && Number.isFinite(wished) ? Math.min(100, Math.max(1, Math.round(wished))) : 60;
-          const data = await page.screenshot({ type: "jpeg", quality });
-          return { data: new Uint8Array(data), mime: "image/jpeg" };
+          const picture = (data: Buffer, note?: string) => ({ data: new Uint8Array(data), mime: "image/jpeg", ...(note ? { note } : {}) });
+          if (options?.selector) {
+            return picture(await page.locator(options.selector).first().screenshot({ type: "jpeg", quality, timeout: 10_000 }));
+          }
+          if (!options?.fullPage) return picture(await page.screenshot({ type: "jpeg", quality }));
+          const size = await page.evaluate(() => ({
+            width: window.innerWidth,
+            height: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
+          }));
+          const height = Math.min(size.height, MAX_FULL_PAGE_HEIGHT);
+          return picture(
+            await page.screenshot({ type: "jpeg", quality, fullPage: true, clip: { x: 0, y: 0, width: size.width, height } }),
+            height < size.height ? `The page is ${size.height}px tall; the picture has its first ${height}px. Capture the rest by selector.` : undefined,
+          );
+        },
+        async evaluate(script, options) {
+          const session = await context.newCDPSession(page);
+          try {
+            return await runPageScript(session.send.bind(session) as DevToolsSend, script, options);
+          } catch (error) {
+            throw (error as { code?: string }).code ? error : wrapContextError(error);
+          } finally {
+            await session.detach().catch(() => {});
+          }
         },
         async startScreencast(options) {
           if (screencastOn) await driverPage.stopScreencast?.();

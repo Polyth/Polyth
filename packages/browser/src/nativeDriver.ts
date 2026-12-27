@@ -9,6 +9,7 @@ import type { NativeWebView, NativeWebViewHost, NativeWebViewGoneReason } from "
 import type { BrowserDriver, DriverFrame, DriverNav, DriverPage, DriverPageEvent } from "./driver.ts";
 import { accessibilityOutline } from "./axOutline.ts";
 import { coveredBy, CoveredError, describeHit, pageRectHit, type RectHit } from "./pageProbe.ts";
+import { runPageScript } from "./pageScript.ts";
 import { redactUrl } from "./redact.ts";
 
 // ---------------------------------------------------------------------------
@@ -977,8 +978,40 @@ async function buildPage(
     // The host copies the page: DevTools' screenshot waits for a new frame,
     // which a parked page that does not change never draws (it hung page
     // creation for 20 s). A page that has not painted yet gets a moment.
-    screenshot: () => captureWithRetry(),
+    async screenshot(options) {
+      if (options?.selector) {
+        const target = { selector: options.selector };
+        await driverPage.scroll(0, 0, target);
+        const box = await driverPage.targetRect!(target);
+        const view = await driverPage.layoutViewport!();
+        const x = Math.max(0, box?.x ?? 0);
+        const y = Math.max(0, box?.y ?? 0);
+        const width = box ? Math.min(box.x + box.width, view.width) - x : 0;
+        const height = box ? Math.min(box.y + box.height, view.height) - y : 0;
+        if (!box || width <= 0 || height <= 0) throw new Error(`Nothing to picture: "${options.selector}" has no visible box`);
+        const shot = await captureWithRetry({ x, y, width, height });
+        return width < box.width || height < box.height
+          ? { ...shot, note: `The element is ${box.width}x${box.height}px; the picture has the ${width}x${height}px that fit in the page's window.` }
+          : shot;
+      }
+      const shot = await captureWithRetry();
+      if (!options?.fullPage) return shot;
+      const size = await evaluate<{ page: number; view: number }>(() => ({
+        page: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0), view: window.innerHeight,
+      }));
+      return size.page > size.view
+        ? { ...shot, note: `The page is ${size.page}px tall; Polyth Desktop pictures the ${size.view}px in view. Scroll, or capture parts by selector.` }
+        : shot;
+    },
     screenshotClip: (clip) => captureWithRetry(clip),
+    async evaluate(script, options) {
+      try {
+        // Past the script's own limit, which answers first and says why.
+        return await runPageScript((method, params) => call(method, params, options.timeoutMs + 5_000), script, options);
+      } catch (error) {
+        throw (error as { code?: string }).code ? error : wrapError(error);
+      }
+    },
     async startScreencast(options) {
       if (screencastOn) await stopScreencastInternal();
       screencastOn = true;

@@ -163,6 +163,12 @@ export function summarizeToolInput(input: JsonObject): JsonObject | undefined {
     if (!text?.trim()) continue;
     entries.push([key, text.length > SUMMARY_VALUE_CHARS ? `${text.slice(0, SUMMARY_VALUE_CHARS)}…` : text]);
   }
+  // One call of several steps asks once: name them. What a step was given,
+  // typed text included, stays out like any nested object.
+  const steps = (input.parameters as { steps?: unknown } | undefined)?.steps;
+  const names = (Array.isArray(steps) ? steps : []).map((step) => (step as { action?: unknown } | null)?.action)
+    .filter((name) => typeof name === "string").map((name) => name.slice(name.lastIndexOf(".") + 1));
+  if (names.length) entries.push(["steps", [...new Set(names)].join(", ").slice(0, SUMMARY_VALUE_CHARS)]);
   entries.sort((a, b) => a[1].length - b[1].length);
   return entries.length ? Object.fromEntries(entries.slice(0, SUMMARY_LIMIT)) : undefined;
 }
