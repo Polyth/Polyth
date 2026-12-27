@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   AgentCapabilityContribution,
   AgentCapabilityContributionRegistry,
@@ -39,6 +42,8 @@ test("hosted Browser contribution follows the live self-origin seam only", async
   });
   const host = {
     deployment: "multi-tenant-sandboxed",
+    pluginId: "browser",
+    storageDir: mkdtempSync(join(tmpdir(), "polyth-browser-")),
     events: {
       append: async (sessionId: string, type: string, data: object) => ({
         id: `${sessionId}:${type}`,
@@ -141,6 +146,8 @@ test("local-trusted Browser can inspect loopback and private dev origins", async
   });
   const host = {
     deployment: "local-trusted",
+    pluginId: "browser",
+    storageDir: mkdtempSync(join(tmpdir(), "polyth-browser-")),
     events: {
       append: async (sessionId: string, type: string, data: object) => ({
         id: `${sessionId}:${type}`,

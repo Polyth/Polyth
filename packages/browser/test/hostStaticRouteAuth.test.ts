@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RouteRequest } from "@polyth/contracts";
 import registerBrowserPackage from "../src/serverEntry.ts";
 
@@ -16,6 +19,8 @@ test("browser package route declines the public SPA shell before resolving Space
   process.env.POLYTH_FAKE_BROWSER = "1";
   try {
     const packageHost = {
+      pluginId: "browser",
+      storageDir: mkdtempSync(join(tmpdir(), "polyth-browser-")),
       events: { append: async () => ({}) },
       services: {
         provide() {},
