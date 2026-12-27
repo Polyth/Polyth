@@ -4963,8 +4963,14 @@ or the keyboard is written in that frame; only content glides. Layout that
 moves the whole transcript from above — a long session's suffix window
 (`timelineWindow.ts`) unmounting its oldest row as each new one arrives,
 history landing above, late layout far up — is measured by the reader anchor
-(the row at the top of the reading area, by layout offset) and shifts every
-held coordinate with it (`foldLayoutShift`). Rows arriving below the tail rise
+(`timelineReaderAnchor.ts`: the row at the top of the reading area and the
+block of it that stands there, by layout offset) and shifts every
+held coordinate with it (`foldLayoutShift`). The block matters because an
+answer is often taller than the screen: a picture that loads further up in the
+answer being read moves its paragraph and leaves the row where it was. What the
+reader unfolds is the exception, held by its row. A scroll step takes the
+anchor anew, so what changed above since the last frame is made up for first
+(`onScroll`): a picture often loads right between the two. Rows arriving below the tail rise
 from where they were inserted, and a fresh mount or session switch lands at
 rest without a glide. Only rows whose path crosses the scrollport move: one
 that starts and ends outside it on the same side lands at once, and touch
@@ -5041,12 +5047,18 @@ backfill (2,000-event pages up to 4,000) then lands above without changing what 
 keeps its first row (`heldWindowStart`, located again by its first rows' ids
 when history merges into it, `locateWindowHead` in `timelineWindow.ts`), so
 nothing the reader sees moves and no long mount runs under them. The window's
-earlier rows are revealed `TIMELINE_AUTO_CHUNK` (30) at a time once the
-reader is within a screen of its first row, anchored like Show earlier and
-never while a finger owns the scroll (the gesture's rest reveals them; see
-"A finger owns the scroll" below); at
-the top with every cached row shown, scrolling pulls the server's next page,
-which lands held the same way. The explicit Show earlier / Load earlier
+earlier rows are revealed `TIMELINE_AUTO_CHUNK` (30) at a time once a reader on
+the way up is within `TIMELINE_AHEAD_SCREENS` (8) of its first row, anchored
+like Show earlier. A hard flick on a phone goes about six screens, and with
+rows ready one screen ahead it ran into the end of what was mounted. A view
+that follows the tail, or whose opening window still fills, keeps to one
+screen. Nothing mounts under a finger, and the gesture's rest reveals the rows
+(see "A finger owns the scroll" below); only a glide within two screens of the
+first row gets them while it moves: they mount held and are in reach once it
+has stopped. With
+every cached row shown, scrolling pulls the server's next page from the same
+distance, which lands held the same way; a page that failed or brought nothing
+is not asked for again within 5 s. The explicit Show earlier / Load earlier
 controls keep their chunk / everything reveals. A held window grows with the
 live turn up to the 150-row window and slides from there, like a window the
 reader filled by revealing history. While only part of a longer
@@ -5078,33 +5090,59 @@ over a running turn, with no Stop and no queue, and the last action block looked
 finished. Pinned by `composerLongTurn.test.ts` and `sessionActivity.test.ts`.
 
 **A finger owns the scroll:** from touchstart until the glide has come to rest
-(`touchActive` in `Timeline.tsx`), nothing writes `scrollTop`. Touch WebKit
-scrolls off the main thread, so a write under a gesture is dropped, stops the
-glide or lands late, and the reader is shown text from far above. Rest is no
+(`touchActive` in `Timeline.tsx`), nothing writes the scroll position. Touch
+WebKit scrolls off the main thread, and a write stops a glide dead. Rest is no
 scroll event for `TOUCH_SCROLL_REST_MS` and then the same scroll position over
 two frames: a busy main thread (history landing, a long mount) holds back the
 glide's scroll events but not the timer, so the timer alone ends a gesture
-that is still moving. Layout that moves the transcript from above meanwhile
+that is still moving. It holds back the touches as well: a whole flick can
+reach the page at once, before its first scroll event, so a finger that lifts
+`TOUCH_SLOP_PX` or more from where it came down has scrolled and was no tap.
+Layout that moves the transcript from above meanwhile
 (a row settling, the window sliding, history mounting) is taken back out at
 the top runway: `holdUnderTouch` measures the reader anchor's shift and sets
 `--timeline-touch-hold`, the block-start margin of `.timeline::before`, so the
 rows stay where they are read and rows mounted above wait beyond the scroll
-origin. At rest `foldTouchHold` removes the margin and adds it to `scrollTop`
-in one step that changes no pixel. For a reader who scrolls by touch
+origin. At rest `foldTouchHold` removes the margin and adds to `scrollTop` what
+the anchor then measures, in one step that changes no pixel: the hold itself
+misses a picture that got its size in that very frame. For a reader who scrolls by touch
 (`touchReader`: the window's last scroll input was a finger, the tap that
-opened the chat included) revealed earlier history mounts the same way,
-finger down or not, and is folded at a confirmed rest, with the gesture state
-re-entered until then unless the view follows the tail:
-its commit can take long enough for the next swipe to have begun, and WebKit
-reports neither that finger nor its scroll until the commit is over. That
-covers the chunk a short opening window reveals right after its history
+opened the chat included) whatever moves the text from above is held the same
+way, finger down or not, and folded at a confirmed rest: a picture that gets
+its size between two gestures (`settleLayoutAbove`), and revealed earlier
+history, which re-enters the gesture state until then unless the view follows
+the tail. Such a commit can take long enough for the next swipe to have begun,
+and WebKit reports neither that finger nor its scroll until the commit is over.
+That covers the chunk a short opening window reveals right after its history
 lands, which is when a reader starts scrolling up. A wheel or mouse reader
-keeps the immediate anchored write. Pinned by the four "a finger owns the scroll" cases
-in `apps/web/test/timelineMotion.test.ts` (they fail on the old code: the row
-under the finger moved, the reveal wrote the scroll position). Not verified on
-a device: WebKit's handling of the write is inferred from reports, so the
+keeps the immediate anchored write. A deliberate placement (a jump to a
+message, a restored reading position) folds the hold first: a row held above
+the view is out of its reach.
+
+**The view is moved by a distance, never put at a place** (`scrollViewTo`; only
+a jump to a row that is no prompt goes through `scrollIntoView`). The position
+the page knows is as old as its last frame. WebKit puts a written `scrollTop` over whatever the finger
+did since, and adds a `scrollBy` to it; up to iOS 26 a report of the old
+position can also arrive after the page's own write, and a place computed from
+it is off by everything just folded in, several screens at a time. Read from
+the sources of Safari 18 to 27, not measured on a device. In a model of the two
+processes (Chromium, main thread at half speed) the old writes took back up to
+880 px of a flick, about one in three; the new ones none. The same holds for
+whatever brings a reader back in the chat: measure the row they left
+(`returnRow` in `ExecutionRow.tsx`), not the scroll position, since older rows
+can have mounted above it.
+
+Pinned by the "a finger owns the scroll" cases in
+`apps/web/test/timelineMotion.test.ts`. Not verified on a device, so the
 transcript keeps a scroll journal for the three-finger overlay
 (`scrollJournal.ts`, `viewportProbe.ts`; [mobile viewport](mobile-viewport.md)).
+Until 2026-12-27 WebKit ignored every change of the hold but the first: it was
+written to the scroller and the margin stayed
+([registered lengths](styles.md#lengths-handed-to-a-spacer)), so history that
+mounted under a touch reader showed them text eight to eleven screens up, and
+the fold brought them back: a slight scroll up in a chat just opened was enough.
+Chromium, which every check here ran in, has no such fault; WebKitGTK's
+MiniBrowser shows it.
 
 The mounted regression checks are in `apps/web/test/timelineMotion.test.ts`; the
 overflowing-chat Chromium gate is `apps/web/test/timelineMotion.live.ts`. On phones
@@ -6075,10 +6113,11 @@ on an inert twin of the editor (`apps/web/src/composerAutoGrow.ts`) and writes
 `style.height` only on a new value, `AdaptiveTextInput` keeps its mount-time
 `defaultValue` (a live one made React rewrite the textarea's text child on
 each key), and the hidden file input is memoized so React does not re-apply its
-attributes. The tail geometry the transcript writes on `.timeline`
-(`--timeline-turn-sheet-space`, `--timeline-extent-floor`) is registered
-non-inherited, so a write during streaming restyles the two spacers that read
-it rather than every row; see [selector performance](styles.md#selector-performance).
+attributes. The lengths the transcript writes on `.timeline`
+(`--timeline-turn-sheet-space`, `--timeline-extent-floor`,
+`--timeline-touch-hold`) end at its rows, so a write during streaming restyles
+the spacers and the rows' own boxes, never what is in them; see
+[lengths handed to a spacer](styles.md#lengths-handed-to-a-spacer).
 
 **When to add a new slot (host work):** only when no existing `UiSlot`
 expresses the injection point, and the point is genuinely reusable (more than
@@ -9121,9 +9160,9 @@ jpg, gif, webp, avif or svg (`markdown/mentionedImages.ts`). Web addresses,
 shows as a Markdown image or lists in a ```` ```ui ```` block are not
 candidates; at most 24 are taken per answer. Each candidate is resolved under
 the image policy (`workspaceImageSrc`, so only the session's checkouts) and
-loaded once (`markdown/mentionedImageProbe.ts`): a file that loads becomes a
-tile in a strip under the answer (`.md-mentioned`), a file that does not is
-simply absent and is asked for again no sooner than two minutes later. A tile
+asked for its size once (`markdown/imageProbe.ts`): a file that has one becomes
+a tile in a strip under the answer (`.md-mentioned`), a file that is not there
+is simply absent and is asked for again no sooner than two minutes later. A tile
 keeps the picture's own proportions (0.42–2.4; past that it is cut from its
 top), known from the probe, so a phone screenshot is whole and the row does
 not move when the pixels arrive; a remounted row draws known tiles in its first frame. One picture
@@ -9133,6 +9172,28 @@ answer's inline images and all mentioned ones, with the written path as the
 caption. The strip is a safety net for agents that ignore the instruction to
 show their pictures (`packages/chat-blocks/src/rule.ts`); that instruction
 never mentions it.
+
+**A picture in an answer takes its place before it loads.** Until 2026-12-27 a
+Markdown image had no height until it loaded, and inside the transcript's
+scroller `loading="lazy"` starts only once the picture is on screen: a reader
+going up the history saw the text under each one jump by up to 280 px. Now an
+answer in the conversation reads the size from the first bytes of the file as
+its row mounts (`useImageSize` in `markdown/imageProbe.ts`: a 2 KB `Range`
+request to `/api/files/raw`, 128 KB when a photo's camera data comes first;
+PNG, JPEG with its orientation flag, WebP and GIF in
+`markdown/imageHeaderSize.ts`, anything else by loading it). Three reads run at
+once, so they never hold all of the six sockets a phone's relay gives one
+origin: first what stands above the lower edge of the window, the nearest to
+the reader before the rest, since only what grows there moves the text in view.
+A chat that was left has no more of them read. The size becomes the
+picture's box (`.md-img[data-sized]`), exactly the one it has once loaded, and
+is remembered for the row's next mount. The picture itself still waits until it
+is in view. One from the web tells its size only by loading, so it starts
+three screens before the reader gets to it (`useNearView`). A ```` ```page ````
+block starts one screen before, and one that ran on this device before stands
+at the height it had then. A web picture that is still on its way when it is in
+view, or a page a hard flick reaches for the first time, pushes down what is
+under it, like on any page.
 
 The viewer's bar also carries Copy image (`imageClipboard.ts`: the picture
 itself, always as PNG because clipboards take nothing else, a moving picture as

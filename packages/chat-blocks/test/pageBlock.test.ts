@@ -22,6 +22,7 @@ after(async () => { await dom.happyDOM.close(); });
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: PageBlock } = await import("../widgets/PageBlock.tsx");
+const { PAGE_HEIGHTS_KEY } = await import("../widgets/pageHeight.ts");
 
 let seq = 0;
 async function mount(text: string, closed: boolean, conversation = true, info?: string) {
@@ -39,7 +40,7 @@ async function mount(text: string, closed: boolean, conversation = true, info?: 
       context: { blockKey: `pg${++seq}`, projectId: "p1", sessionId: "s1", ...(conversation ? { conversation: true } : {}) }, host,
     }));
   });
-  return { container, sent };
+  return { container, sent, unmount: () => act(async () => { root.unmount(); }) };
 }
 
 test("a streaming page shows a placeholder and no iframe", async () => {
@@ -79,6 +80,34 @@ test("an oversized inline page is refused", async () => {
   const { container } = await mount(`T\n${"x".repeat(256 * 1024 + 1)}`, true);
   assert.equal(container.querySelector("iframe"), null);
   assert.ok(container.textContent!.includes("too large"));
+});
+
+test("a page that ran here before stands at its height before it runs again", async () => {
+  localStorage.clear();
+  const heightOf = (container: Element) => (container.querySelector("iframe") as unknown as HTMLElement).style.blockSize;
+  const tell = (container: Element, value: number) => act(async () => {
+    const source = (container.querySelector("iframe") as unknown as HTMLIFrameElement).contentWindow;
+    (dom as unknown as { dispatchEvent(event: unknown): boolean }).dispatchEvent(Object.assign(new dom.Event("message"), { source, data: { channel: "polyth-page-v1", kind: "height", value } }));
+  });
+  const first = await mount("Chart\n<p>tall</p>", true);
+  assert.equal(heightOf(first.container), "160px");
+  await tell(first.container, 300);
+  await tell(first.container, 480);
+  assert.equal(localStorage.getItem(PAGE_HEIGHTS_KEY), null, "not at every step of a page that still opens");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)); });
+  await first.unmount();
+  // The next time, in any chat: nothing under it moves when it starts.
+  const again = await mount("Chart\n<p>tall</p>", true);
+  assert.equal(heightOf(again.container), "480px");
+  const other = await mount("Chart\n<p>another</p>", true);
+  assert.equal(heightOf(other.container), "160px");
+  await again.unmount();
+  await other.unmount();
+  localStorage.setItem(PAGE_HEIGHTS_KEY, "{broken");
+  const guarded = await mount("Chart\n<p>tall</p>", true);
+  assert.equal(heightOf(guarded.container), "160px");
+  await guarded.unmount();
+  localStorage.clear();
 });
 
 test("a page's reply is pending until the user clicks Send; foreign sources are ignored", async () => {

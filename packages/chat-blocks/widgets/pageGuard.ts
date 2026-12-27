@@ -37,7 +37,7 @@ export const isTouchDevice = (): boolean =>
   typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /** FNV-1a and the length: an edited page is another page and gets its own try. */
-function pageId(html: string): string {
+export function pageId(html: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < html.length; i++) hash = Math.imul(hash ^ html.charCodeAt(i), 0x01000193);
   return `${(hash >>> 0).toString(36)}-${html.length.toString(36)}`;

@@ -807,13 +807,16 @@ test("execution row renders collapsed value first, expands inline, and opens lev
 
     const full = container.querySelector<HTMLButtonElement>('.execution-terminal-footer button[aria-label="Open full output"]');
     assert.ok(full);
+    let above = 1_000;
+    container.querySelector<HTMLElement>(".execution-row")!.getBoundingClientRect = () =>
+      new dom.DOMRect(0, above - timeline.scrollTop, 360, 40) as unknown as DOMRect;
     timeline.scrollTop = 640;
     full.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event);
     full.focus();
     timeline.scrollTop = 881;
     const focusFull = full.focus.bind(full);
     full.focus = () => {
-      timeline.scrollTop = 881;
+      timeline.scrollTop += 241;
       focusFull();
     };
     await act(async () => full.click());
@@ -825,6 +828,9 @@ test("execution row renders collapsed value first, expands inline, and opens lev
     assert.equal(timeline.hasAttribute("inert"), true, "modal makes background content inert");
     assert.equal(document.activeElement, viewer.querySelector('input[type="search"]'), "search receives initial focus");
     assert.match(viewer.textContent ?? "", /line 18/);
+    // Older rows mount above it meanwhile, and the chat scrolls along with them.
+    above += 5_400;
+    timeline.scrollTop += 5_400;
     const close = viewer.querySelector<HTMLButtonElement>(".execution-viewer-close");
     assert.ok(close);
     const lastControl = viewer.querySelector<HTMLButtonElement>(".execution-viewer-tools button");
@@ -843,7 +849,7 @@ test("execution row renders collapsed value first, expands inline, and opens lev
     assert.equal(document.body.style.overflow, "", "closing restores page scrolling");
     assert.equal(timeline.hasAttribute("aria-hidden"), false, "closing restores background accessibility");
     assert.equal(timeline.hasAttribute("inert"), false, "closing restores background interactivity");
-    assert.equal(timeline.scrollTop, 640, "closing restores the timeline anchor after opener focus");
+    assert.equal(timeline.scrollTop, 640 + 5_400, "closing returns to the pressed row after opener focus, wherever it stands by now");
 
     await act(async () => disclosure.click());
     assert.ok(container.querySelector(".execution-details"), "details remain mounted for the exit transition");

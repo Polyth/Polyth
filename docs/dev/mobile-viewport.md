@@ -653,7 +653,8 @@ a mouse viewport). The Connection Hub's short-screen rule ships in the same
 stylesheet and is published by `ConnectionScreen.tsx` as
 `body[data-connect-short]`. The transcript's top/bottom runways
 (`--timeline-pad-top`, `--timeline-visible-top-inset`, `--timeline-pad-bottom`)
-are registered non-inherited, so a token flip does not restyle the rows.
+are registered and end at the rows, so a token flip does not restyle what is
+in them ([lengths handed to a spacer](styles.md#lengths-handed-to-a-spacer)).
 `keyboardMediaQueries.test.ts` evaluates every media query list in the CSS on
 four portrait phones before and after a keyboard takes its height and fails
 on any flip. An iPad in landscape still flips the compact-shell queries
@@ -870,8 +871,9 @@ The frame variables are correct in both models, so the contract is:
   `was` (the previous `state` values, recorded from boot). Since 2026-12-06
   it also prints `scr`, the transcript's scroll journal (`scrollJournal.ts`),
   for "the chat jumped while I scrolled up" reports: tap with three fingers
-  right after the jump. `JUMP` is a painted frame in which the row being read
-  moved by layout above it (`lay`) and the scroll did not follow (`st`, then
+  right after the jump. `JUMP` is a painted frame in which the text being read
+  moved by layout above it (`lay`; since 2026-12-27 also by what grew further
+  up in the same answer) and the scroll did not follow (`st`, then
   `@` position, `h` extent change, `n` child count, the time since the last
   measure); `held` is the same shift followed by the scroll; `LEAP` is a
   scroll that travelled most of a screen in one step; `finger` / `lift+ms` /

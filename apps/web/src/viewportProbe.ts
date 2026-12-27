@@ -23,6 +23,7 @@
 // are in (docs/dev/mobile-viewport.md, "Full-height layers").
 
 import { noteScroll, scrollNotes, signedPx } from "./scrollJournal.ts";
+import { readerAnchorShift, takeReaderAnchor, type ReaderAnchor } from "./timelineReaderAnchor.ts";
 
 const FLAG = "polyth.viewportProbe";
 const LAYERS = ".railbar:has(> :is(.rail-fullscreen, .panel-sheet)), .rail-fullscreen, .panel-sheet, .module-view--main, "
@@ -95,17 +96,17 @@ function hitLine(): string {
 }
 
 // ---- transcript scroll journal ------------------------------------------------
-// One measurement per painted scroll frame (and per touch): the row at the top
-// of the reading area is followed by its layout offset, which neither a scroll
-// nor a transform changes. An offset that moved is layout above the reader.
+// One measurement per painted scroll frame (and per touch): the text a third of
+// the way down the reading area is followed by its layout offset, which neither
+// a scroll nor a transform changes. An offset that moved is layout above the
+// reader, further up the history or in the very answer being read.
 
 interface ScrollTrack {
   el: HTMLElement;
   scrollTop: number;
   scrollHeight: number;
   rows: number;
-  row: HTMLElement | null;
-  offset: number;
+  place: ReaderAnchor | null;
   at: number;
 }
 
@@ -120,13 +121,15 @@ function touchPhase(): string {
   return liftedAt > 0 && since < 3000 ? `lift+${since}ms` : "rest";
 }
 
-/** The transcript row a third of the way down the reading area. */
-function readingRow(el: HTMLElement): HTMLElement | null {
+/** The transcript row a third of the way down the reading area, and the text
+ *  of it that stands there. */
+function readingPlace(el: HTMLElement): ReaderAnchor | null {
   const r = el.getBoundingClientRect();
   if (r.height <= 0) return null;
-  let node = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(160, r.height / 3));
+  const down = Math.min(160, r.height / 3);
+  let node = document.elementFromPoint(r.left + r.width / 2, r.top + down);
   while (node && node.parentElement !== el) node = node.parentElement;
-  return node instanceof HTMLElement ? node : null;
+  return node instanceof HTMLElement ? takeReaderAnchor(el, node, el.scrollTop + down) : null;
 }
 
 function measureTimeline(el: HTMLElement | null, why: string): void {
@@ -136,25 +139,26 @@ function measureTimeline(el: HTMLElement | null, why: string): void {
   const scrollTop = el.scrollTop;
   const scrollHeight = el.scrollHeight;
   const rows = el.childElementCount;
-  let row = before?.row ?? null;
-  if (before && row && row.parentElement === el) {
-    const shift = row.offsetTop - before.offset;
+  let place = before?.place ?? null;
+  const shift = place === null ? undefined : readerAnchorShift(el, place)?.total;
+  if (before && place && shift !== undefined) {
     const moved = scrollTop - before.scrollTop;
     const facts = `st${signedPx(moved)}@${px(scrollTop)} h${signedPx(scrollHeight - before.scrollHeight)} n${before.rows}>${rows} ${now - before.at}ms`;
     if (Math.abs(shift) >= SHIFT_MIN_PX) {
       const followed = Math.abs(shift - moved) <= Math.abs(shift) / 2;
-      noteScroll(`${followed ? "held" : "JUMP"} ${why} ${touchPhase()} lay${signedPx(shift)} ${facts} ${nameOf(row, 1)}`);
+      noteScroll(`${followed ? "held" : "JUMP"} ${why} ${touchPhase()} lay${signedPx(shift)} ${facts} ${nameOf(place.row, 1)}`);
     } else if (Math.abs(moved) > Math.max(400, el.clientHeight * 0.8) && now - before.at < 120) {
       noteScroll(`LEAP ${why} ${touchPhase()} ${facts}`);
     }
-  } else if (before?.row) {
+  } else if (before?.place) {
     noteScroll(`row gone ${why} ${touchPhase()} st${signedPx(scrollTop - before.scrollTop)}@${px(scrollTop)} n${before.rows}>${rows}`);
-    row = null;
+    place = null;
   }
-  // Follow a row that is still in the reading area; otherwise pick again.
-  const seen = row && row.parentElement === el ? row.offsetTop - scrollTop : Number.NaN;
-  if (!(row && seen < el.clientHeight * 0.7 && seen + row.offsetHeight > 0)) row = readingRow(el);
-  track = { el, scrollTop, scrollHeight, rows, row, offset: row?.offsetTop ?? 0, at: now };
+  // Follow what is still in the reading area; otherwise pick again.
+  const seen = place === null || shift === undefined ? Number.NaN : place.top + shift - scrollTop;
+  if (!(place && seen < el.clientHeight * 0.7 && seen + (place.block ?? place.row).offsetHeight > 0)) place = readingPlace(el);
+  else place = { ...place, offset: place.row.offsetTop, top: place.top + (shift ?? 0) };
+  track = { el, scrollTop, scrollHeight, rows, place, at: now };
 }
 
 const timelineOf = (target: EventTarget | null): HTMLElement | null =>

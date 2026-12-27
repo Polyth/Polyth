@@ -3,7 +3,7 @@
 // where a picture should be. The renderer shows such files as a strip under
 // the answer (MentionedImages in render.tsx). This module only finds the
 // candidates; whether a file exists is the probe's question
-// (mentionedImageProbe.ts). Pure and DOM-free.
+// (imageProbe.ts). Pure and DOM-free.
 import type { Block, Inline } from "./parse.ts";
 import { isLocalLinkHref } from "./fileReference.ts";
 

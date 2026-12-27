@@ -1788,6 +1788,22 @@ restyle across the document.
   observers: compare before writing an inline style or attribute on a
   per-keystroke or per-token path (see `apps/web/src/composerAutoGrow.ts`).
 
+### Lengths handed to a spacer
+
+A length that code writes on a large scroller for its `::before`, `::after` or
+one spacer child is a registered property that inherits, and every other child
+sets it back to `0px` (`--timeline-touch-hold` and its neighbours in
+`styles.css`). A write then restyles the scroller's direct children and nothing
+in them: about 2 ms on a transcript of 4,700 elements, against 24–46 ms for a
+plain inherited property.
+
+Never register it `inherits: false` and ask for it with `--name: inherit` on
+the spacer. Safari resolves that once and keeps the value when the parent's
+changes ([WebKit bug 325900](https://bugs.webkit.org/show_bug.cgi?id=325900),
+26.5 included); Chromium and Firefox follow it, so nothing shows until the page
+is on an iPhone. `apps/web/test/timelineTailVars.test.ts` rejects the pattern in
+every stylesheet.
+
 ## Cascade layers
 
 The window's stylesheets sit in three cascade layers, named once in

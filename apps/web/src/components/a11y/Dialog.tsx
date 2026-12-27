@@ -253,7 +253,10 @@ export function useModalSurface({
         ? opener
         : null;
       const target = resolverRef.current ? resolverRef.current(connectedOpener) : connectedOpener;
-      target?.focus();
+      // The opener takes the focus back where it is, in view or not: a swipe or
+      // a key opens a surface over a chat that was scrolled far from the
+      // focused message, and the way back must not scroll it there.
+      target?.focus({ preventScroll: target === connectedOpener });
       afterRestoreRef.current?.();
     };
   }, [enabled, open, initialFocus, containerRef, isolationRootRef, keepKeyboard]);

@@ -1,6 +1,6 @@
 // Image files an answer names without showing them: which paths count
 // (mentionedImages.ts) and the strip the renderer draws for the ones that
-// exist (MentionedImages in render.tsx, probe in mentionedImageProbe.ts).
+// exist (MentionedImages in render.tsx, probe in imageProbe.ts).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -24,7 +24,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 const { MarkdownDoc } = await import("../src/markdown/render.tsx");
 const { parseMarkdown } = await import("../src/markdown/parse.ts");
 const { collectMentionedImages, MAX_MENTIONED_IMAGES } = await import("../src/markdown/mentionedImages.ts");
-const { imageProbe, resetMentionedImageProbe } = await import("../src/markdown/mentionedImageProbe.ts");
+const { imageProbe, resetImageProbe } = await import("../src/markdown/imageProbe.ts");
 const { applyProjectUpsert } = await import("../src/store.ts");
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -89,7 +89,7 @@ async function mount(text: string, props: Record<string, unknown> = {}) {
 }
 
 test("an answer that only names its screenshots gets them as a strip; a missing file gets nothing", async () => {
-  resetMentionedImageProbe();
+  resetImageProbe();
   existing.clear(); asked.length = 0;
   existing.set("shots/before.png", { width: 1600, height: 900 });
   existing.set("shots/after.png", { width: 390, height: 844 });
@@ -114,7 +114,7 @@ test("an answer that only names its screenshots gets them as a strip; a missing 
 });
 
 test("no strip while the answer streams, outside an agent's answer, or for a picture already shown", async () => {
-  resetMentionedImageProbe();
+  resetImageProbe();
   existing.clear(); asked.length = 0;
   existing.set("shots/a.png", { width: 800, height: 600 });
   const streaming = await mount("Збережено shots/a.png", { streaming: true });
@@ -123,11 +123,14 @@ test("no strip while the answer streams, outside an agent's answer, or for a pic
   const preview = await mount("Збережено shots/a.png", { conversation: false });
   assert.equal(preview.tiles().length, 0);
   await preview.unmount();
+  assert.equal(asked.length, 0, "nothing was probed for either");
   const shown = await mount("![a](shots/a.png)\n\nЗбережено shots/a.png");
   assert.equal(shown.tiles().length, 0);
   assert.equal(shown.host.querySelectorAll("img.md-img").length, 1);
   await shown.unmount();
-  assert.equal(asked.length, 0, "nothing was probed in any of the three");
+  // A shown picture is asked for its own size (imageProbe.test.ts), no more.
+  assert.equal(asked.length, 1, "nothing was probed for a strip");
+  resetImageProbe();
   const one = await mount("Збережено shots/a.png");
   assert.equal(one.tiles().length, 1);
   assert.equal(one.host.querySelector(".md-mentioned")?.getAttribute("data-count"), "one");
@@ -135,7 +138,7 @@ test("no strip while the answer streams, outside an agent's answer, or for a pic
 });
 
 test("past eight pictures the last tile counts the rest", async () => {
-  resetMentionedImageProbe();
+  resetImageProbe();
   existing.clear(); asked.length = 0;
   const names = Array.from({ length: 11 }, (_, i) => `shots/s${i}.png`);
   for (const name of names) existing.set(name, { width: 400, height: 300 });

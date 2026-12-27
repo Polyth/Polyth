@@ -13,7 +13,7 @@ import type {
   MarkdownFenceRendererProps,
   WebPackageHost,
 } from "@polyth/web-sdk";
-import { Button, CheckIcon, CodeIcon, Dialog, DownloadIcon, ExpandIcon, GaugeIcon, Icon, IconButton, Notice, PauseIcon, ShieldIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, CheckIcon, CodeIcon, Dialog, DownloadIcon, ExpandIcon, GaugeIcon, Icon, IconButton, Notice, PauseIcon, ShieldIcon, useNearView } from "../../../apps/web/src/components/ui/index.ts";
 import {
   PAGE_CHANNEL,
   PAGE_MAX_ELEMENTS,
@@ -30,6 +30,7 @@ import {
 } from "../src/page.ts";
 import { MAX_RESETS, PageIframe, docsOf, readPageTheme, usePageThemePush } from "./pageFrame.tsx";
 import { isTouchDevice, pageStart, usePageGuard } from "./pageGuard.ts";
+import { usePageHeight } from "./pageHeight.ts";
 import { chatBlockStrings, fill, type ChatBlockStrings } from "./strings.ts";
 import { readProjectFile } from "./useBlockRecords.ts";
 
@@ -283,11 +284,10 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
   const [asSource, setAsSource] = useState(false);
   const [dialogFull, setDialogFull] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [height, setHeight] = useState(160);
+  const [height, setHeight] = usePageHeight(html);
   const [pending, setPending] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(() => sentPages.get(blockKey) ?? null);
   const [sending, setSending] = useState(false);
-  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
   const [generation, setGeneration] = useState(0);
   const [wasReset, setWasReset] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
@@ -296,6 +296,7 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
   const layers = useMemo(() => actions.filter((action) => action.Layer), [actions]);
   const leaveLayer = useCallback(() => setLayerId(null), []);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const near = useNearView(sectionRef);
   const frames = useRef(new Set<HTMLIFrameElement>());
   const lastAccepted = useRef(0);
   const fullButton = useRef<HTMLElement | null>(null);
@@ -329,17 +330,6 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
   }, [supportsFullscreen]);
 
   useEffect(() => {
-    if (near) return;
-    const node = sectionRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: "400px 0px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [near]);
-
-  useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const source = event.source;
       let from: HTMLIFrameElement | null = null;
@@ -361,7 +351,7 @@ function PageFrame({ html, title, t, host, blockKey, sessionId, conversation, co
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [setHeight]);
 
   usePageThemePush(frames);
 

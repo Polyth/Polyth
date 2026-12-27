@@ -471,7 +471,8 @@ a `Notice`; a line of the pending stack stays plateless (`AgentStatusDock`).
   two at equal widths and the lead takes the full last row.
 - Guarded by `apps/web/test/dockCard.test.ts`.
 - Hooks: `useAnchoredPosition`, `useModalSurface`, `useModalScrollLock`,
-  `useDismissibleMenu`.
+  `useDismissibleMenu`, `useNearView` (the reader is about to get to an
+  element: for what takes its size only once it has loaded).
 
 ## 10. Toast strategy
 

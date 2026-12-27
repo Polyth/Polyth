@@ -84,6 +84,20 @@ let tallPrompt = "";
 let questionHeight = 0;
 /** Where the prompt bookmark floating over the top of the view ends. */
 let bookmarkBottom = 0;
+/** Blocks of an answer that a test lays out itself, as tall as it says. */
+const blockHeights = new Map<Element, number>();
+/** Where `el` stands in its row, by the laid-out blocks it is, holds or is in. */
+function inRow(el: Element): { row: HTMLElement; top: number; height: number } | null {
+  const row = blockHeights.size === 0 ? null : el.closest<HTMLElement>(".timeline > *");
+  if (!row || row === el) return null;
+  let [top, height, reached] = [0, 0, false];
+  for (const [block, own] of blockHeights) {
+    if (!row.contains(block)) continue;
+    if (el.contains(block) || block.contains(el)) { height += own; reached = true; }
+    else if (!reached) top += own;
+  }
+  return reached ? { row, top, height } : null;
+}
 const scrollTops = new WeakMap<object, number>();
 // What the scrollport gains when the status dock leaves or the composer gets
 // shorter (the conversation surface stays), and what the keyboard takes from
@@ -108,6 +122,9 @@ function rowHeight(row: HTMLElement): number {
     : row.classList.contains("test-fractional-short") ? 0.3 : 0);
 }
 function rowHeightBase(row: HTMLElement): number {
+  let blocks = 0;
+  for (const [block, own] of blockHeights) if (row.contains(block)) blocks += own;
+  if (blocks > 0) return blocks;
   if (row.matches(".timeline-earlier")) return 36;
   // A block the reader opened, when the test asks: a step's details, or a wall.
   if (row.matches(".activity-group")) return ROW_LINE + (row.classList.contains("test-tall-row") ? 356 : row.classList.contains("test-open-row") ? 120 : 0);
@@ -175,7 +192,7 @@ Object.defineProperty(proto, "offsetTop", {
   configurable: true,
   get(this: HTMLElement) {
     const timeline = this.parentElement;
-    if (!timeline?.classList.contains("timeline")) return 0;
+    if (!timeline?.classList.contains("timeline")) return inRow(this)?.top ?? 0;
     // The floor's negative margin cancels its gap: it starts at the content end.
     const { tops, contentBottom } = layout(timeline);
     return this.classList.contains("timeline-extent-floor") ? contentBottom : tops.get(this) ?? 0;
@@ -184,7 +201,15 @@ Object.defineProperty(proto, "offsetTop", {
 Object.defineProperty(proto, "offsetHeight", {
   configurable: true,
   get(this: HTMLElement) {
-    return this.parentElement?.classList.contains("timeline") ? rowHeight(this) : 0;
+    return this.parentElement?.classList.contains("timeline") ? rowHeight(this) : inRow(this)?.height ?? 0;
+  },
+});
+// A row is what the offsets inside it are measured from (styles.css).
+Object.defineProperty(proto, "offsetParent", {
+  configurable: true,
+  get(this: HTMLElement) {
+    if (blockHeights.size === 0) return undefined;
+    return this.parentElement?.classList.contains("timeline") ? this.parentElement : inRow(this)?.row;
   },
 });
 Object.defineProperty(proto, "getBoundingClientRect", {
@@ -204,6 +229,8 @@ Object.defineProperty(proto, "getBoundingClientRect", {
     }
     const block = this.hasAttribute("aria-expanded") ? this.closest<HTMLElement>(".activity-group") : null;
     if (block?.parentElement?.classList.contains("timeline")) return rect(block.getBoundingClientRect().top, ROW_LINE);
+    const inside = inRow(this);
+    if (inside) return rect(inside.row.getBoundingClientRect().top + inside.top, inside.height);
     return rect(0, 0);
   },
 });
@@ -274,7 +301,7 @@ const { drainComposerReplacement } = await import("../src/composerInsert.ts");
 const { getUiSettings, setUiSettings } = await import("../src/uiPrefs.ts");
 const { loadOlderEvents } = await import("../src/init.ts");
 const { registerSlot } = await import("../src/slots.ts");
-const { PHONE_OPENING_ROWS, TIMELINE_FILL_MS } = await import("../src/timelineWindow.ts");
+const { PHONE_OPENING_ROWS, TIMELINE_AHEAD_SCREENS, TIMELINE_AUTO_CHUNK, TIMELINE_FILL_MS } = await import("../src/timelineWindow.ts");
 const { restoreScrollDelta } = await import("../src/timelineAnchor.ts");
 const { timelineShift } = await import("../src/timelineLift.ts");
 const { requestConversationReveal } = await import("../src/conversationReveal.ts");
@@ -1082,8 +1109,9 @@ test("a phone opens a long chat on the rows near its tail; the rest of its windo
 
 test("a live chat goes on following its tail while the rest of a phone's window mounts", async () => {
   await onPhone(async () => {
+    // One chunk more than are waited for: a slow machine can miss one.
     const t = await mountTimeline({ seed: ({ event, turn }) => [
-      ...longChat(60)({ event, turn }),
+      ...longChat(80)({ event, turn }),
       event("user/message", { text: "Run the suite." }),
       event("turn/started", { turnId: "live" }),
       event("tool/call", { callId: "suite", tool: "bash", input: { command: "npm test" } }),
@@ -1212,6 +1240,34 @@ test("a jump to a message above a phone's opening rows brings the whole window w
       const top = el.querySelector(`[data-msg-id="${target!.id}"]`)!.getBoundingClientRect().top;
       assert.ok(top >= 0 && top < VIEW_HEIGHT / 2, `the prompt stands at the top of the view: ${top}`);
       assert.ok(el.scrollTop > VIEW_HEIGHT, "with what led to it above");
+    } finally {
+      await t.cleanup();
+    }
+  });
+});
+
+test("a jump to a row still held above the view lands on it", async () => {
+  await onPhone(async () => {
+    let target: SessionEvent | undefined;
+    const t = await mountTimeline({
+      seed: (tools) => {
+        const events = longChat(35)(tools);
+        target = events[(10 - 1) * 4];
+        return events;
+      },
+    });
+    try {
+      const el = t.timeline();
+      for (let waited = 0; touchHold(el) === 0 && waited < TIMELINE_FILL_MS * 3; waited += 20) await t.wait(20);
+      const row = el.querySelector<HTMLElement>(`[data-msg-id="${target!.id}"]`)!;
+      assert.ok(row && touchHold(el) < 0, "the rest of the window has just mounted, beyond the scroll's reach");
+      let revealed: Promise<boolean> | undefined;
+      await act(async () => { revealed = requestConversationReveal(target!.sessionId, target!.seq, { focus: false }); });
+      assert.equal(await revealed, true);
+      const top = row.getBoundingClientRect().top;
+      assert.ok(top >= 0 && top < VIEW_HEIGHT / 2, `the prompt stands at the top of the view: ${top}`);
+      await t.wait(400);
+      assert.equal(row.getBoundingClientRect().top, top, "and stays there");
     } finally {
       await t.cleanup();
     }
@@ -1619,9 +1675,9 @@ test("an approval in a keyboard-shortened viewport rests on the composer edge an
   }
 });
 
-const touch = (type: string, touches: Array<{ clientY: number }>) => {
+const touch = (type: string, touches: Array<{ clientY: number }>, changedTouches = touches) => {
   const event = new dom.Event(type, { bubbles: true, cancelable: true }) as unknown as Event;
-  Object.defineProperty(event, "touches", { value: touches });
+  Object.defineProperties(event, { touches: { value: touches }, changedTouches: { value: changedTouches } });
   return event;
 };
 
@@ -2476,10 +2532,11 @@ test("a saved position whose row no longer exists falls back to the newest messa
 });
 
 // ---- a finger owns the scroll ---------------------------------------------------
-// Touch WebKit scrolls off the main thread: a scroll write under a gesture is
-// dropped, stops the glide or lands late, and the reader is shown text from
-// far above. Layout that moves from above meanwhile is held at the top runway
-// (`--timeline-touch-hold`) and becomes scroll position only at rest.
+// Touch WebKit scrolls off the main thread, and a scroll write stops the glide
+// it lands in. Layout that moves from above a reader who scrolls by touch is
+// held at the top runway (`--timeline-touch-hold`), between two gestures too,
+// and becomes scroll position only at rest. What the view does write is a
+// distance: a place would take back whatever the finger did in the meantime.
 
 const TOUCH_SCROLL_REST_MS = 150;
 const scrollEvent = () => new dom.Event("scroll") as unknown as Event;
@@ -2492,6 +2549,21 @@ async function dragTo(el: HTMLElement, top: number) {
     el.scrollTop = top;
     el.dispatchEvent(scrollEvent());
   });
+}
+/** A finger that has gone `unseen` px on while the page was busy, as touch
+ *  WebKit has it: a written place takes the view there from wherever the finger
+ *  is by now, a distance moves it from there. Returns where the view stands. */
+function fingerAhead(el: HTMLElement, unseen: number): () => number {
+  const page = Object.getOwnPropertyDescriptor(proto, "scrollTop")!;
+  const known = () => page.get!.call(el) as number;
+  let place = known() + unseen;
+  const write = (top: number) => { page.set!.call(el, top); return known(); };
+  Object.defineProperty(el, "scrollTop", { configurable: true, get: known, set: (top: number) => { place = write(top); } });
+  el.scrollBy = ((_left: number, by: number) => {
+    const from = known();
+    place += write(from + by) - from;
+  }) as typeof el.scrollBy;
+  return () => place;
 }
 const messageRows = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(":scope > .msg")];
 const readingRow = (el: HTMLElement) => messageRows(el).find((row) => row.getBoundingClientRect().bottom > 0)!;
@@ -2520,6 +2592,238 @@ test("layout that moves above the reader under a finger is held without a scroll
     assert.equal(el.scrollTop, 220, "and has become scroll position");
     assert.equal(reading.getBoundingClientRect().top, top, "without moving the reader's row");
   } finally {
+    await t.cleanup();
+  }
+});
+
+test("between two gestures it is held too, and through the next one", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    await dragTo(el, 180);
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    const [reading, above] = [readingRow(el), messageRows(el)[0]!];
+    const top = reading.getBoundingClientRect().top;
+    const writes = scrollWrites.length;
+
+    // The page is busy with the late layout: the next swipe may have begun.
+    await act(async () => { above.classList.add("test-late-growth"); });
+    assert.equal(scrollWrites.length, writes, "no scroll position was written into it");
+    assert.equal(touchHold(el), -40);
+    assert.equal(reading.getBoundingClientRect().top, top);
+    await act(async () => { el.dispatchEvent(touch("touchstart", [{ clientY: 300 }])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), -40, "it had: that finger owns the scroll now");
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, 220);
+
+    // And with no finger to wait for, it is folded by itself.
+    await act(async () => { above.classList.remove("test-late-growth"); });
+    assert.equal(touchHold(el), 40);
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, 180);
+    assert.equal(reading.getBoundingClientRect().top, top, "and no pixel moved in all that");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a whole flick that passes while the page is busy is no tap: its glide is left alone", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    await dragTo(el, 180);
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    const writes = scrollWrites.length;
+    // The touches arrive together, before the scroll they caused, and what
+    // kept the page busy has moved the layout above.
+    await act(async () => {
+      messageRows(el)[0]!.classList.add("test-late-growth");
+      el.dispatchEvent(touch("touchstart", [{ clientY: 300 }]));
+      el.dispatchEvent(touch("touchend", [], [{ clientY: 420 }]));
+    });
+    await t.wait(60);
+    assert.equal(scrollWrites.length, writes, "a tap would have been over by now");
+    assert.equal(touchHold(el), -40);
+    await act(async () => { el.scrollTop = 150; el.dispatchEvent(scrollEvent()); });
+    await t.wait(TOUCH_SCROLL_REST_MS - 50);
+    assert.equal(touchHold(el), -40, "the glide is still under way");
+    await t.wait(300);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, 190);
+
+    // A tap is still one: what it changes settles in the next frame.
+    await act(async () => {
+      el.dispatchEvent(touch("touchstart", [{ clientY: 300 }]));
+      messageRows(el)[0]!.classList.remove("test-late-growth");
+      el.dispatchEvent(touch("touchend", [], [{ clientY: 303 }]));
+    });
+    await t.wait(60);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, 150);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a view that follows its tail by touch holds layout above it just the same", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    await act(async () => {
+      el.dispatchEvent(touch("touchstart", [{ clientY: 300 }]));
+      el.dispatchEvent(touch("touchend", []));
+    });
+    await t.wait(50);
+    const tail = messageRows(el).at(-1)!;
+    const [top, scroll, writes] = [tail.getBoundingClientRect().top, el.scrollTop, scrollWrites.length];
+    await act(async () => { messageRows(el)[0]!.classList.add("test-late-growth"); });
+    assert.equal(scrollWrites.length, writes);
+    assert.equal(tail.getBoundingClientRect().top, top);
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, scroll + 40);
+    assert.equal(el.scrollTop, t.maxScrollTop());
+    // It still follows: a new line is in view at once.
+    await t.push(t.event("assistant/message", { partId: "late", text: "One more note." }));
+    assert.equal(el.scrollTop, t.maxScrollTop());
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a finger that went on while the page was busy is not taken back by what the view writes", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    // At the tail: a new line arrives as the reader starts to scroll up.
+    const tail = el.scrollTop;
+    const following = fingerAhead(el, -90);
+    await t.push(...t.turn(5, "Prompt five."));
+    const grown = el.scrollTop - tail;
+    assert.ok(grown > 0, "the view went along with its tail");
+    assert.equal(following(), tail + grown - 90, "from where the finger was");
+
+    // Away from it: the hold of the last gesture is folded in the next one.
+    await dragTo(el, 180);
+    await act(async () => { messageRows(el)[0]!.classList.add("test-late-growth"); });
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    const reading = fingerAhead(el, -90);
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, 220);
+    assert.equal(reading(), 220 - 90);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+/** An answer whose picture has not loaded yet, read below that picture: the
+ *  row begins above the view and stays there when the picture gets its size. */
+async function mountAnswerWithPicture() {
+  const t = await mountTimeline({ seed: ({ turn }) => [
+    ...turn(1, "Prompt one."), ...turn(2, "Show me.", "Above it.\n\nThe picture.\n\nUnder it."), ...turn(3, "Prompt three."),
+  ] });
+  const row = messageRows(t.timeline())[3]!;
+  const [above, picture, read] = [...row.querySelectorAll<HTMLElement>("p")];
+  blockHeights.set(above!, 300).set(picture!, 0).set(read!, 900);
+  const load = () => act(async () => {
+    blockHeights.set(picture!, 264);
+    row.classList.add("test-settled");
+  });
+  /** Its size has come, and no frame has been drawn with it yet. */
+  const arrive = () => { blockHeights.set(picture!, 264); };
+  return { t, row, read: read!, load, arrive, position: row.offsetTop + 400 };
+}
+
+test("a picture that loads further up in the answer being read leaves the text in place", async () => {
+  const { t, row, read, load, position } = await mountAnswerWithPicture();
+  try {
+    const el = t.timeline();
+    await t.scrollUpTo(position);
+    const [top, start] = [read.getBoundingClientRect().top, row.offsetTop];
+    assert.ok(top < 0 && top > -900, "its paragraph fills the top of the view");
+    await load();
+    assert.equal(row.offsetTop, start, "the row itself begins where it began");
+    assert.equal(read.getBoundingClientRect().top, top, "and the paragraph did not move");
+    assert.equal(el.scrollTop, position + 264);
+  } finally {
+    blockHeights.clear();
+    await t.cleanup();
+  }
+});
+
+test("under a finger that picture is held, then folded at rest", async () => {
+  const { t, read, load, position } = await mountAnswerWithPicture();
+  try {
+    const el = t.timeline();
+    await dragTo(el, position);
+    const top = read.getBoundingClientRect().top;
+    const writes = scrollWrites.length;
+    await load();
+    assert.equal(read.getBoundingClientRect().top, top, "the text under the finger did not move");
+    assert.equal(scrollWrites.length, writes, "no scroll position was written under it");
+    assert.equal(touchHold(el), -264);
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    assert.equal(el.scrollTop, position + 264);
+    assert.equal(read.getBoundingClientRect().top, top, "nor did it when the gesture rested");
+  } finally {
+    blockHeights.clear();
+    await t.cleanup();
+  }
+});
+
+test("a picture that arrives between a frame and the reader's next scroll step moves nothing either", async () => {
+  const { t, read, arrive, position } = await mountAnswerWithPicture();
+  try {
+    const el = t.timeline();
+    await t.scrollUpTo(position);
+    const top = read.getBoundingClientRect().top;
+    arrive();
+    await t.scrollUpTo(position - 30);
+    assert.equal(read.getBoundingClientRect().top, top + 30, "the paragraph went as far as the reader scrolled");
+    assert.equal(el.scrollTop, position - 30 + 264);
+    // And at the rest of a finger: the scroll event is the echo of the fold.
+    await dragTo(el, position + 200);
+    const held = read.getBoundingClientRect().top;
+    await act(async () => { messageRows(el)[0]!.classList.add("test-late-growth"); });
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    blockHeights.set([...read.parentElement!.querySelectorAll<HTMLElement>("p")][0]!, 420);
+    await act(async () => { el.dispatchEvent(new dom.Event("scroll") as unknown as Event); });
+    assert.equal(read.getBoundingClientRect().top, held, "what settled right after the fold is not lost");
+  } finally {
+    blockHeights.clear();
+    await t.cleanup();
+  }
+});
+
+test("what settles above the reader in the very frame of the rest is folded in with the hold", async () => {
+  const t = await mountTimeline({ seed: FOUR_TURNS });
+  try {
+    const el = t.timeline();
+    await dragTo(el, 180);
+    const reading = readingRow(el);
+    const top = reading.getBoundingClientRect().top;
+    await act(async () => { messageRows(el)[0]!.classList.add("test-late-growth"); });
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    assert.equal(touchHold(el), -40);
+    // Nothing has measured this yet when the hold is folded.
+    tallPrompt = "Return prompt one.";
+    await t.wait(TOUCH_SCROLL_REST_MS + 150);
+    assert.equal(touchHold(el), 0);
+    assert.equal(reading.getBoundingClientRect().top, top, "the reader's row did not move by the late part");
+    assert.equal(el.scrollTop, 180 + 40 + 840);
+  } finally {
+    tallPrompt = "";
     await t.cleanup();
   }
 });
@@ -2580,6 +2884,67 @@ test("history revealed after a touch gesture mounts held above the reader and be
     assert.equal(reading.getBoundingClientRect().top, top, "still without moving the reader's row");
   } finally {
     await t.cleanup();
+  }
+});
+
+test("a glide about to run into the first row gets the next rows while it moves; a finger gets none", async () => {
+  const { t, older } = await mountLiveTail();
+  try {
+    const el = t.timeline();
+    await act(async () => { applyEvents(older); });
+    await t.push();
+    const count = messageRows(el).length;
+    const move = (top: number) => act(async () => { el.scrollTop = top; el.dispatchEvent(scrollEvent()); await sleep(40); });
+    await dragTo(el, 140);
+    await move(130);
+    assert.equal(messageRows(el).length, count, "nothing mounts under the finger");
+    await act(async () => { el.dispatchEvent(touch("touchend", [])); });
+    await move(120);
+    assert.ok(messageRows(el).length > count, "the glide's end is near: the earlier rows are there before it");
+    assert.equal(el.scrollTop, 120, "without a scroll write");
+    assert.ok(touchHold(el) < 0, "beyond its reach until it rests");
+    const reading = readingRow(el);
+    const top = reading.getBoundingClientRect().top;
+    await t.wait(TOUCH_SCROLL_REST_MS + 250);
+    assert.equal(touchHold(el), 0);
+    assert.ok(el.scrollTop > 120);
+    assert.equal(reading.getBoundingClientRect().top, top);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a reader on the way up has the earlier rows ready several screens ahead", async () => {
+  const t = await mountTimeline({ seed: longChat(100) });
+  try {
+    const el = t.timeline();
+    const count = messageRows(el).length;
+    assert.ok(count < 200, "the window holds the older rows back");
+    await t.scrollUpTo(VIEW_HEIGHT * (TIMELINE_AHEAD_SCREENS + 2));
+    assert.equal(messageRows(el).length, count, "far from them, none mount");
+    await t.scrollUpTo(VIEW_HEIGHT * (TIMELINE_AHEAD_SCREENS - 2));
+    assert.equal(messageRows(el).length, count + TIMELINE_AUTO_CHUNK);
+    assert.ok(el.scrollTop > VIEW_HEIGHT * TIMELINE_AHEAD_SCREENS, "one chunk is enough again");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("the server's next page is asked for on the way up, and not at every step while it brings nothing", async () => {
+  const original = api.getEvents;
+  let requests = 0;
+  api.getEvents = async () => { requests += 1; throw new Error("offline"); };
+  const t = await mountTimeline({ seed: ({ turn }) => longChat(20)({ turn } as SeedTools).map((event) => ({ ...event, seq: event.seq + 900 })) });
+  try {
+    requests = 0;
+    await t.scrollUpTo(VIEW_HEIGHT * 3);
+    assert.equal(requests, 1, "three screens from the first row, not at its edge");
+    await t.scrollUpTo(VIEW_HEIGHT * 2);
+    await t.scrollUpTo(VIEW_HEIGHT);
+    assert.equal(requests, 1, "a page that failed waits before scrolling asks again");
+  } finally {
+    await t.cleanup();
+    api.getEvents = original;
   }
 });
 

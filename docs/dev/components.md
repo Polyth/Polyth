@@ -224,7 +224,9 @@ viewport**:
 - Prefer semantic controls (`<button>`, `<input>`, `<select>`,
   `<dialog>`) and the host primitives, which already implement the hard parts
   (Dialog focus trap + restoration, Menu keyboard/roving, Popover
-  positioning + dismissal, live regions).
+  positioning + dismissal, live regions). A closed dialog gives its opener the
+  focus back without scrolling to it: the page behind can have been scrolled
+  far from the focused element before the dialog opened.
 - A menu that pops up over a writing surface on its own (the file editor's
   menu after a mouse selection) passes `Menu passive`: it never takes focus,
   any non-modifier key typed outside it dismisses it and still reaches the

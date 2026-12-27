@@ -874,16 +874,31 @@ function SubagentDetail({ subagent }: { subagent: Subagent }) {
   );
 }
 
-interface TimelineScrollAnchor {
-  element: HTMLElement;
-  scrollTop: number;
+/** Where a row stood in the chat's view when it was pressed. The browser can
+ *  scroll it away as it gives its control the focus, on the press and again on
+ *  the way back. The row tells the place and a scroll position does not: older
+ *  rows can mount above it in the meantime. */
+interface RowPlace {
+  timeline: HTMLElement;
+  row: HTMLElement;
+  top: number;
 }
 
-function FullOutputViewer({ title, text, mode = "text", scrollAnchor, restoreTarget, onClose }: {
+function rowPlace(row: HTMLElement | null): RowPlace | null {
+  const timeline = row?.closest<HTMLElement>(".timeline");
+  return row && timeline ? { timeline, row, top: row.getBoundingClientRect().top - timeline.getBoundingClientRect().top } : null;
+}
+
+function returnRow(place: RowPlace): void {
+  const now = place.row.isConnected ? rowPlace(place.row) : null;
+  if (now?.timeline === place.timeline && Math.abs(now.top - place.top) >= 1) place.timeline.scrollBy(0, now.top - place.top);
+}
+
+function FullOutputViewer({ title, text, mode = "text", place, restoreTarget, onClose }: {
   title: string;
   text: string;
   mode?: "text" | "diff";
-  scrollAnchor?: TimelineScrollAnchor;
+  place?: RowPlace;
   restoreTarget?: HTMLElement;
   onClose: () => void;
 }) {
@@ -905,13 +920,10 @@ function FullOutputViewer({ title, text, mode = "text", scrollAnchor, restoreTar
       resolveRestoreFocus={() => null}
       onAfterRestoreFocus={() => {
         if (restoreTarget?.isConnected) restoreTarget.focus({ preventScroll: true });
-        if (!scrollAnchor) return;
-        const restore = () => {
-          if (scrollAnchor.element.isConnected) scrollAnchor.element.scrollTop = scrollAnchor.scrollTop;
-        };
+        if (!place) return;
         requestAnimationFrame(() => {
-          restore();
-          requestAnimationFrame(restore);
+          returnRow(place);
+          requestAnimationFrame(() => returnRow(place));
         });
       }}
     >
@@ -1097,12 +1109,12 @@ export function ExecutionRow({
   const [revertedPaths, setRevertedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const detailsPresent = useCollapsePresence(open);
   const rowRef = useRef<HTMLDivElement>(null);
-  const pointerScrollAnchor = useRef<(TimelineScrollAnchor & { capturedAt: number }) | null>(null);
+  const pressed = useRef<{ place: RowPlace; at: number } | null>(null);
   const [viewer, setViewer] = useState<{
     title: string;
     text: string;
     mode?: "text" | "diff";
-    scrollAnchor?: TimelineScrollAnchor;
+    place?: RowPlace;
     restoreTarget?: HTMLElement;
   } | null>(null);
   const presentation = useMemo(() => executionPresentation(message, {
@@ -1192,14 +1204,9 @@ export function ExecutionRow({
     if (presentation.path) openEditorFile(presentation.path, undefined, { preview: false, reveal: true });
   };
   const openViewer = (title: string, text: string, mode: "text" | "diff" = "text") => {
-    const timeline = rowRef.current?.closest<HTMLElement>(".timeline");
-    const pointerAnchor = pointerScrollAnchor.current;
-    pointerScrollAnchor.current = null;
-    const scrollAnchor = pointerAnchor && Date.now() - pointerAnchor.capturedAt < 1_000
-      ? { element: pointerAnchor.element, scrollTop: pointerAnchor.scrollTop }
-      : timeline
-        ? { element: timeline, scrollTop: timeline.scrollTop }
-        : undefined;
+    const press = pressed.current;
+    pressed.current = null;
+    const place = press && Date.now() - press.at < 1_000 ? press.place : rowPlace(rowRef.current);
     const restoreTarget = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : undefined;
@@ -1207,7 +1214,7 @@ export function ExecutionRow({
       title,
       text,
       mode,
-      ...(scrollAnchor ? { scrollAnchor } : {}),
+      ...(place ? { place } : {}),
       ...(restoreTarget ? { restoreTarget } : {}),
     });
   };
@@ -1218,10 +1225,8 @@ export function ExecutionRow({
         ref={rowRef}
         data-execution-kind={presentation.kind}
         onPointerDownCapture={() => {
-          const timeline = rowRef.current?.closest<HTMLElement>(".timeline");
-          pointerScrollAnchor.current = timeline
-            ? { element: timeline, scrollTop: timeline.scrollTop, capturedAt: Date.now() }
-            : null;
+          const place = rowPlace(rowRef.current);
+          pressed.current = place && { place, at: Date.now() };
         }}
       >
         <div className={`execution-summary-line${canStop ? " has-stop" : ""}`}>
@@ -1348,7 +1353,7 @@ export function ExecutionRow({
           </div>
         </div>
       </div>
-      {viewer && <FullOutputViewer title={viewer.title} text={viewer.text} mode={viewer.mode} scrollAnchor={viewer.scrollAnchor} restoreTarget={viewer.restoreTarget} onClose={() => setViewer(null)} />}
+      {viewer && <FullOutputViewer title={viewer.title} text={viewer.text} mode={viewer.mode} place={viewer.place} restoreTarget={viewer.restoreTarget} onClose={() => setViewer(null)} />}
     </>
   );
 }

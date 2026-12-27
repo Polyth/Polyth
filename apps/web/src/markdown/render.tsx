@@ -3,12 +3,12 @@ import ResourceLink from "../components/ResourceLink.tsx";
 // Shared sanitized Markdown renderer. One code path for chat bubbles,
 // multirun/fusion output and file preview: parse (pure AST) → sanitize URLs →
 // render. Rich leaves (mermaid/math/json tree/galleries) mount lazily.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FragmentInstance, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { parseMarkdown, collectImages, holdBackStreamingTail, splitFrontmatter, type Block, type Inline, type TableAlign } from "./parse.ts";
 import { sanitizeLinkHref, isVideoSource } from "./sanitize.ts";
 import { workspaceImageSrc } from "./imageSource.ts";
 import { collectMentionedImages, type MentionedImage } from "./mentionedImages.ts";
-import { forgetMentionedImage, useLoadedImages, type LoadedImage } from "./mentionedImageProbe.ts";
+import { forgetMentionedImage, readsInPart, useImageSize, useLoadedImages, type LoadedImage } from "./imageProbe.ts";
 import { findFileRefs, isLocalLinkHref, parseFileLinkHref, parseWholeFileRef, type FileReferenceContext, type FileReferenceLocation } from "./fileReference.ts";
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { openSession } from "../init.ts";
@@ -36,6 +36,7 @@ import {
   FolderIcon,
   LayersIcon,
   PointerIcon,
+  useNearView,
 } from "../components/ui/index.ts";
 import { highlight, escapeCodeHtml } from "../highlight.ts";
 import { codeBlockOverflow } from "./codeBlock.ts";
@@ -179,6 +180,10 @@ function textWithRefs(text: string, keyBase: string, asCode: boolean, linkify: b
   });
 }
 
+/** How far from the view a picture from the web starts to load, in screens: half
+ *  a second of a hard flick, about what a browser gives a page of its own. */
+const WEB_IMAGE_SCREENS = 3;
+
 function InlineImage({ src, alt }: { src: string; alt: string }) {
   const ctx = useContext(DocContext);
   const resolved = workspaceImageSrc(src, {
@@ -186,6 +191,13 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
     sessionId: ctx.sessionId ?? ctx.resourceContext?.sessionId,
     repositoryId: ctx.repositoryId ?? ctx.resourceContext?.repositoryId,
   });
+  const video = isVideoSource(src);
+  const inChat = ctx.conversation === true && !video;
+  const element = useRef<HTMLImageElement>(null);
+  const [size, loaded] = useImageSize(resolved, element, inChat);
+  // Of unknown size until it loads, so it loads before the reader gets to it.
+  const early = inChat && size === undefined && resolved !== null && !readsInPart(resolved);
+  const near = useNearView(element, early, WEB_IMAGE_SCREENS);
   if (resolved === null) return (
     <span className="md-blocked">
       {tr("markdown.render.blockedImageSource")}: {alt || src}
@@ -193,10 +205,11 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
   );
   // A video file behind the image syntax renders as a player; the URL policy
   // (and so the blocked-source text above) is exactly the image policy.
-  if (isVideoSource(src)) return <video className="md-video" controls preload="metadata" playsInline src={resolved} />;
+  if (video) return <video className="md-video" controls preload="metadata" playsInline src={resolved} />;
   return (
     <button className="md-img-btn" title={alt || src} onClick={() => ctx.openGallery(resolved)}>
-      <img className="md-img" src={resolved} alt={alt} loading="lazy" />
+      <img ref={element} className="md-img" src={resolved} alt={alt} loading={early && near ? "eager" : "lazy"} onLoad={(event) => loaded(event.currentTarget)}
+        {...(size ? { "data-sized": "", style: { "--md-img-width": `${size.width}px`, "--md-img-ratio": String(size.width / size.height) } as CSSProperties } : {})} />
     </button>
   );
 }
@@ -897,7 +910,9 @@ export function MarkdownDoc({ text, keyBase = "md", streaming = false, frontmatt
     const found = collectMentionedImages(blocks, (path) => workspaceImageSrc(path, { projectId, sessionId, repositoryId }), inlineImages.map((im) => im.src));
     return found.length === 0 ? NO_MENTIONED_IMAGES : found;
   }, [blocks, conversation, streaming, projectId, sessionId, repositoryId, inlineImages]);
-  const mentioned = useLoadedImages(mentionedCandidates);
+  // Where the answer's text stands: the files it names are read in that order.
+  const body = useRef<FragmentInstance>(null);
+  const mentioned = useLoadedImages(mentionedCandidates, body);
   const images = useMemo<MarkdownImage[]>(
     () => mentioned.length === 0 ? inlineImages : [...inlineImages, ...mentioned.map((im) => ({ src: im.src, alt: im.name, caption: im.path }))],
     [inlineImages, mentioned],
@@ -939,7 +954,7 @@ export function MarkdownDoc({ text, keyBase = "md", streaming = false, frontmatt
           </tbody>
         </table>
       )}
-      {rendered.nodes}
+      <Fragment ref={body}>{rendered.nodes}</Fragment>
       {mentioned.length > 0 && <MentionedImages images={mentioned} onOpen={ctx.openGallery} />}
       {galleryAt !== null && images.length > 0 && (
         <ImageLightbox images={images} start={galleryAt} onClose={() => setGalleryAt(null)} />

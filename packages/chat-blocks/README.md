@@ -208,7 +208,11 @@ API path as data files (same path rules, 512 KB cap); inline pages are capped at
 - `widgets/PageBlock.tsx` mounts it as `<iframe sandbox="allow-scripts"
   srcdoc>` — never same-origin, navigation, popups, forms or modals. It waits
   for the closed fence ("Drawing page…" while streaming) and mounts the iframe
-  when the block is within 400px of the viewport.
+  once the block is within one height of the scroller it is read in
+  (`useNearView`): a page takes its height only when it runs, and started on
+  screen it pushed the text under it away. The height it had when it last ran
+  on this device is kept by content hash (`widgets/pageHeight.ts`,
+  `polyth:chat-page-heights`), and it stands at that until it runs.
 - Theme: `--polyth-bg/-fg/-muted/-accent/-border/-font/-radius` and
   `color-scheme` come from the host tokens (`--bg`, `--text`, `--muted`,
   `--accent`, `--border`, `--ui-font-family`, `--radius-card`), plus a minimal

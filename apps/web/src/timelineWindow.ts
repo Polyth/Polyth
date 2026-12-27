@@ -17,6 +17,10 @@ export const LOW_RESOURCE_TIMELINE_WINDOW = 75;
  *  first row: small enough that a slow phone mounts them between two scroll
  *  gestures, large enough to stay a few screens ahead of the reader. */
 export const TIMELINE_AUTO_CHUNK = 30;
+/** How far above a reader who scrolls up the earlier rows are ready, in
+ *  screens. One hard flick on a phone goes about six, and what mounts under it
+ *  is out of its reach: it would run into the end of what was there. */
+export const TIMELINE_AHEAD_SCREENS = 8;
 /** How many rows a phone opens a chat on: several screens above the tail, about
  *  a quarter of the window. Mounting the whole window took longer than the rest
  *  of a launch together, for rows that stand twenty screens above the reader. */

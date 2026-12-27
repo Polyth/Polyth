@@ -135,6 +135,25 @@ test("a confirmation without the opt-in keeps its own focus", async () => {
   assert.equal(resolved, true);
 });
 
+test("a closed dialog gives the focus back without scrolling the page to it", async () => {
+  // The reader can be far from the focused message by now: the way back from a
+  // dialog threw a chat several screens to the prompt last jumped to.
+  const view = await mountHeldComposer();
+  const asked: Array<FocusOptions | undefined> = [];
+  const focus = view.editor.focus.bind(view.editor);
+  view.editor.focus = (options?: FocusOptions) => { asked.push(options); focus(options); };
+  let decision: Promise<boolean> | undefined;
+  await act(async () => { decision = confirmAlert("Delete?", { destructive: true }); });
+  const left = document.activeElement !== view.editor;
+  await act(async () => { view.confirmButton()!.click(); });
+  await decision;
+  const back = document.activeElement === view.editor;
+  await view.unmount();
+
+  assert.ok(left && back, "the dialog took the focus and gave it back");
+  assert.deepEqual(asked, [{ preventScroll: true }]);
+});
+
 test("prompt alert does not submit on composing Enter", async () => {
   const view = await mountHeldComposer();
   let settled = false;

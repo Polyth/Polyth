@@ -518,11 +518,11 @@ test("mobile transcript keeps native touch ownership", () => {
   // Under a finger the refresh only takes a layout shift back out at the top
   // runway and returns: that hold never writes a scroll position.
   assert.match(timeline, /if \(touchActive\.current\) \{\s*holdUnderTouch\(el\);\s*return;\s*\}\s*settleView\(\);/);
-  const hold = /const holdUnderTouch = useCallback\(([\s\S]*?)\}, \[\]\);/.exec(timeline)?.[1] ?? "";
+  const hold = /const holdUnderTouch = useCallback\(([\s\S]*?)\n  \}, \[[^\]]*\]\);/.exec(timeline)?.[1] ?? "";
   assert.match(hold, /--timeline-touch-hold/);
   assert.doesNotMatch(hold, /scrollTop/);
   assert.match(timeline, /onTouchStartCapture=\{\(event\) => \{\s*touchActive\.current = true;/);
-  assert.match(timeline, /onTouchEndCapture=\{\(event\) => \{ if \(event\.touches\.length === 0\) finishTouchScroll\(\); \}\}/);
+  assert.match(timeline, /onTouchEndCapture=\{\(event\) => \{ if \(event\.touches\.length === 0\) finishTouchScroll\(event\.changedTouches\?\.\[0\]\); \}\}/);
 });
 
 

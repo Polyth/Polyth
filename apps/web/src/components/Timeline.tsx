@@ -65,6 +65,7 @@ import ConversationStartDialog from "./ConversationStartDialog.tsx";
 import "./ConversationStart.css";
 import {
   LOW_RESOURCE_TIMELINE_WINDOW,
+  TIMELINE_AHEAD_SCREENS,
   TIMELINE_AUTO_CHUNK,
   TIMELINE_CHUNK,
   TIMELINE_FILL_MS,
@@ -94,6 +95,7 @@ import {
 import { onTimelineTailRequest } from "../timelineTail.ts";
 import { captureTimelineAnchor, loadTimelineAnchor, restoreScrollDelta, saveTimelineAnchor, type TimelineAnchor } from "../timelineAnchor.ts";
 import { noteScroll, signedPx } from "../scrollJournal.ts";
+import { readerAnchorShift, takeReaderAnchor, type ReaderAnchor } from "../timelineReaderAnchor.ts";
 import { useTimelineCompanion, useTimelineSessionId } from "../timelineSession.ts";
 import { publishPromptVisibility } from "../promptVisibility.ts";
 import { landOnPassage, readingPositionIn } from "../conversationPassage.ts";
@@ -386,12 +388,11 @@ interface PinnedPrompt {
 }
 
 /** The row at the top of the reading area: the first one whose layout box
- *  reaches below the visible top. Rows stack in layout order, so the scan
- *  runs from the tail and stops at the first row wholly above that edge — a
- *  followed tail reads only the rows in view. An empty row (a hidden row
- *  reporting offset 0) never stands for a position. */
-function timelineReadingTopRow(timeline: HTMLElement): HTMLElement | null {
-  const top = timeline.scrollTop + timelineVisibleArea(timeline).inset;
+ *  reaches below the visible top (`top`, in content pixels). Rows stack in
+ *  layout order, so the scan runs from the tail and stops at the first row
+ *  wholly above that edge — a followed tail reads only the rows in view. An
+ *  empty row (a hidden row reporting offset 0) never stands for a position. */
+function timelineReadingTopRow(timeline: HTMLElement, top: number): HTMLElement | null {
   let found: HTMLElement | null = null;
   for (let child = timeline.lastElementChild; child; child = child.previousElementSibling) {
     if (!(child instanceof HTMLElement) || !child.matches(TIMELINE_LIFT_ROW_SELECTOR)) continue;
@@ -771,6 +772,17 @@ const PREPEND_FADE_MS = 180;
 /** A finger's scroll has come to rest once no scroll event (momentum
  *  included) arrived for this long after it lifted. */
 const TOUCH_SCROLL_REST_MS = 150;
+/** A finger that ends this far from where it came down has scrolled. */
+const TOUCH_SLOP_PX = 8;
+/** Scrolling asks for older history again this long after it got none. */
+const OLDER_RETRY_MS = 5_000;
+/** Every move of the view goes through here and says how far, not where. A
+ *  phone's browser scrolls in a process of its own, so the place the page knows
+ *  is as old as its last frame. WebKit puts a written place over all the finger
+ *  did since, two screens of it on a busy phone, and adds a distance to it. */
+function scrollViewTo(timeline: HTMLElement, top: number): void {
+  timeline.scrollBy(0, top - timeline.scrollTop);
+}
 /** Whether this window's reader scrolls by touch: the last scroll input was
  *  a finger, not a wheel or a mouse. Earlier history then mounts held, never
  *  with a scroll write (see the reveal effect): the next swipe may have begun
@@ -2591,11 +2603,14 @@ export default function Timeline({
   const pendingJumpStill = useRef(false);
   const lastScrollTop = useRef(0);
   const touchY = useRef<number | null>(null);
+  const touchFrom = useRef<number | null>(null);
   // While a finger owns the native overflow gesture — from touchstart until
   // its momentum has come to rest — React must not write scrollTop or resize
   // the blank below the tail. iOS WebKit can otherwise cancel the overflow
   // gesture, stop its glide dead, or leave the transcript layer unresponsive.
   const touchActive = useRef(false);
+  // Starts the wait for that rest (armTouchRest), for what is held meanwhile.
+  const armRest = useRef<() => void>(() => {});
   // Layout above the reader that changed while a finger owned the scroll, in
   // px (positive: the rows above grew). It is held as a block-start offset of
   // the scroller's top runway (`--timeline-touch-hold`), which keeps every
@@ -2635,9 +2650,9 @@ export default function Timeline({
   turnLiveRef.current = turnLive;
   const observedTurn = useRef({ sessionId, live: turnLive });
   const turnEndedAt = useRef(Number.NEGATIVE_INFINITY);
-  // The row at the top of the reading area and its layout offset (see
-  // captureReaderAnchor / foldLayoutShift).
-  const readerAnchor = useRef<{ row: HTMLElement; offset: number } | null>(null);
+  // What the reader has at the top of the reading area and its layout offset
+  // (see captureReaderAnchor / foldLayoutShift).
+  const readerAnchor = useRef<ReaderAnchor | null>(null);
   // Layout of the latest view write, and whether this session has painted a
   // frame yet (see notePaintedLayout).
   // `shift` is layout above the rows in view folded in since (foldLayoutShift):
@@ -2785,15 +2800,19 @@ export default function Timeline({
     };
   }, [sessionId, hasMessages]);
 
-  // The rows the reader sees stay put through layout above them — Markdown,
-  // code, images and fonts settling, prepended history, the earlier history
-  // host coming or going, and a long session's window unmounting its oldest
-  // rows while a turn adds new ones. The anchor is the first row at the top
-  // of the reading area, tracked by layout offset (scroll and transforms never
-  // change offsetTop) and re-baselined by every deliberate position.
+  // What the reader sees stays put through layout above it — Markdown, code,
+  // images and fonts settling, prepended history, the earlier history host
+  // coming or going, and a long session's window unmounting its oldest rows
+  // while a turn adds new ones. The anchor is the first row at the top of the
+  // reading area and the block of it that stands there, tracked by layout
+  // offset (scroll and transforms never change it) and re-baselined by every
+  // deliberate position. What the reader opens unfolds from its row instead:
+  // its control can be the block below the text it lengthens (Show more).
   const captureReaderAnchor = useCallback((el: HTMLElement) => {
-    const found = timelineReadingTopRow(el);
-    readerAnchor.current = found ? { row: found, offset: found.offsetTop } : null;
+    const line = el.scrollTop + timelineVisibleArea(el).inset;
+    const row = timelineReadingTopRow(el, line);
+    const unfolding = pauseTimer.current !== null && pause.current?.reason === "disclosure";
+    readerAnchor.current = row === null ? null : takeReaderAnchor(el, row, line, unfolding);
   }, []);
 
   // Where the reader last saw the rows: their layout offsets and the scroll
@@ -2890,19 +2909,27 @@ export default function Timeline({
       painted.shift += shift;
     }
   }, []);
+  /** The part of a shift that came from inside the reader's own row: what they
+   *  see of it stands that much further down in it, so its recorded place
+   *  moves up and a later glide of the row starts from the same pixels. */
+  const recordShiftInside = useCallback((row: HTMLElement, inside: number) => {
+    const painted = paintedLayout.current;
+    const then = painted?.offsets.get(row);
+    if (inside !== 0 && painted && then !== undefined) painted.offsets.set(row, then - inside);
+  }, []);
   const foldLayoutShift = useCallback((el: HTMLElement): number => {
     const anchor = readerAnchor.current;
-    if (anchor === null || anchor.row.parentElement !== el || anchor.row.offsetHeight <= 0) return 0;
-    const shift = anchor.row.offsetTop - anchor.offset;
-    if (Math.abs(shift) < 0.5) return 0;
-    anchor.offset = anchor.row.offsetTop;
-    absorbLayoutAbove(shift);
-    return shift;
-  }, [absorbLayoutAbove]);
+    const shift = anchor === null ? null : readerAnchorShift(el, anchor);
+    if (anchor === null || shift === null || Math.abs(shift.total) < 0.5) return 0;
+    anchor.offset += shift.total - shift.inside;
+    anchor.top += shift.total;
+    recordShiftInside(anchor.row, shift.inside);
+    absorbLayoutAbove(shift.total);
+    return shift.total;
+  }, [absorbLayoutAbove, recordShiftInside]);
 
   // A finger owns the scroll (touchActive): touch WebKit scrolls off the main
-  // thread, and a scroll write under the gesture is dropped, stops the glide
-  // or lands a frame late, which shows the reader text from far above. Layout
+  // thread, and a scroll write under the gesture stops its glide dead. Layout
   // that moves the transcript from above meanwhile (history revealed above,
   // a row settling, the window sliding) is therefore taken back out at the
   // top runway instead: the reader's row returns to its layout offset, no
@@ -2910,16 +2937,21 @@ export default function Timeline({
   // can measure the shift.
   const holdUnderTouch = useCallback((el: HTMLElement): boolean => {
     const anchor = readerAnchor.current;
-    if (anchor === null || anchor.row.parentElement !== el || anchor.row.offsetHeight <= 0) return false;
-    const shift = anchor.row.offsetTop - anchor.offset;
-    if (Math.abs(shift) < 0.5) return true;
-    touchHold.current += shift;
+    const shift = anchor === null ? null : readerAnchorShift(el, anchor);
+    if (anchor === null || shift === null) return false;
+    if (Math.abs(shift.total) < 0.5) return true;
+    touchHold.current += shift.total;
     el.style.setProperty("--timeline-touch-hold", `${-touchHold.current}px`);
-    if (Math.abs(shift) >= 16) noteScroll(`hold lay${signedPx(shift)} total${signedPx(touchHold.current)}`);
+    // The block is back at its offset; its row now begins further up.
+    anchor.offset -= shift.inside;
+    recordShiftInside(anchor.row, shift.inside);
+    if (Math.abs(shift.total) >= 16) noteScroll(`hold lay${signedPx(shift.total)} total${signedPx(touchHold.current)}`);
     return true;
-  }, []);
+  }, [recordShiftInside]);
   // The gesture rested: the held layout becomes scroll position, in one step
-  // that changes no pixel, and the view's own coordinates move with it.
+  // that changes no pixel, and the view's own coordinates move with it. The
+  // anchor says how much that is: something above may have settled since the
+  // hold was last written, a picture whose size arrived in this very frame.
   const foldTouchHold = useCallback((el: HTMLElement | null) => {
     const held = touchHold.current;
     if (held === 0) return;
@@ -2927,12 +2959,24 @@ export default function Timeline({
     if (!el) return;
     const top = el.scrollTop;
     el.style.removeProperty("--timeline-touch-hold");
-    if (foldLayoutShift(el) === 0) absorbLayoutAbove(held);
-    noteScroll(`rest: hold folded st${signedPx(held)}@${Math.round(top + held)}`);
-    expectedScrollTop.current = top + held;
-    el.scrollTop = top + held;
+    const measured = foldLayoutShift(el);
+    if (measured === 0) absorbLayoutAbove(held);
+    const next = top + (measured === 0 ? held : measured);
+    noteScroll(`rest: hold folded st${signedPx(next - top)}@${Math.round(next)}`);
+    expectedScrollTop.current = next;
+    scrollViewTo(el, next);
     lastScrollTop.current = el.scrollTop;
   }, [absorbLayoutAbove, foldLayoutShift]);
+  // Between two gestures of a reader who scrolls by touch it is held just the
+  // same, until a confirmed rest: a picture that gets its size can keep the
+  // page busy while the next swipe begins, and touch WebKit reports neither
+  // that finger nor its glide before the page is done. Returns what is left
+  // for the caller to scroll by.
+  const settleLayoutAbove = useCallback((el: HTMLElement): number => {
+    if (!touchReader || !holdUnderTouch(el)) return foldLayoutShift(el);
+    if (touchHold.current !== 0 && touchRestTimer.current === null) armRest.current();
+    return 0;
+  }, [foldLayoutShift, holdUnderTouch]);
 
   // The blank below the tail: under a prompt at the top (runway), and over
   // something that got shorter (floor). It is written before the scroll that
@@ -2973,7 +3017,7 @@ export default function Timeline({
     writeBlank(el, to);
     if (Math.abs(el.scrollTop - to.scroll) >= 0.5) {
       expectedScrollTop.current = to.scroll;
-      el.scrollTop = to.scroll;
+      scrollViewTo(el, to.scroll);
     } else {
       // A no-op assignment emits no scroll event; never leave a stale
       // programmatic target that could swallow the reader's next End/drag.
@@ -3010,7 +3054,7 @@ export default function Timeline({
   const settleView = useCallback((force = false) => {
     const el = ref.current;
     if (!el || touchActive.current || el.clientHeight <= 0) return;
-    const shift = foldLayoutShift(el);
+    const shift = settleLayoutAbove(el);
     const measured = measureTimeline(el);
     const pinned = pinnedPrompt.current;
     const now: SettledGeometry = { ...measured, anchor: promptAnchor(el, measured), ask: measureAsk(el, measured, askPassed.current) };
@@ -3079,7 +3123,7 @@ export default function Timeline({
       : Math.max(Math.min(0, way), Math.min(Math.max(0, way), to.scroll - timelineTail({ ...geometry, port: last.port }).scroll));
     moveView(el, to, reflowed ? to.scroll : stood, carried);
     setShowJump(now.ask !== null && timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON);
-  }, [foldLayoutShift, moveView, notePaintedLayout, promptAnchor]);
+  }, [moveView, notePaintedLayout, promptAnchor, settleLayoutAbove]);
 
   // The keyboard's ride carries the transcript to where this engine will put
   // it, before the layout changes (keyboardRide.ts).
@@ -3471,7 +3515,12 @@ export default function Timeline({
     // Its place in the layout: a glide under way never counts.
     const from = row.offsetTop + control.getBoundingClientRect().bottom - row.getBoundingClientRect().top;
     pauseFollowing("disclosure", DISCLOSURE_SETTLE_MS, { from, content: timelineContentEnd(el) });
+    captureReaderAnchor(el);
   };
+
+  /** How many screens of rows stand above the view, with those a gesture
+   *  still holds (foldTouchHold). */
+  const screensAbove = (el: HTMLElement): number => (el.scrollTop + touchHold.current) / el.clientHeight;
 
   const onScroll = () => {
     const el = ref.current;
@@ -3528,9 +3577,12 @@ export default function Timeline({
       // can reach past the edge of a view that follows.
       setShowJump((!following.current || settledGeometry.current?.ask != null) && hiddenBelow > TIMELINE_TAIL_EPSILON);
       // The reader moved: the row they now read is the new anchor, and what
-      // they see now is the layout a later lift starts from. Layout that moved
-      // the transcript from above meanwhile (nothing anchored it under a
-      // finger) is what they saw, so the held geometry moves with it first.
+      // they see now is the layout a later lift starts from. Layout above it
+      // that changed since the last frame was never painted (a picture loads
+      // between two frames): the view goes along with it before the anchor is
+      // taken again. Under a finger it was held above.
+      const moved = readerAnchor.current && readerAnchorShift(el, readerAnchor.current);
+      if (moved && Math.abs(moved.total) >= 0.5 && !following.current) settleView();
       foldLayoutShift(el);
       captureReaderAnchor(el);
       if (paintedLayout.current) paintedLayout.current.scroll = el.scrollTop;
@@ -3540,10 +3592,14 @@ export default function Timeline({
     }
     lastScrollTop.current = el.scrollTop;
     // Scroll-up lazy loading: nearing the window's first row reveals the rows
-    // held above it; at the top with every cached row rendered, the next page
-    // of older history is pulled and lands held, to be revealed the same way.
+    // held above it; with every cached row rendered, the next page of older
+    // history is pulled before the reader gets there and lands held, to be
+    // revealed the same way.
     if (start > 0) revealEarlierSoon();
-    else if (el.scrollTop < 160 && canLoadOlder && !olderBusy) void loadOlder(false).catch(() => undefined);
+    else if (canLoadOlder && !olderBusy && Date.now() >= olderRetryAt.current
+      && (following.current ? el.scrollTop < 160 : screensAbove(el) < TIMELINE_AHEAD_SCREENS)) {
+      void loadOlder(false).catch(() => undefined);
+    }
     if (sessionId === null) return;
     if (saveTimer.current !== null) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
@@ -3558,8 +3614,8 @@ export default function Timeline({
 
   // A finger owns the scroll until it has come to rest, not until it lifts:
   // touch WebKit keeps gliding on its own (momentum), and a scroll write in
-  // that glide stops it dead or jumps it. Each momentum scroll re-arms the
-  // rest timer; only then does the view catch up.
+  // that glide stops it dead. Each momentum scroll re-arms the rest timer;
+  // only then does the view catch up.
   const releaseTouch = useCallback(() => {
     touchRestTimer.current = null;
     touchActive.current = false;
@@ -3599,14 +3655,19 @@ export default function Timeline({
     }, TOUCH_SCROLL_REST_MS);
     touchRestTimer.current = timer;
   }, [releaseTouch]);
-  const finishTouchScroll = useCallback(() => {
+  armRest.current = armTouchRest;
+  const finishTouchScroll = useCallback((lifted?: { clientY: number }) => {
     touchY.current = null;
     touchEndCleanup.current?.();
     touchEndCleanup.current = null;
     if (!touchActive.current || touchRestTimer.current !== null) return;
     // A tap moved nothing: its own layout change (a card answered under the
-    // finger) must go through the ordinary refresh at once.
-    if (!touchScrolled.current) {
+    // finger) must go through the ordinary refresh at once. A whole flick can
+    // pass while the page is busy, though: its touches then arrive together,
+    // before the first scroll event, and its glide is still under way.
+    const flicked = lifted !== undefined && touchFrom.current !== null
+      && Math.abs(lifted.clientY - touchFrom.current) >= TOUCH_SLOP_PX;
+    if (!touchScrolled.current && !flicked) {
       touchActive.current = false;
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { if (!touchActive.current) releaseTouch(); });
       else releaseTouch();
@@ -4182,6 +4243,8 @@ export default function Timeline({
   // other row stands in the middle, with what led to it above; so does one
   // that something else is about to place (`still`).
   const landOn = (el: HTMLElement, node: HTMLElement, still: boolean) => {
+    // Rows still held above the view are out of its reach (holdUnderTouch).
+    foldTouchHold(el);
     if (still || node.parentElement !== el || !node.matches(".msg.user")) {
       node.scrollIntoView({ block: "center", behavior: "auto" });
       return;
@@ -4221,8 +4284,7 @@ export default function Timeline({
       // commit can take long enough for the next swipe to have begun,
       // and touch WebKit, which scrolls off the main thread, reports neither
       // that finger nor its scroll until the commit is over. The scroll write
-      // would then land in the new gesture and be dropped, leaving the reader
-      // a whole chunk of history above where they were. The hold is folded at
+      // would then land in the new gesture and stop it. The hold is folded at
       // a confirmed rest (armTouchRest). For a reader away from the tail the
       // gesture state is re-entered until then; a view that follows goes on
       // following, since the hold leaves every row at its layout offset: with
@@ -4241,9 +4303,12 @@ export default function Timeline({
         const folded = foldLayoutShift(el);
         const grown = folded !== 0 ? folded : el.scrollHeight - a.scrollHeight;
         if (folded === 0) absorbLayoutAbove(grown);
-        noteScroll(`reveal rows=${el.childElementCount} lay${signedPx(grown)} st${Math.round(a.scrollTop)}>${Math.round(a.scrollTop + grown)}`
-          + `${Math.abs(el.scrollTop - a.scrollTop) >= 1 ? ` moved${signedPx(el.scrollTop - a.scrollTop)}` : ""}`);
-        el.scrollTop = a.scrollTop + grown;
+        // From where the view is by now: the reader may have scrolled on
+        // since the rows were asked for.
+        const top = el.scrollTop;
+        noteScroll(`reveal rows=${el.childElementCount} lay${signedPx(grown)} st${Math.round(top)}>${Math.round(top + grown)}`
+          + `${Math.abs(top - a.scrollTop) >= 1 ? ` moved${signedPx(top - a.scrollTop)}` : ""}`);
+        scrollViewTo(el, top + grown);
         expectedScrollTop.current = el.scrollTop;
         lastScrollTop.current = el.scrollTop;
       }
@@ -4298,6 +4363,9 @@ export default function Timeline({
   // previously-visible content, while scrolling up reveals them a chunk at a
   // time.
   const [olderBusy, setOlderBusy] = useState(false);
+  // A page that failed, or brought nothing, is not asked for again by every
+  // scroll step.
+  const olderRetryAt = useRef(0);
   const revealAfterLoad = useRef(false);
   useEffect(() => {
     if (!revealAfterLoad.current || start === 0) return;
@@ -4307,23 +4375,28 @@ export default function Timeline({
   const loadOlder = useCallback(async (revealAll = true) => {
     if (sessionId === null) return;
     setOlderBusy(true);
+    let loaded = false;
     try {
       revealAfterLoad.current = revealAll;
-      const loaded = await loadOlderEvents(sessionId);
+      loaded = await loadOlderEvents(sessionId);
       if (!loaded) revealAfterLoad.current = false;
     } finally {
+      if (!loaded) olderRetryAt.current = Date.now() + OLDER_RETRY_MS;
       setOlderBusy(false);
     }
   }, [sessionId]);
   // Scrolling up toward the window's first row reveals the rows held above
-  // it a chunk at a time, about a screen before the reader reaches them (a
-  // page the server sent lands held too, see onScroll). Never while a finger
-  // owns the scroll — the anchoring write would stop touch WebKit's momentum
-  // dead — the gesture's rest runs it (releaseTouch).
+  // it a chunk at a time, some screens before the reader reaches them (a page
+  // the server sent lands held too, see onScroll). A finger and its glide are
+  // left alone, and the gesture's rest runs it (releaseTouch). Only a glide
+  // about to run into the first row gets its next rows at once: they mount
+  // held, out of its reach, and stand there the moment it has stopped. A
+  // phone's window that is still filling brings its own (fillWindowStep).
   revealEarlierStep.current = () => {
     const el = ref.current;
-    if (!el || start === 0 || el.clientHeight <= 0 || el.scrollTop > el.clientHeight) return;
-    if (touchActive.current || touchHold.current !== 0 || anchor.current !== null) return;
+    if (!el || start === 0 || el.clientHeight <= 0 || anchor.current !== null) return;
+    if (screensAbove(el) > (following.current || opening ? 1 : TIMELINE_AHEAD_SCREENS)) return;
+    if (touchActive.current && (touchY.current !== null || el.scrollTop > el.clientHeight * 2)) return;
     reveal(grownLimit(rows.length, windowLimit, TIMELINE_AUTO_CHUNK));
   };
   useEffect(() => {
@@ -4388,6 +4461,8 @@ export default function Timeline({
       }
       return;
     }
+    // Rows still held above the view are out of its reach (holdUnderTouch).
+    foldTouchHold(el);
     const restoreDelta = restoreScrollDelta(el, node, a);
     // Too little above it on a phone's opening rows: it could not stand where
     // it stood, or the next rows would be asked for at once.
@@ -4400,7 +4475,7 @@ export default function Timeline({
     }
     restoreRef.current = null;
     if (Math.abs(restoreDelta) >= 16) noteScroll(`restore saved row st${signedPx(restoreDelta)}${touchActive.current ? " under touch" : ""}`);
-    el.scrollTop += restoreDelta;
+    scrollViewTo(el, el.scrollTop + restoreDelta);
     captureReaderAnchor(el);
   });
   const jump = (id: string, opts?: JumpOptions) => {
@@ -4869,11 +4944,12 @@ export default function Timeline({
           }
           touchScrolled.current = false;
           touchY.current = event.touches[0]?.clientY ?? null;
+          touchFrom.current = touchY.current;
           // The touched node can unmount mid-gesture (a live line re-keys
           // under the finger); its end events then never reach the
           // timeline, so the document hears them too.
           if (touchEndCleanup.current === null && typeof document !== "undefined") {
-            const end = (touchEvent: TouchEvent) => { if (touchEvent.touches.length === 0) finishTouchScroll(); };
+            const end = (touchEvent: TouchEvent) => { if (touchEvent.touches.length === 0) finishTouchScroll(touchEvent.changedTouches?.[0]); };
             document.addEventListener("touchend", end, true);
             document.addEventListener("touchcancel", end, true);
             touchEndCleanup.current = () => {
@@ -4897,8 +4973,8 @@ export default function Timeline({
             }
           }
         }}
-        onTouchEndCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(); }}
-        onTouchCancelCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(); }}
+        onTouchEndCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(event.changedTouches?.[0]); }}
+        onTouchCancelCapture={(event) => { if (event.touches.length === 0) finishTouchScroll(event.changedTouches?.[0]); }}
       >
         <SlotHost slot="session.timeline.before" context={slotSummary} customizable />
         {model.messages.length === 0 && !model.workflowRun && pendingSends.length === 0 && pendingPeople.length === 0 && startingPrompts.length === 0 && !model.startFailure && !draftSeed && (

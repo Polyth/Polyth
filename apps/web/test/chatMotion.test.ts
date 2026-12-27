@@ -51,8 +51,11 @@ test("touch WebKit momentum keeps the finger's ownership until the scroll rests"
   assert.match(timeline, /const TOUCH_SCROLL_REST_MS = 150;/);
   // A gesture that scrolled only arms the rest timer when the finger lifts;
   // momentum scrolls re-arm it. A tap moved nothing and releases at once, so
-  // its own layout change (a card answered under the finger) is followed.
-  assert.match(timeline, /if \(!touchScrolled\.current\) \{\s*touchActive\.current = false;/);
+  // its own layout change (a card answered under the finger) is followed. A
+  // flick whose touches arrive before its first scroll event is no tap: the
+  // finger's own way tells it apart.
+  assert.match(timeline, /if \(!touchScrolled\.current && !flicked\) \{\s*touchActive\.current = false;/);
+  assert.match(timeline, /Math\.abs\(lifted\.clientY - touchFrom\.current\) >= TOUCH_SLOP_PX;/);
   assert.match(timeline, /if \(touchActive\.current\) \{\s*touchScrolled\.current = true;\s*if \(touchRestTimer\.current !== null\) armTouchRest\(\);/);
   // The touched node can unmount mid-gesture: the document hears its end too.
   assert.match(timeline, /document\.addEventListener\("touchend", end, true\);/);
