@@ -89,7 +89,7 @@ import SlotHost from "../slots/SlotHost.ts";
 import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
 import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
-import { foreignLeadingSections, openProjectHome, projectHomeNavigator, startProjectChat, useProjectNavigatorVersion } from "../../projectNavigator.ts";
+import { foreignLeadingSections, pressProjectHome, projectFoldId, projectHomeNavigator, projectHomePending, projectShowsOpen, startProjectChat, useProjectNavigatorVersion } from "../../projectNavigator.ts";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
 import {
   filterRepositoriesOf, newChatOptions, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilters,
@@ -1678,11 +1678,11 @@ export default function MobileNavigator() {
   );
   if (parked && parkedTreeRef.current) return <>{parkedTreeRef.current}{dialogs}</>;
 
-  const toggleProject = (projectId: string) => {
+  const toggleProject = (projectId: string, fold = projectId) => {
     setExpandedProjects((current) => {
       const next = new Set(current);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
+      if (next.has(fold)) next.delete(fold);
+      else next.add(fold);
       return next;
     });
     void refreshSessions(projectId);
@@ -1709,9 +1709,11 @@ export default function MobileNavigator() {
       : undefined;
     if (!scroller || !edge || !section) return;
     endReveal();
-    if (!expandedProjects.has(projectId)) {
+    const target = projects.find((project) => project.id === projectId);
+    const fold = target ? projectFoldId(target) : projectId;
+    if (!expandedProjects.has(fold)) {
       instantFoldRef.current = projectId;
-      flushSync(() => toggleProject(projectId));
+      flushSync(() => toggleProject(projectId, fold));
     }
     scroller.scrollTo({ top: edge.targetFor(section), behavior: motionIsReduced() ? "auto" : "smooth" });
   };
@@ -1812,7 +1814,7 @@ export default function MobileNavigator() {
   // project collapsed there is no list to continue, so a footer link would read
   // as loading more projects; hide it until a session list is on screen.
   const showRemotePages = searchMode
-    || visibleProjects.some((project) => expandedProjects.has(project.id));
+    || visibleProjects.some((project) => expandedProjects.has(project.id) && !projectHomeNavigator(project));
 
   const drawerState = drawerOpen ? "open" : peeking ? "peek" : parked ? "parked" : "closing";
   const drawerClass = drawerState === "open" ? "" : drawerState === "peek" ? " is-peeking" : ` is-${drawerState}`;
@@ -2052,10 +2054,10 @@ export default function MobileNavigator() {
             const pinnedFiled = filedIn ? allPinned.filter((session) => filedIn(session) !== undefined) : [];
             const normal = matching.filter((session) => session.pinned === undefined);
             // A project whose template keeps its own menu (projectNavigator.ts)
-            // is an entry into its page: the menu always shows and no chat is
-            // listed. A search lists its chats as any other project's.
+            // is an entry into its page: under it folds that menu, and no chat
+            // is listed. A search lists its chats as any other project's.
             const homeNav = searchMode ? undefined : projectHomeNavigator(project);
-            const expanded = searchMode || soloPersonal !== null || homeNav !== undefined || expandedProjects.has(project.id);
+            const expanded = searchMode || soloPersonal !== null || projectShowsOpen(project, expandedProjects);
             const showAll = searchMode || showAllProjects.has(project.id);
             // Search/filter context can omit a parent while retaining its
             // child. Build the tree from the dated project set, then seed it
@@ -2363,14 +2365,13 @@ export default function MobileNavigator() {
                   ) : (
                     <button
                       className="mobile-nav-project-main"
-                      aria-expanded={homeNav ? undefined : expanded}
+                      aria-expanded={expanded}
                       aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
                       onClick={() => {
-                        // A home-navigator project (Coach) opens its package
-                        // page instead of folding a chat list.
-                        if (homeNav) {
-                          openProjectHome(project);
-                          setSidebarOpen(false);
+                        // A home-navigator project (Coach) opens its page with
+                        // its menu, and folds the menu on the next press.
+                        if (homeNav || (!searchMode && projectHomePending(project))) {
+                          if (pressProjectHome(project)) setSidebarOpen(false);
                           return;
                         }
                         toggleProject(project.id);
@@ -2387,7 +2388,16 @@ export default function MobileNavigator() {
                       }}
                     >
                       <span className="mobile-nav-project-name" dir="auto" data-private="">{project.name || project.path}</span>
-                      {statusPills}
+                      {statusPills ?? (homeNav && !expanded && (
+                        <span className="mobile-nav-project-rest">
+                          <SlotHost
+                            slot="sidebar.project.leading"
+                            placed={false}
+                            exclude={foreignLeadingSections(homeNav)}
+                            context={{ projectId: project.id, surface: "phone", placement: "project", folded: true }}
+                          />
+                        </span>
+                      ))}
                     </button>
                   )}
                   <div className="mobile-nav-project-actions" data-arrange-control="">
@@ -2439,7 +2449,7 @@ export default function MobileNavigator() {
                 >
                   {() => homeNav ? (
                     // A home-navigator project lists only its owning
-                    // package's rows (Coach: Today, Path, Week, Chats).
+                    // package's rows (Coach: Conversation, Path, About me, Chats).
                     <SlotHost
                       slot="sidebar.project.leading"
                       exclude={foreignLeadingSections(homeNav)}

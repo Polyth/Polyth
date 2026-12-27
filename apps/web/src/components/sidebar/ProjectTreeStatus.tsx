@@ -6,6 +6,7 @@
 // actions: with a fine pointer the actions take its place on hover or focus.
 // Decorative: the row's button carries ProjectTreeStatusLabel for its
 // accessible name.
+import type { ReactNode } from "react";
 import type { ProjectRailStatus } from "../../sessionStatus.ts";
 import { projectStatusSignal } from "../../sessionStatus.ts";
 import UiIcon from "../ui/Icon.tsx";
@@ -13,9 +14,10 @@ import { TimerIcon } from "../ui/icons.ts";
 import { SealGlyph, sealCountText } from "../StatusSeal.tsx";
 import { projectStatusSummary } from "./ProjectRailStatus.tsx";
 
-export function ProjectTreeStatus({ status }: { status: ProjectRailStatus }) {
+/** `rest`: what the row says while its chats have nothing to tell. */
+export function ProjectTreeStatus({ status, rest }: { status: ProjectRailStatus; rest?: ReactNode }) {
   const { seal, activity, running, unread } = projectStatusSignal(status);
-  if (!seal && !activity && unread === 0) return null;
+  if (!seal && !activity && unread === 0) return rest ? <span className="project-status project-status-rest">{rest}</span> : null;
   const moving = activity === "working" || activity === "reconciling";
   return (
     <span className="project-status" aria-hidden="true">

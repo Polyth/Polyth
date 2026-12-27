@@ -174,9 +174,12 @@ test("calendars: switching an account on sends the whole selection, a failed sav
   } finally { await view.unmount(); }
 });
 
-function fakeScope(coach: string[]) {
+const NavigatorRow = ({ label, current, surface, onClick }: Record<string, unknown>) =>
+  h("button", { type: "button", "aria-current": current ? "page" : undefined, "data-surface": surface, onClick } as never, label as string);
+
+function fakeScope(coach: string[], count = { done: 2, total: 6 }) {
   const calls: string[] = [];
-  const api = { home: async () => ({ today: { count: { done: 2, total: 6 } } }) };
+  const api = { home: async () => ({ today: { count } }) };
   const scope = createCoachScope({
     makeApi: () => api as never,
     openSession: async () => {},
@@ -190,26 +193,57 @@ test("the navigator menu appears only under a Coach project and opens each place
   const { scope } = fakeScope(["life"]);
   const opened: unknown[][] = [];
   const navigation = { openPage: (...args: unknown[]) => { opened.push(args); }, setActiveView: () => {} };
+  const menu = (context: object) => h(NavigatorToday as never, { scope, navigation, ui: { components: { NavigatorRow } }, context } as never);
   try {
-    const other = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "work" } } as never));
-    assert.equal(other.container.querySelector(".coach-link"), null);
+    const other = await mountNode(menu({ projectId: "work" }));
+    assert.equal(other.container.innerHTML, "");
     await other.unmount();
-    const searching = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "life", query: "x" } } as never));
-    assert.equal(searching.container.querySelector(".coach-link"), null, "not while the navigator is filtering");
+    const searching = await mountNode(menu({ projectId: "life", query: "x" }));
+    assert.equal(searching.container.innerHTML, "", "not while the navigator is filtering");
     await searching.unmount();
     const navigated: number[] = [];
-    const mine = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "life", onNavigate: () => navigated.push(opened.length) } } as never));
+    const mine = await mountNode(menu({ projectId: "life", surface: "phone", onNavigate: () => navigated.push(opened.length) }));
     try {
-      const rows = [...mine.container.querySelectorAll<HTMLElement>("nav > button.coach-link")];
+      const rows = [...mine.container.querySelectorAll<HTMLElement>("nav > button")];
       assert.deepEqual(rows.map(text), ["Conversation", "Path", "About me", "Chats"]);
+      assert.ok(rows.every((row) => row.dataset.surface === "phone"), "the row is told where it stands");
       assert.equal(mine.container.querySelector("nav")!.getAttribute("aria-label"), "Coach");
       for (const row of rows) await click(row);
       assert.deepEqual(opened.map((args) => args[0]), Array(4).fill("personal-coach.home"));
       assert.deepEqual(opened.map((args) => args[1]), ["today", "path", "about", "chats"]);
       assert.ok(opened.every((args) => (args[2] as { projectId: string }).projectId === "life"));
       assert.deepEqual(navigated, [1, 2, 3, 4], "onNavigate runs after each openPage");
+      const current = () => rows.filter((row) => row.hasAttribute("aria-current")).map(text);
+      assert.deepEqual(current(), [], "the page is closed");
+      const { place } = scope.entry("life");
+      await act(async () => { place.set("path"); });
+      assert.deepEqual(current(), ["Path"]);
+      await act(async () => { place.set("chats"); });
+      assert.deepEqual(current(), ["Chats"], "one section at a time");
+      await act(async () => { place.set(null); });
+      assert.deepEqual(current(), []);
     } finally { await mine.unmount(); }
   } finally { scope.dispose(); }
+});
+
+test("folded, a Coach project's row says how much of the day is done, and nothing on an empty day", async () => {
+  const folded = (count: { done: number; total: number }, projectId = "life") => {
+    const { scope } = fakeScope(["life"], count);
+    return { scope, node: h(NavigatorToday as never, { scope, navigation: {}, ui: { components: {} }, context: { projectId, folded: true } } as never) };
+  };
+  const cases: Array<[ReturnType<typeof folded>, string]> = [
+    [folded({ done: 1, total: 3 }), "1 of 3"],
+    [folded({ done: 0, total: 0 }), ""],
+    [folded({ done: 1, total: 3 }, "work"), ""],
+  ];
+  for (const [{ scope, node }, said] of cases) {
+    const view = await mountNode(node);
+    try {
+      assert.equal(text(view.container), said);
+      assert.equal(view.container.querySelector("nav, button"), null, "the summary sits inside a button on the phone");
+      if (said) assert.equal(view.container.querySelector('[role="img"]')!.getAttribute("aria-label"), "Today · 1 of 3");
+    } finally { await view.unmount(); scope.dispose(); }
+  }
 });
 
 test("the line above a chat's composer appears only for a chat of a Coach project", async () => {

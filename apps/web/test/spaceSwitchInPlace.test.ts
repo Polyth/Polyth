@@ -120,6 +120,9 @@ const { enterSpaceInPlace } = await import("../src/init.ts");
 const { default: Sidebar } = await import("../src/components/Sidebar.tsx");
 const { default: MobileNavigator } = await import("../src/components/mobile/MobileNavigator.tsx");
 const { startEarlyReads } = await import("@polyth/contracts/early-reads");
+const { registerPage } = await import("../src/pages.ts");
+const { registerProjectTemplate } = await import("../src/projectTemplates.ts");
+const { getExpandedProjects, setExpandedProjects } = await import("../src/expandedProjects.ts");
 
 const MouseEventCtor = (dom as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent;
 const settle = (ms = 30) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
@@ -276,6 +279,79 @@ test("phone: the list keeps its rows across the switch", async () => {
     assert.ok(document.querySelector('.space-zone-project[data-project-id="alpha"] .space-zone-chat[data-session-id="a1"]'), "Home keeps its open project's chat");
   } finally {
     await unmount();
+    shellWidth = 1400;
+  }
+});
+
+/** Work with a project that keeps its own menu (projectNavigator.ts), its fold
+ *  and its chats remembered open, as after a visit. */
+async function bootWithHome(): Promise<() => Promise<void>> {
+  const off = [
+    registerPage({ id: "kit.home", title: "Kit", ownerPackageId: "kit", component: () => null }),
+    registerProjectTemplate({
+      id: "kit.menu", ownerPackageId: "kit", label: () => "Kit", description: () => "", icon: "kit",
+      homePageId: "kit.home", navigator: "home",
+    }),
+  ];
+  const work = PROJECTS.spc_work!;
+  PROJECTS.spc_work = [...work, {
+    ...project("mentor", "spc_work"),
+    composition: { version: 1, directions: [], packageOverrides: {}, template: "kit.menu" },
+  }];
+  CHATS.push(chat("m1", "mentor", 30_000));
+  const unmount = await boot();
+  return async () => {
+    await unmount();
+    PROJECTS.spc_work = work;
+    CHATS.pop();
+    for (const dispose of off) dispose();
+  };
+}
+
+test("tree: another Space's project with its own menu lists no chats, and opens on its page with the menu", async () => {
+  shellWidth = 1400;
+  setSidebarViewMode("tree");
+  const unmount = await bootWithHome();
+  try {
+    await act(async () => { setExpandedProjects(new Set(["alpha", "mentor", "mentor#menu"])); });
+    await settle();
+    assert.equal(openRow("mentor").getAttribute("aria-expanded"), "false", "a menu is not drawn for a closed Space");
+    assert.equal(document.querySelector('.space-zone-chat[data-session-id="m1"]'), null, "nor are the chats it never lists");
+
+    await act(async () => { setExpandedProjects(new Set(["alpha"])); store.activateSession("a1"); });
+    await openAndSettle("mentor");
+    assert.equal(getSpacesState().activeSpaceId, "spc_work");
+    assert.equal(store.getState().activeProjectId, "mentor");
+    assert.equal(store.getState().activeSessionId, null, "not its latest chat");
+    assert.deepEqual(store.getState().activePage, { pageId: "kit.home", resource: null });
+    assert.ok(getExpandedProjects().has("mentor#menu"));
+  } finally {
+    await unmount();
+  }
+});
+
+test("phone: another Space's project with its own menu opens on a tap, New chat on its composer", async () => {
+  shellWidth = 390;
+  const unmount = await bootWithHome();
+  try {
+    await openAndSettle("mentor");
+    assert.equal(getSpacesState().activeSpaceId, "spc_work");
+    assert.deepEqual(store.getState().activePage, { pageId: "kit.home", resource: null });
+    assert.ok(getExpandedProjects().has("mentor#menu"));
+    assert.equal(store.getState().sidebarOpen, false, "the list gives way to the page");
+  } finally {
+    await unmount();
+  }
+  const again = await bootWithHome();
+  try {
+    const plus = document.querySelector('.space-zone-project[data-project-id="mentor"] .mobile-nav-project-action')!;
+    await act(async () => { plus.dispatchEvent(new MouseEventCtor("click", { bubbles: true, detail: 1 })); });
+    for (let i = 0; i < 20 && getSpacesState().switching; i++) await settle(10);
+    await settle();
+    assert.deepEqual(store.getState().activePage, { pageId: "kit.home", resource: "compose" });
+    assert.equal(getExpandedProjects().has("mentor#menu"), false, "only a press on the row opens the menu");
+  } finally {
+    await again();
     shellWidth = 1400;
   }
 });

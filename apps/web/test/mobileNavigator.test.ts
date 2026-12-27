@@ -336,8 +336,8 @@ test("phone navigator shares project sorting and moves projects from the project
   assert.doesNotMatch(source, /mobile-nav-disclosure/);
   assert.match(source, /className="mobile-nav-project-head"/);
   assert.match(source, /data-project-id=\{project\.id\}/);
-  // A project that is an entry into its own page (projectNavigator.ts) does not fold, so it reports no expansion.
-  assert.match(source, /aria-expanded=\{homeNav \? undefined : expanded\}/);
+  // Every project folds and says so, an entry into its own page (projectNavigator.ts) included.
+  assert.match(source, /className="mobile-nav-project-main"\s*aria-expanded=\{expanded\}/);
   // A still press lifts the row, so the press never selects text or opens the
   // system callout; the held project's chats fold while it is up.
   assert.match(css, /\.mobile-nav-project\.is-reorderable > \.mobile-nav-project-head\s*\{[^}]*user-select:\s*none;[^}]*-webkit-touch-callout:\s*none;/s);

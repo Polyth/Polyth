@@ -269,14 +269,14 @@ export default defineWebPackage((host) => () => {
         },
       ],
     }),
-    // The way back to the day: a row under a Coach project in the navigator and
+    // The way back to the day: a menu under a Coach project in the navigator and
     // one line above the composer of its chats (the chat title is hidden by default,
     // so a header phrase was never seen). Both stay empty for any other project.
     host.slots.register({
       id: "personal-coach.navigator-today",
       slot: "sidebar.project.leading",
       order: 5,
-      render: (context) => createElement(NavigatorToday, { scope, navigation: host.navigation, context: context as Record<string, unknown> }),
+      render: (context) => createElement(NavigatorToday, { scope, navigation: host.navigation, ui: host.ui, context: context as Record<string, unknown> }),
     }),
     host.slots.register({
       id: "personal-coach.chat-today",

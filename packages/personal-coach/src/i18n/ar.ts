@@ -199,6 +199,7 @@ export const ar: CoachMessages = {
   "coach.link.chatTitle": "العودة إلى اليوم",
   "coach.day.tickFailed": "تعذّر وضع علامة «تم» على «{title}».",
   "coach.day.todayCount": "اليوم · {done} من {total}",
+  "coach.day.count": "{done} من {total}",
   "coach.day.todayTitle": "اليوم",
   "coach.day.tomorrow": "غدًا",
   "coach.day.undoFailed": "تعذّر التراجع عن «{title}».",

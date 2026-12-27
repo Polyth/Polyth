@@ -199,6 +199,7 @@ export const de: CoachMessages = {
   "coach.link.chatTitle": "Zurück zu heute",
   "coach.day.tickFailed": "„{title}“ konnte nicht als erledigt markiert werden.",
   "coach.day.todayCount": "Heute · {done} von {total}",
+  "coach.day.count": "{done} von {total}",
   "coach.day.todayTitle": "Heute",
   "coach.day.tomorrow": "Morgen",
   "coach.day.undoFailed": "„{title}“ konnte nicht rückgängig gemacht werden.",

@@ -1,5 +1,6 @@
 import type { CoachJourneyApi } from "./journeyApi.ts";
 import { createStandingStream, standingSource, type StandingRequest, type StandingStream } from "@polyth/standing-chat/widgets";
+import { createCoachPlace, type CoachPlace } from "./place.ts";
 import { createCoachTransport, type CoachTransport } from "./scopedTransport.ts";
 import { createCoachClient, type CoachClient } from "./store.ts";
 
@@ -9,6 +10,8 @@ export interface CoachEntry {
   client: CoachClient;
   /** The conversation: it outlives the page, with the reader's place and draft. */
   stream: StandingStream;
+  /** The section of the page in sight. */
+  place: CoachPlace;
 }
 
 /** The standing routes through the coach's own way of asking its server. */
@@ -47,6 +50,7 @@ export function createCoachScope(input: {
         entry = {
           projectId,
           api,
+          place: createCoachPlace(),
           stream: createStandingStream(standingSource(standingRequest((input.makeTransport ?? createCoachTransport)(projectId)), "/api/personal-coach/standing", undefined, { matters: true })),
           client: createCoachClient({
             api,

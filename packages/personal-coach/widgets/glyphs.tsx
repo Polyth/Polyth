@@ -50,17 +50,9 @@ export const BellGlyph = make([
   ["path", { d: "M10.268 21a2 2 0 0 0 3.464 0" }],
   ["path", { d: "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" }],
 ]);
-export const MessageGlyph = make([
-  ["path", { d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" }],
-]);
 export const CircleCheckGlyph = make([
   ["circle", { cx: "12", cy: "12", r: "10" }],
   ["path", { d: "m9 12 2 2 4-4" }],
-]);
-export const TargetGlyph = make([
-  ["circle", { cx: "12", cy: "12", r: "10" }],
-  ["circle", { cx: "12", cy: "12", r: "6" }],
-  ["circle", { cx: "12", cy: "12", r: "2" }],
 ]);
 export const DumbbellGlyph = make([
   ["path", { d: "M6.5 6.5v11" }], ["path", { d: "M17.5 6.5v11" }], ["path", { d: "M3.5 9v6" }],
@@ -92,13 +84,4 @@ export const StartGlyph = make([
 ]);
 export const BookmarkGlyph = make([
   ["path", { d: "M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" }],
-]);
-export const HistoryGlyph = make([
-  ["path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }],
-  ["path", { d: "M3 3v5h5" }],
-  ["path", { d: "M12 7v5l4 2" }],
-]);
-export const PersonGlyph = make([
-  ["path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }],
-  ["circle", { cx: "12", cy: "7", r: "4" }],
 ]);

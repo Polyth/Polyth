@@ -34,7 +34,7 @@ test("every glyph the SDK promises comes from the shell's icon set", () => {
   assert.equal(hostIconSet.FitIcon, icons.ScanIcon, "fit frames the image");
   assert.equal(hostIconSet.ZoomOutIcon, icons.ZoomOutIcon);
   assert.equal(hostIconSet.BackIcon, icons.BackIcon);
-  for (const name of ["Composer", "Dialog", "Switch", "Spinner", "Badge", "MediaViewer", "Notice", "Picker", "SettingsRow", "SettingsSection", "TabPanel"] as const) {
+  for (const name of ["Composer", "Dialog", "Switch", "Spinner", "Badge", "MediaViewer", "NavigatorRow", "Notice", "Picker", "SettingsRow", "SettingsSection", "TabPanel"] as const) {
     assert.ok(hostUiComponents[name], name);
   }
   assert.equal(hostTabIds.panel("tt", "board"), "tt-panel-board");
@@ -69,6 +69,33 @@ test("bound host UI resolves at render time and names a missing part", async () 
     assert.equal(ui.tabIds.tab("a", "b"), "a:b");
     assert.equal(await ui.confirm("Sure?"), true);
     assert.deepEqual(asked, ["Sure?"]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+test("a navigator row is the chat row's own markup on either surface", async () => {
+  const { NavigatorRow } = hostUiComponents;
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  const pressed: string[] = [];
+  const row = (label: string, extra: object) => createElement(NavigatorRow, { key: label, label, onClick: () => { pressed.push(label); }, ...extra });
+  try {
+    await act(async () => {
+      root.render(createElement("div", null, row("Path", { current: true }), row("Chats", {}), row("Phone path", { current: true, surface: "phone" })));
+    });
+    // The classes every theme and look paints the current chat by.
+    const current = container.querySelector(".session-row.active[data-lead=empty] > .session-btn")!;
+    assert.equal(current.getAttribute("aria-current"), "page");
+    assert.equal(current.getAttribute("aria-label"), "Path");
+    assert.equal(container.querySelectorAll(".session-row").length, 2);
+    assert.equal(container.querySelectorAll(".session-row.active").length, 1, "only the page in sight is lit");
+    assert.equal(container.querySelector(".session-row:not(.active) .session-btn")!.getAttribute("aria-current"), null);
+    assert.ok(container.querySelector(".mobile-nav-session-row.is-active[data-lead=empty] > .mobile-nav-session-main[aria-current=page]"));
+    for (const button of container.querySelectorAll("button")) await act(async () => { (button as unknown as HTMLElement).click(); });
+    assert.deepEqual(pressed, ["Path", "Chats", "Phone path"]);
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();

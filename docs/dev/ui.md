@@ -2562,22 +2562,31 @@ Pinned by `apps/web/test/packagePages.test.ts` and `projectSetupFlow.test.ts`.
 **Navigator entry.** A template with `navigator: "home"` (and a registered
 `homePageId` of its own package; `apps/web/src/projectNavigator.ts`) makes its
 project an entry into that page rather than a list of chats, in the phone
-navigator and the desktop tree alike. The project row opens the page (it does
-not fold), under it the navigator draws only the owner package's
-`sidebar.project.leading` contributions (other packages' sections such as
-Agents, the repository chips, pinned rows, folders and chats are left out),
-and every New chat button of that project (the navigators' `startProjectChat`
-and the phone header's `startChatInProject`) opens the page with resource
-`"compose"` (`PROJECT_HOME_COMPOSE`) in place of the new-chat screen, so the
-page decides where the person writes. The `cmd.new` command and its hotkey
-still start a plain chat in the project. Entering the
-project from the wide rail opens the page too. A search lists the project's
+navigator and the desktop tree alike. Under its row folds a menu instead of a
+chat list: only the owner package's `sidebar.project.leading` contributions
+(other packages' sections such as Agents, the repository chips, pinned rows,
+folders and chats are left out). A press on the folded row opens the page and
+the menu; the next one only folds it and leaves the person where they are
+(`pressProjectHome`). The fold has an entry of its own in the open-projects set
+(`projectFoldId`), so entering the project another way (a notice, the rail, New
+chat) never unfolds it, and it starts folded. While it is folded the row draws
+the same contributions with `folded: true`, in the place of the status pills
+when there are none: a short summary such as "1 of 3". Until its package has
+loaded at launch the project shows neither list nor menu (`projectHomePending`);
+a press then enters it, and the page follows with the package.
+A project without an icon of its own shows the template's `mark` where others
+show a folder. Every New chat button of that project (the navigators'
+`startProjectChat` and the phone header's `startChatInProject`) opens the page
+with resource `"compose"` (`PROJECT_HOME_COMPOSE`) in place of the new-chat
+screen, so the page decides where the person writes. The `cmd.new` command and
+its hotkey still start a plain chat in the project. Entering the project from
+the wide rail opens the page too. A search lists the project's
 chats as any other project's, the status pills on the row still count them,
 and the package must keep every chat reachable from its page. A template
 whose page is missing or belongs to another package stays an ordinary
 project, so chats are never stranded. The desktop rail view keeps the project
 card's own click (focus) and shows the same menu in place of the chat list.
-Pinned by `apps/web/test/projectNavigator.test.ts`.
+Pinned by `apps/web/test/projectNavigator.test.ts` and `sidebarFolderMode.test.ts`.
 
 **The window** is `ProjectIdentityStep`: name, colour (`ProjectColorPresets`) and
 icon, all with defaults from `projectIdentity.ts`, so one press is enough: a name
@@ -2978,7 +2987,10 @@ Space switcher: the navigator lists every Space's projects at once
   read-only: a chat or Archived opens in its Space through `switchSpace`.
   On the phone a tap on another Space's project header opens or closes its
   chats, as on the list's own projects; the wide tree's card still enters
-  the project.
+  the project. A project with its own menu (Navigator entry, `navigator:
+  "home"`) lists neither menu nor chats there: on both devices a press on its
+  row opens its Space on its page with the menu, and New chat on the page's
+  composer.
 - **What shows.** Settings → Spaces, "In the navigator": per Space All
   projects / Chosen (a project checklist) / Hide. A preference of this
   device (`polyth.spaces.navigator.v1`, per Space id), never sent to a
@@ -3686,7 +3698,9 @@ in the leading column (spinner, amber shield, red `!`, unread dot), and
 actions open from one menu reached by right
 click, the ⋮ trigger, long press and Shift+F10/ContextMenu. A row that opens a
 package page is current exactly while `store.getSnapshot().activePage` names
-it. The Agents package draws its agents here as a foldable group (see
+it. A row that only names a page is `ui.components.NavigatorRow`: the chat row's
+own markup, so every theme and look marks it as it marks the current chat. The
+Agents package draws its agents here as a foldable group (see
 `docs/dev/architecture.md`, `schedule`).
 A contribution with `meta.navigatorSection` (`NavigatorSectionSlotMeta` in
 `@polyth/web-sdk`: `label`, optional `capability`) is a *section*: the list

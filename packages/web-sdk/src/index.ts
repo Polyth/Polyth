@@ -640,14 +640,22 @@ export interface ProjectTemplateDefinition {
   /** A page registered with `host.pages` by the same package: the project
    * opens on it instead of the new-chat screen. */
   homePageId?: string;
+  /** The package's own sign: one bare `<svg>` in `currentColor`, drawn in
+   * place of the folder wherever a project made from this template has no icon
+   * of its own. */
+  mark?(): ReactNode;
   /** How the navigator lists a project made from this template. `"home"`
    * (needs `homePageId`): the project is an entry into that page, not a list
-   * of chats. Its row opens the page; under it the navigator draws only this
-   * package's `sidebar.project.leading` contributions (other packages'
-   * sections and the chat list are left out, while a search still finds the
-   * project's chats); and New chat opens the page with resource `"compose"`
-   * in place of the new-chat screen, so the page decides where the person
-   * writes. The package keeps every chat reachable from its page. */
+   * of chats. Its row opens the page and unfolds a menu under it, and the next
+   * press folds the menu, which starts folded. The menu is only this package's
+   * `sidebar.project.leading` contributions (other packages' sections and the
+   * chat list are left out, while a search still finds the project's chats);
+   * draw its rows with `ui.components.NavigatorRow`. While the menu is folded
+   * the project's row renders the same contributions with `folded: true` in
+   * their context: answer with a short inline summary, or nothing. New chat
+   * opens the page with resource `"compose"` in place of the new-chat screen,
+   * so the page decides where the person writes. The package keeps every chat
+   * reachable from its page. */
   navigator?: "home";
 }
 
@@ -1674,6 +1682,17 @@ export interface WebSettingsSectionProps {
   children: ReactNode;
 }
 
+/** A row of a navigator section that opens a page, drawn as a chat's row. */
+export interface WebNavigatorRowProps {
+  label: string;
+  /** The page this row opens is in sight: the row takes the current chat's
+   *  mark and `aria-current="page"`. */
+  current?: boolean | undefined;
+  /** The slot context's `surface`. */
+  surface?: "desktop" | "phone" | undefined;
+  onClick(): void;
+}
+
 /** One item of the host media viewer. A missing or `image/*` mime shows an
  *  image; video, audio, PDF and text render inline; anything else is a card
  *  with a download action. */
@@ -2617,6 +2636,7 @@ export interface WebPackageHost {
       SettingsRow?: WebUiComponent<WebSettingsRowProps>;
       SettingsSection?: WebUiComponent<WebSettingsSectionProps>;
       MediaViewer?: WebUiComponent<WebMediaViewerProps>;
+      NavigatorRow?: WebUiComponent<WebNavigatorRowProps>;
     }>;
     /** Action glyph components (see `WEB_ICON_NAMES`). Optional for older
      *  hosts; `icons` keeps the legacy domain marks. */

@@ -1175,6 +1175,14 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   text-align: match-parent;
 }
 
+/* A folded menu's short summary, in the pills' place while there are none. */
+.mobile-nav-project-rest {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-label);
+  font-variant-numeric: tabular-nums;
+}
+
 .mobile-nav-project-rename {
   flex: 1 1 auto;
   min-width: 0;

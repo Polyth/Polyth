@@ -42,7 +42,7 @@ const Panel = ({ children }: { children: ReactNode }) => (
   `TextInput`, `Textarea`, `Checkbox`, `Select`, `EmptyState`, `MarkdownDoc`.
 - **Optional parts** exist on newer hosts only: `TabPanel`, `Dialog`, `Switch`,
   `Spinner`, `Badge`, `Notice`, `Skeleton`, `Icon`, `Picker`, `SettingsRow`,
-  `SettingsSection`, `MediaViewer`, `Composer`, `ComposerNoticeRow`, `FolderPicker`,
+  `SettingsSection`, `MediaViewer`, `Composer`, `ComposerNoticeRow`, `NavigatorRow`, `FolderPicker`,
   `ResourceLink`, `WorkspaceSurfaceHeader`, and `ui.tabIds` / `ui.confirm`
   alongside them.
 - Feature-detect an optional part by reading the raw
@@ -90,6 +90,7 @@ same change.
 | A settings page body | `SettingsSection` + `SettingsRow` | hand-rolled label/control grid |
 | Show files or attachments | `MediaViewer`, `ResourceLink` | an `<img>` lightbox |
 | Write to the package's own agent or thread | `Composer` | a Textarea and Send in a card of your own |
+| A row under a project in the navigator that opens a page | `NavigatorRow` | a button that copies the chat row's measures |
 
 ## Components
 
@@ -366,6 +367,15 @@ offers none.
   turning a mode on neither remounts the picture nor loses its zoom. A mode
   or callback that throws is dropped for that item and logged; the viewer
   stays. The Visual review package's comment mode is the reference.
+
+### NavigatorRow
+
+`label`, `current` (the page it opens is in sight), `surface` (the slot
+context's), `onClick`. One row of a `sidebar.project.leading` menu.
+
+- It is the chat row without its state mark, on the desktop and on the phone:
+  `current` gives it the current chat's plate in every theme and look, and
+  `aria-current="page"`. Wrap the rows in a labelled `<nav>`.
 
 ### MarkdownDoc
 

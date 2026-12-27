@@ -199,6 +199,7 @@ export const zhCN: CoachMessages = {
   "coach.link.chatTitle": "回到今天",
   "coach.day.tickFailed": "无法将“{title}”标记为完成。",
   "coach.day.todayCount": "今天 · {done}/{total}",
+  "coach.day.count": "{done}/{total}",
   "coach.day.todayTitle": "今天",
   "coach.day.tomorrow": "明天",
   "coach.day.undoFailed": "无法撤销“{title}”。",

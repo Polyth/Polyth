@@ -11,6 +11,7 @@ import type { Project, SessionProjection } from "@polyth/contracts";
 import { getLocale, tr } from "../../i18n/index.ts";
 import { formatAppUrl } from "../../router.ts";
 import { useExpandedProjects } from "../../expandedProjects.ts";
+import { projectFoldId, projectHomeNavigator, unfoldProjectHome, useProjectNavigatorVersion } from "../../projectNavigator.ts";
 import { useSpaceActivity } from "../../projectRecency.ts";
 import { resolveSessionStatus } from "../../sessionStatus.ts";
 import { sessionLeadMark } from "../../sessionLead.ts";
@@ -19,7 +20,7 @@ import {
   useProjectOrder, useProjectSortMode, useSessionGrouping, useSessionSortMode, useSidebarViewMode,
 } from "../../sidebarPrefs.ts";
 import { getSpacesState, switchSpace, useSpaces, type SpaceLanding } from "../../spaces.ts";
-import { openArchivedSessions, useStore } from "../../store.ts";
+import { openArchivedSessions, setSidebarOpen, useStore } from "../../store.ts";
 import { ElapsedBadge, LeadMark } from "./SessionList.tsx";
 import {
   navigatorSpaces,
@@ -241,10 +242,14 @@ function PhoneZoneChats({ space, project }: { space: AnySpace; project: Project 
   );
 }
 
-/** Opening a project of a closed Space reads its chats. */
-function useZoneProjectOpen(space: AnySpace, projectId: string): [boolean, () => void] {
+/** Opening a project of a closed Space reads its chats. One with its own menu
+ *  (projectNavigator.ts) lists none, so it never opens here: `enter`. */
+function useZoneProjectOpen(space: AnySpace, project: Project): { open: boolean; toggle: () => void; enter: boolean } {
+  useProjectNavigatorVersion();
+  const projectId = project.id;
+  const enter = projectFoldId(project) !== projectId;
   const [expanded, setExpanded] = useExpandedProjects();
-  const open = expanded.has(projectId);
+  const open = !enter && expanded.has(projectId);
   useEffect(() => { if (open) void readSpaceProjectRows(space.id, projectId); }, [open, projectId, space.id]);
   const toggle = () => setExpanded((current) => {
     const next = new Set(current);
@@ -252,14 +257,22 @@ function useZoneProjectOpen(space: AnySpace, projectId: string): [boolean, () =>
     else next.add(projectId);
     return next;
   });
-  return [open, toggle];
+  return { open, toggle, enter };
 }
+
+/** A press on the row that enters its project: a menu of its own comes open. */
+const enterProject = (space: AnySpace, project: Project): Promise<void> => {
+  unfoldProjectHome(project);
+  return switchSpace(space.id, formatAppUrl(project.id, null));
+};
 
 /** Another Space's project in the tree: the navigator's own project card. */
 function TreeProjectCard({ space, project }: { space: AnySpace; project: Project }) {
   const name = project.name || project.path;
   // The wide tree enters a project it is not in; its open list stays open.
-  const [open] = useZoneProjectOpen(space, project.id);
+  const { open } = useZoneProjectOpen(space, project);
+  // Server storage the person never picked, as in the open Space's tree.
+  const stored = project.personal || projectHomeNavigator(project) !== undefined;
   return (
     <div className="project-tree-node space-zone-project" data-project-id={project.id}>
       <div className="project-card-shell">
@@ -268,14 +281,14 @@ function TreeProjectCard({ space, project }: { space: AnySpace; project: Project
           className="project-card"
           aria-expanded={open}
           aria-description={tr("spaces.zone.openProject", { project: name, space: spaceName(space) })}
-          onClick={(event) => { if (event.detail <= 1) openProject(space, project); }}
+          onClick={(event) => { if (event.detail <= 1) void enterProject(space, project); }}
         >
           <ProjectGlyph project={project} />
           <span className="project-meta">
             <span className="project-name-line">
-              <span className="project-name" data-private="" title={project.personal ? project.name : project.path}>{name}</span>
+              <span className="project-name" data-private="" title={stored ? project.name : project.path}>{name}</span>
             </span>
-            {!project.personal && <span className="project-path">{project.path}</span>}
+            {!stored && <span className="project-path">{project.path}</span>}
           </span>
         </button>
         <span className="project-actions">
@@ -296,8 +309,13 @@ function TreeProjectCard({ space, project }: { space: AnySpace; project: Project
 /** Another Space's project in the phone list: the list's own project header. */
 function PhoneProjectRow({ space, project }: { space: AnySpace; project: Project }) {
   const name = project.name || project.path;
-  // As the phone list's own header: a tap opens or closes the project's chats.
-  const [open, toggle] = useZoneProjectOpen(space, project.id);
+  // As the phone list's own header: a tap opens or closes the project's chats,
+  // or enters a project that has a page and a menu instead.
+  const { open, toggle, enter } = useZoneProjectOpen(space, project);
+  // The list gives way to the page once its Space is open.
+  const enterHome = () => void enterProject(space, project).then(() => {
+    if (getSpacesState().activeSpaceId === space.id) setSidebarOpen(false);
+  });
   return (
     <section className="mobile-nav-project is-after-first space-zone-project" data-project-id={project.id}>
       <div className="mobile-nav-project-head">
@@ -307,7 +325,7 @@ function PhoneProjectRow({ space, project }: { space: AnySpace; project: Project
           className="mobile-nav-project-main"
           aria-expanded={open}
           aria-description={spaceName(space)}
-          onClick={toggle}
+          onClick={enter ? enterHome : toggle}
         >
           <span className="mobile-nav-project-name" dir="auto" data-private="">{name}</span>
         </button>

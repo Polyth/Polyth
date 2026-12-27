@@ -193,11 +193,14 @@ The base (`@polyth/standing-chat`) owns the records, prompt, tools and list;
   (assumed to share the source id), and an account that is gone offers `Remove`. A
   source says how it is only when something is wrong. Loads when opened.
 - **Links into the day** (`widgets/CoachLinks.tsx`): the template is registered with
-  `navigator: "home"`, so a Coach project has its own menu in the navigator instead of the chat list:
-  pressing the project opens the Coach page, New chat writes to the coach, and under the row
-  (`sidebar.project.leading`) a `nav` of four rows (the conversation, Path, About me, earlier chats),
-  each calls `openPage(personal-coach.home, resource, { projectId })` with the resource
-  `today`, `path`, `about`, `chats`. New chat sends `compose` (the composer focused). The resource
+  `navigator: "home"`, so a Coach project has its own menu in the navigator instead of the chat list.
+  It starts folded: the row then says how much of the day is done (`1 of 3`), a press opens the Coach
+  page with the menu, and the next press folds the menu. The menu (`sidebar.project.leading`) is a `nav`
+  of four host rows (`NavigatorRow`: the conversation, Path, About me, earlier chats). Each calls
+  `openPage(personal-coach.home, resource, { projectId })` with the resource
+  `today`, `path`, `about`, `chats`, and the one the page shows is marked: the page says where it stands
+  through the entry's `place` (`widgets/place.ts`). A Coach project without an icon wears the coach's mark.
+  New chat writes to the coach: it sends `compose` (the composer focused). The resource
   is a one-shot intent (`parseCoachIntent`, the same path as notification buttons, so one that
   arrives before the day is loaded waits for it); `week` and `week:<weekId>` bring the reader to that
   week's summary in the conversation. Then the page clears it with `openPage(…, null)`, so the same

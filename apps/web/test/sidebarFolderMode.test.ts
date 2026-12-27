@@ -95,6 +95,9 @@ const { default: Sidebar, PEEK_LEAVE_MS, latestProjectSession } = await import("
 const { default: MobileNavigator } = await import("../src/components/mobile/MobileNavigator.tsx");
 const { default: SessionList } = await import("../src/components/sidebar/SessionList.tsx");
 const { getSidebarLayout, setSidebarLayout, SIDEBAR_RAIL_WIDTH } = await import("../src/sidebarLayout.ts");
+const { registerPage } = await import("../src/pages.ts");
+const { registerProjectTemplate } = await import("../src/projectTemplates.ts");
+const { registerSlot } = await import("../src/slots.ts");
 const { registerWorkbenchProfile } = await import("../src/workbench/profiles.ts");
 const { activateWorkbenchProfile, resetWorkbenchForTest, setWorkbenchProject } = await import("../src/workbench/store.ts");
 const { resetWorkbenchPrefsCache } = await import("../src/workbench/prefs.ts");
@@ -172,6 +175,75 @@ for (const presentation of ["phone", "compact tree", "collapsed rail", "compact 
       shellWidth = 1400;
       setSidebarLayout({ collapsed: false });
       setSidebarViewMode("tree");
+      store.setSidebarOpen(false);
+      store.activateSession(null);
+      localStorage.removeItem("polyth.sidebar.expandedProjects");
+    }
+  });
+}
+
+for (const surface of ["desktop", "phone"] as const) {
+  test(`${surface}: a project with its own menu starts folded, opens with its page and folds without leaving a chat`, async () => {
+    const off = [
+      registerPage({ id: "pkg.home", title: "Home", ownerPackageId: "pkg", component: () => null }),
+      registerProjectTemplate({
+        id: "pkg.life", ownerPackageId: "pkg", label: () => "Life", description: () => "", icon: "target",
+        homePageId: "pkg.home", navigator: "home", mark: () => createElement("svg", { className: "pkg-mark" }),
+      }),
+      registerSlot("sidebar.project.leading", "pkg.menu", (context) => (context.folded
+        ? createElement("i", null, "1 of 3") : createElement("nav", null, "Own menu")), 5, undefined, "pkg"),
+    ];
+    const life: Project = {
+      ...project("life"), path: "/srv/storage/life",
+      composition: { version: 1, directions: [], packageOverrides: {}, template: "pkg.life" },
+    };
+    const phone = surface === "phone";
+    const inChat = () => {
+      store.activateProject("alpha");
+      store.setSessions("alpha", sessionsByProject.alpha!);
+      store.activateSession("a1");
+      store.setSidebarOpen(true);
+    };
+    store.publishProjectList(store.beginProjectListRequest(), [project("alpha"), life]);
+    inChat();
+    // What entering the project used to leave behind: its list counted as open.
+    localStorage.setItem("polyth.sidebar.expandedProjects", '["alpha","life"]');
+    setSidebarViewMode("tree");
+    setSidebarLayout({ collapsed: false });
+    shellWidth = phone ? 390 : 1400;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const row = () => container.querySelector<HTMLElement>('[data-project-id="life"]')!;
+    const name = () => row().querySelector<HTMLButtonElement>(phone ? ".mobile-nav-project-main" : ".project-card")!;
+    try {
+      await act(async () => { root.render(createElement(phone ? MobileNavigator : Sidebar)); });
+      assert.equal(name().getAttribute("aria-expanded"), "false");
+      assert.equal(row().querySelector("nav"), null);
+      assert.match(row().textContent!, /1 of 3/, "folded, the row says the menu's summary");
+      assert.ok(row().querySelector(".project-glyph[data-mark] > .pkg-mark"), "its own sign, not a folder");
+      assert.doesNotMatch(row().outerHTML, /\/srv\/storage/, "server storage is no place the person picked");
+
+      await act(async () => { click(name()); });
+      assert.equal(name().getAttribute("aria-expanded"), "true");
+      assert.match(row().textContent!, /Own menu/);
+      assert.doesNotMatch(row().textContent!, /1 of 3/);
+      assert.equal(store.getState().activePage?.pageId, "pkg.home", "the press opens the page too");
+      assert.equal(store.getState().sidebarOpen, false, "and the drawer gets out of its way");
+
+      await act(async () => { inChat(); });
+      assert.equal(name().getAttribute("aria-expanded"), "true", "the fold is the person's, wherever they go");
+      await act(async () => { click(name()); });
+      assert.equal(name().getAttribute("aria-expanded"), "false");
+      assert.match(row().textContent!, /1 of 3/);
+      assert.equal(store.getState().activePage, null);
+      assert.equal(store.getState().activeSessionId, "a1", "folding leaves the chat open");
+      assert.equal(store.getState().sidebarOpen, true, "and the navigator in place");
+    } finally {
+      await act(async () => { root.unmount(); });
+      container.remove();
+      for (const dispose of off) dispose();
+      shellWidth = 1400;
       store.setSidebarOpen(false);
       store.activateSession(null);
       localStorage.removeItem("polyth.sidebar.expandedProjects");

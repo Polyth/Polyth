@@ -122,6 +122,10 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<{ about: string; text: string } | null>(null);
   const [sheet, setSheet] = useState<SheetId | null>(null);
+  // The navigator's menu marks the section in sight.
+  const here = sheet === "chats" ? "chats" : view;
+  useEffect(() => { entry.place.set(here); }, [entry, here]);
+  useEffect(() => () => entry.place.set(null), [entry]);
   const [facts, setFacts] = useState<KeptFacts>(NO_FACTS);
   const tell = useCallback((about: string, text: string) => setNotice({ about, text }), []);
   const speak = useRef<((text: string) => void) | null>(null);

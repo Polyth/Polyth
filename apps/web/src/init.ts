@@ -50,7 +50,7 @@ import { initPluginBridge } from "./pluginBridge.ts";
 import { installExternalCapabilityDrag } from "./dnd.ts";
 import { reconcilePackage } from "./packages/reconcile.ts";
 import { getPage } from "./pages.ts";
-import { projectHomeNavigator } from "./projectNavigator.ts";
+import { openProjectHome, PROJECT_HOME_COMPOSE, projectHomeNavigator } from "./projectNavigator.ts";
 import type { SessionOrigin } from "./sessionOrigins.ts";
 import { tr } from "./i18n/index.ts";
 import { desktopBridge, onServerHostSurface } from "./desktopBridge.ts";
@@ -1275,11 +1275,12 @@ export async function enterSpaceInPlace(change: SpaceSwitch): Promise<void> {
   const target = link ? parseAppUrl(link.pathname, link.search) : null;
   const projectId = target?.projectId ?? null;
   const sessionId = target?.sessionId ?? null;
+  const known = spaceZoneProjects(change.to);
   // A project click opens its latest chat when a chat was open, as within a
   // Space (Sidebar `enterProject`); that list is read now, beside the projects.
   const wasInChat = store.getState().activeSessionId !== null;
-  const latestWanted = change.landing === "open" && sessionId === null && projectId !== null && wasInChat;
-  const known = spaceZoneProjects(change.to);
+  const latestWanted = change.landing === "open" && sessionId === null && projectId !== null && wasInChat
+    && !projectHomeNavigator(known?.find((project) => project.id === projectId));
   // The server is in the new Space already: plain reads answer from it, and
   // what the launch read ahead belongs to the one being left.
   dropEarlyReads();
@@ -1325,6 +1326,12 @@ export async function enterSpaceInPlace(change: SpaceSwitch): Promise<void> {
     return;
   }
   if (!landed) return;
+  // A project that is an entry into its own page opens on that page, and New
+  // chat in it is that page's composer, as within a Space.
+  if (landed === projectId && openProjectHome(
+    store.getState().projectRegistry.projects.find((project) => project.id === landed),
+    change.landing === "new-chat" ? PROJECT_HOME_COMPOSE : null,
+  )) return;
   if (latestPage && landed === projectId) {
     store.upsertSessions(latestPage.sessions);
     const latest = latestProjectSession(latestPage.sessions, store.getState().projectRegistry.projects, landed);

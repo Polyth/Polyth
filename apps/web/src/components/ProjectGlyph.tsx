@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode } from "react";
+import { useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { Project } from "@polyth/contracts";
 import { Icon } from "../icons.tsx";
 import { tr } from "../i18n/index.ts";
@@ -9,9 +9,10 @@ import {
   projectIconMaskStyle,
   projectIconSvgBlobMaskUrl,
 } from "../projectIconGlyph.ts";
+import { getProjectTemplate, projectTemplatesVersion, subscribeProjectTemplates } from "../projectTemplates.ts";
 
 type ProjectGlyphProps = {
-  project: Pick<Project, "icon" | "color" | "remote">;
+  project: Pick<Project, "icon" | "color" | "remote"> & { composition?: Pick<NonNullable<Project["composition"]>, "template"> | undefined };
   className?: string;
   maskClassName?: string;
   loadingFallback?: ReactNode;
@@ -60,14 +61,18 @@ export default function ProjectGlyph({
 }: ProjectGlyphProps) {
   const icon = project.icon ?? "";
   const showPlaceholder = !icon;
+  // A project without an icon wears its template's sign (Coach), else a folder.
+  useSyncExternalStore(subscribeProjectTemplates, projectTemplatesVersion, projectTemplatesVersion);
+  const mark = showPlaceholder ? getProjectTemplate(project.composition?.template)?.mark?.() : undefined;
 
   return (
     <span
       className={className ? `project-glyph ${className}` : "project-glyph"}
+      data-mark={mark ? "" : undefined}
       style={project.color ? { color: project.color } : undefined}
     >
       {showPlaceholder
-        ? <Icon.files />
+        ? mark ?? <Icon.files />
         : isProjectIconBundledPath(icon) || isProjectIconSvgDataUrl(icon)
           ? <ProjectIconBody icon={icon} loadingFallback={loadingFallback} maskClassName={maskClassName} />
           : isProjectIconRasterDataUrl(icon)

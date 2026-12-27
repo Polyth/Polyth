@@ -1924,6 +1924,13 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   .project-card-shell:has(:focus-visible) > .project-status,
   .project-card-shell:has(.project-actions button[aria-expanded="true"]) > .project-status { opacity: 0; }
 }
+/* A folded menu's short summary, said while the chats have nothing to tell:
+   the size of an action row's own (.sidebar-nav-summary). */
+.project-status-rest {
+  color: var(--muted);
+  font-size: calc(var(--ui-font-size, 14px) * .93);
+  font-variant-numeric: tabular-nums;
+}
 /* Running chats: the session row's ring, and how many when more than one. */
 .project-status-running {
   display: inline-flex;
@@ -1994,6 +2001,9 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   font: 650 var(--nav-project-size)/1 var(--ui-font-family);
 }
 .project-glyph > svg { width: 17px; height: 17px; }
+/* A template's own sign (Coach) is no folder and stays in the text's ink; a
+   project's colour still wins (inline style). */
+.project-glyph[data-mark] { color: var(--text-dim); }
 .project-glyph img { width: 19px; height: 19px; object-fit: contain; }
 .project-glyph-mask { width: 19px; height: 19px; display: block; background: currentColor; -webkit-mask-position: center; -webkit-mask-repeat: no-repeat; -webkit-mask-size: contain; mask-position: center; mask-repeat: no-repeat; mask-size: contain; }
 .project-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }

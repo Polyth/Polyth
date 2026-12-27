@@ -1,17 +1,19 @@
 // How the navigator lists a project made from a template that asked for it
 // (`ProjectTemplateDefinition.navigator: "home"`, @polyth/web-sdk): the project
 // is an entry into its package's page, not a list of chats. Its row opens the
-// page, under it only that package's `sidebar.project.leading` rows show, and
-// New chat opens the page with `PROJECT_HOME_COMPOSE` so the page decides where
-// the person writes. The host never names the package. Kept free of JSX so
-// node:test can import it.
+// page together with its menu (only that package's `sidebar.project.leading`
+// rows), the next press folds the menu, and New chat opens the page with
+// `PROJECT_HOME_COMPOSE` so the page decides where the person writes. The host
+// never names the package. Kept free of JSX so node:test can import it.
 import { useSyncExternalStore } from "react";
 import type { ProjectComposition } from "@polyth/contracts";
+import { getExpandedProjects, setExpandedProjects } from "./expandedProjects.ts";
 import { getPage, pagesVersion, subscribePages } from "./pages.ts";
 import { getProjectTemplate, projectTemplatesVersion, subscribeProjectTemplates } from "./projectTemplates.ts";
 import { newChatOptions } from "./repositoryFilter.ts";
+import { listingClaimsPending, subscribeSessionListing } from "./sessionListing.ts";
 import { listSlots } from "./slots.ts";
-import { getState, openPage, startFreshSession } from "./store.ts";
+import { activateProject, getState, openPage, startFreshSession } from "./store.ts";
 
 /** The page resource New chat opens a home-navigator project with. */
 export const PROJECT_HOME_COMPOSE = "compose";
@@ -51,6 +53,51 @@ export function openProjectHome(project: (TemplateProject & { id: string }) | nu
   return home !== undefined && project != null && openPage(home.pageId, resource, { projectId: project.id });
 }
 
+/** At launch, a project whose template's package has not loaded yet: whether
+ *  it keeps a menu or a list of chats is not known, so neither is shown. */
+export function projectHomePending(project: TemplateProject | null | undefined): boolean {
+  const template = project?.composition?.template;
+  return template !== undefined && listingClaimsPending() && getProjectTemplate(template) === undefined;
+}
+
+/** The entry of the open-projects set (expandedProjects.ts) that keeps a
+ *  project's fold. A home-navigator project has one of its own: entering it
+ *  (the rail, a notice) opens a project's list of chats, but a menu stays
+ *  folded until the person unfolds it. */
+export function projectFoldId(project: TemplateProject & { id: string }): string {
+  return projectHomeNavigator(project) || projectHomePending(project) ? `${project.id}#menu` : project.id;
+}
+
+/** Whether a project's list, or its menu, shows under its row. */
+export function projectShowsOpen(project: TemplateProject & { id: string }, expanded: ReadonlySet<string>): boolean {
+  return expanded.has(projectFoldId(project)) && !projectHomePending(project);
+}
+
+/** A press on the row of a project with its own menu. Folded, it opens the
+ *  page and the menu under the row; open, it only folds the menu and the
+ *  person stays where they are. A project still pending is entered: its page
+ *  comes on screen with its package. Returns whether the press went anywhere,
+ *  so a drawer gets out of the way. */
+export function pressProjectHome(project: TemplateProject & { id: string }): boolean {
+  const fold = projectFoldId(project);
+  const next = new Set(getExpandedProjects());
+  const folds = projectShowsOpen(project, next);
+  if (folds) next.delete(fold);
+  else next.add(fold);
+  setExpandedProjects(next);
+  if (folds) return false;
+  if (openProjectHome(project)) return true;
+  activateProject(project.id);
+  return true;
+}
+
+/** Such a project's row was pressed where its menu cannot show (the group of a
+ *  closed Space): the menu is open once the project is. */
+export function unfoldProjectHome(project: TemplateProject & { id: string }): void {
+  const fold = projectFoldId(project);
+  if (fold !== project.id) setExpandedProjects((current) => (current.has(fold) ? current : new Set(current).add(fold)));
+}
+
 /** New chat from a navigator: the home page's composer for a home-navigator
  *  project, the new-chat screen for every other one. */
 export function startProjectChat(project: ChatProject): void {
@@ -68,14 +115,16 @@ export function startChatInProject(projectId: string): void {
 function subscribe(listener: () => void): () => void {
   const offTemplates = subscribeProjectTemplates(listener);
   const offPages = subscribePages(listener);
-  return () => { offTemplates(); offPages(); };
+  const offLaunch = subscribeSessionListing(listener);
+  return () => { offTemplates(); offPages(); offLaunch(); };
 }
 
 function version(): string {
-  return `${projectTemplatesVersion()}:${pagesVersion()}`;
+  return `${projectTemplatesVersion()}:${pagesVersion()}:${listingClaimsPending()}`;
 }
 
-/** Re-render when a template or a page registers or leaves. */
+/** Re-render when a template or a page registers or leaves, and when the
+ *  launch has heard every package. */
 export function useProjectNavigatorVersion(): string {
   return useSyncExternalStore(subscribe, version, version);
 }

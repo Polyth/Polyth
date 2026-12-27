@@ -199,6 +199,7 @@ export const bg: CoachMessages = {
   "coach.link.chatTitle": "Обратно към днес",
   "coach.day.tickFailed": "„{title}“ не можа да се отбележи като готова.",
   "coach.day.todayCount": "Днес · {done} от {total}",
+  "coach.day.count": "{done} от {total}",
   "coach.day.todayTitle": "Днес",
   "coach.day.tomorrow": "Утре",
   "coach.day.undoFailed": "„{title}“ не можа да се върне.",

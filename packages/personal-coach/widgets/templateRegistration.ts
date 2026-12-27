@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import type { PageComponentProps, WebPackageHost } from "@polyth/web-sdk";
 import { COACH_HOME_PAGE_ID, COACH_TEMPLATE_ID } from "../src/template.ts";
+import { CoachSign } from "./CoachMark.tsx";
 import { t } from "./strings.ts";
 
 type Unregister = () => void;
@@ -30,6 +31,7 @@ export function registerCoachTemplate(
       identityNote: () => t("coach.template.identityNote"),
       composition: { directions: ["wellbeing"], packageOverrides: { "personal-coach": "include" } },
       homePageId: COACH_HOME_PAGE_ID,
+      mark: () => createElement(CoachSign),
       navigator: "home",
     }),
   ];

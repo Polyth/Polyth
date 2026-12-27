@@ -19,7 +19,7 @@ import PinnedSessions from "./sidebar/PinnedSessions.tsx";
 import TeamSection from "./team/TeamSection.tsx";
 import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
-import { openProjectHome, projectHomeNavigator, startProjectChat, useProjectNavigatorVersion } from "../projectNavigator.ts";
+import { foreignLeadingSections, openProjectHome, pressProjectHome, projectHomeNavigator, projectHomePending, projectShowsOpen, startProjectChat, useProjectNavigatorVersion } from "../projectNavigator.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
 import NavigatorListOptions, { type ListOptionToggle } from "./sidebar/NavigatorListOptions.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
@@ -1531,9 +1531,10 @@ export default function Sidebar() {
       );
     }
     // A project with its own menu (projectNavigator.ts): the row opens its
-    // page and the menu under it never folds.
-    const homeNav = effectiveViewMode === "tree" ? projectHomeNavigator(p) : undefined;
-    const listOpen = effectiveViewMode === "tree" ? homeNav !== undefined || expandedTrees.has(p.id) : !railCollapsed || peek !== null;
+    // page and the menu under it, and folds the menu on the next press.
+    const home = projectHomeNavigator(p);
+    const homeNav = effectiveViewMode === "tree" ? home : undefined;
+    const listOpen = effectiveViewMode === "tree" ? projectShowsOpen(p, expandedTrees) : !railCollapsed || peek !== null;
     // The rail view's header sits beside the rail tile, which already shows it.
     const treeStatus = effectiveViewMode === "tree" ? projectStatuses.get(p.id) ?? EMPTY_PROJECT_RAIL_STATUS : null;
     return (
@@ -1544,13 +1545,13 @@ export default function Sidebar() {
         <button
           className={`project-card ${p.id === activeProjectId ? "active" : ""}`}
           aria-current={p.id === activeProjectId ? "true" : undefined}
-          aria-expanded={homeNav ? undefined : listOpen}
+          aria-expanded={listOpen}
           aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
           onContextMenu={(event) => onProjectContextMenu(event, p.id, "card")}
           onClick={(event) => {
-            if (homeNav) {
+            if (homeNav || (effectiveViewMode === "tree" && projectHomePending(p))) {
               // A double-click's second click (the rename gesture) does not act again.
-              if (event.detail <= 1 && openProjectHome(p)) closeDrawer();
+              if (event.detail <= 1 && pressProjectHome(p)) closeDrawer();
             } else if (effectiveViewMode === "tree") clickTreeProject(p.id, event.detail);
             else if (railCollapsed) closePeek();
             else toggleRailProject(p.id, event.detail);
@@ -1571,19 +1572,27 @@ export default function Sidebar() {
           <ProjectGlyph project={p} />
           <span className="project-meta">
             <span className="project-name-line">
-              <span className="project-name" data-private="" title={p.personal ? p.name : p.path}>{p.name || p.path}</span>
+              <span className="project-name" data-private="" title={p.personal || home ? p.name : p.path}>{p.name || p.path}</span>
               {/* An open project's chip row already lists its repositories
                   (and their paths in its tooltips), so the count shows only
                   while the list is closed or replaced by a search. */}
               {(p.repositories?.length ?? 0) > 1 && !(listOpen && query.trim() === "" && filterRepositoriesOf(p).length > 0) && <span className="project-repository-count ui-meta" title={p.repositories!.map((row) => `${row.alias} · ${row.path}`).join("\n")}>{tr("sidebar.repositoryCount", { count: p.repositories!.length })}</span>}
             </span>
-            {/* A personal project's folder is server storage, not a place the
-                person picked; its path would only be noise. */}
-            {!p.personal && <span className="project-path">{p.path}</span>}
+            {/* A personal project's folder (and one with its own page) is server
+                storage, not a place the person picked; its path would only be
+                noise. */}
+            {!p.personal && !home && <span className="project-path">{p.path}</span>}
           </span>
           {treeStatus && <ProjectTreeStatusLabel status={treeStatus} />}
         </button>
-        {treeStatus && <ProjectTreeStatus status={treeStatus} />}
+        {treeStatus && (
+          <ProjectTreeStatus
+            status={treeStatus}
+            {...(homeNav && !listOpen ? {
+              rest: <SlotHost slot="sidebar.project.leading" placed={false} exclude={foreignLeadingSections(homeNav)} context={{ projectId: p.id, placement: "project", folded: true }} />,
+            } : {})}
+          />
+        )}
         <span className="project-actions" data-arrange-control="">
           <button
             className="project-new-session"
@@ -2231,7 +2240,7 @@ export default function Sidebar() {
                 {...(reorderable ? arrange.engine.itemProps(p.id) : {})}
               >
                 {card}
-                {(expandedTrees.has(p.id) || projectHomeNavigator(p) !== undefined) && (
+                {projectShowsOpen(p, expandedTrees) && (
                   <div className="project-tree-sessions" data-arrange-control="">
                     <SessionList
                       projectId={p.id}

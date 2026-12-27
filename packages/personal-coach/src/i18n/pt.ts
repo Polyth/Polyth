@@ -199,6 +199,7 @@ export const pt: CoachMessages = {
   "coach.link.chatTitle": "Voltar a hoje",
   "coach.day.tickFailed": "Não foi possível marcar “{title}” como feita.",
   "coach.day.todayCount": "Hoje · {done} de {total}",
+  "coach.day.count": "{done} de {total}",
   "coach.day.todayTitle": "Hoje",
   "coach.day.tomorrow": "Amanhã",
   "coach.day.undoFailed": "Não foi possível desfazer “{title}”.",

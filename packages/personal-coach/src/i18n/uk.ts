@@ -199,6 +199,7 @@ export const uk: CoachMessages = {
   "coach.link.chatTitle": "Назад до сьогодні",
   "coach.day.tickFailed": "Не вдалося позначити «{title}» виконаним.",
   "coach.day.todayCount": "Сьогодні · {done} з {total}",
+  "coach.day.count": "{done} з {total}",
   "coach.day.todayTitle": "Сьогодні",
   "coach.day.tomorrow": "Завтра",
   "coach.day.undoFailed": "Не вдалося скасувати «{title}».",

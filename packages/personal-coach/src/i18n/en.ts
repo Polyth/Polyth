@@ -201,6 +201,7 @@ export const en = {
   "coach.link.chatTitle": "Back to today",
   "coach.day.tickFailed": "Could not mark “{title}” done.",
   "coach.day.todayCount": "Today · {done} of {total}",
+  "coach.day.count": "{done} of {total}",
   "coach.day.todayTitle": "Today",
   "coach.day.tomorrow": "Tomorrow",
   "coach.day.undoFailed": "Could not undo “{title}”.",
