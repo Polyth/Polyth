@@ -477,6 +477,15 @@ function cloneStreamModel(src: RenderModel, fromIndex: number): RenderModel {
   return model;
 }
 
+/** The same model under a turn its events do not name (`turnBeforeWindow`).
+ *  The replayed model stays as it is, and the copy keeps its change frontier,
+ *  so a streamed chunk still re-derives only the end of the timeline. */
+export function withTurn(src: RenderModel, turn: TurnState): RenderModel {
+  const model = { ...src, turn };
+  frontiers.set(model, modelChangeFrontier(src));
+  return model;
+}
+
 export interface ModelCache {
   /** Render model for exactly this events array. When `events` extends the
    *  last array seen for the session (the common live-append case), only the

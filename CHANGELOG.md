@@ -7,6 +7,16 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — a long turn keeps its Stop
+
+### Fixed
+
+- A chat whose agent had worked for very long in one go could look idle: the
+  composer offered Send instead of Queue and Stop, and the last step looked
+  finished. It now shows the running turn and how long it has been running.
+
+---
+
 ## Unreleased — the chat holds still, then follows
 
 ### Changed

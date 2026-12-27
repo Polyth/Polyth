@@ -40,9 +40,11 @@ export function liveActionOf(model: RenderModel): string {
   const activityLabels = tr("workspace.builtinsurfaces.activityItems").split("|");
   // A started turn with no output yet is waiting on the provider. Say so
   // instead of inventing an activity; anything the log itself names (a task,
-  // a running tool) still comes first.
+  // a running tool) still comes first. A turn older than the loaded events
+  // cannot tell when it first answered, so it never claims that wait.
   const turn = model.turn;
-  const awaitingModel = turn?.status === "working" && turn.startedAt !== undefined && turn.firstOutputAt === undefined;
+  const awaitingModel = turn?.status === "working" && !turn.beforeWindow
+    && turn.startedAt !== undefined && turn.firstOutputAt === undefined;
   return currentActionOf(model)
     ?? (awaitingModel ? tr("workspace.builtinsurfaces.waitingForModel") : undefined)
     ?? activityLabels[latestAssistant?.kind === "assistant" && latestAssistant.text ? 2 : 0]

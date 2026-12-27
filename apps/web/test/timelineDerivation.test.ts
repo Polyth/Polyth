@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SessionEvent } from "@polyth/contracts";
-import { createModelCache, buildModel, type RenderMessage } from "../src/reduce.ts";
+import { createModelCache, buildModel, withTurn, type RenderMessage } from "../src/reduce.ts";
 import { createTimelineDerivation } from "../src/timelineDerivation.ts";
 import { appendEventSegments } from "../src/eventSegments.ts";
 import { groupActivity, mergeThinking, activityGroup, type ActivityGroup, type ActivityItem } from "../src/utils.ts";
@@ -29,6 +29,17 @@ test("steady streaming only visits the changed conversation frontier", () => {
   add("assistant/chunk", { partId: "active", text: "third" });
   derive(cache.get("scaling", events), "collapsed", "grouped", (m) => { visits++; return visible(m); });
   assert.ok(visits <= 4, `visited ${visits} historical messages`);
+
+  // A turn older than the loaded events is laid over the replayed model. It is
+  // the longest kind of turn, so its chunks must stay as cheap.
+  visits = 0;
+  add("assistant/chunk", { partId: "active", text: "fourth" });
+  const replayed = cache.get("scaling", events);
+  const shown = withTurn(replayed, { turnId: "", status: "working", beforeWindow: true });
+  const rows = derive(shown, "collapsed", "grouped", (m) => { visits++; return visible(m); });
+  assert.ok(visits <= 4, `visited ${visits} historical messages under a laid-over turn`);
+  assert.equal(rows.messages.length, 1_002);
+  assert.equal(replayed.turn, null, "the replayed model keeps what its events say");
 });
 
 test("stream frontiers preserve reference replay and all grouping modes, including skipped renders and rewind", () => {

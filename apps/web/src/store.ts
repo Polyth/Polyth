@@ -21,7 +21,8 @@ import type {
   SessionSeed,
 } from "@polyth/contracts";
 import type { SettingsNavigationTarget } from "@polyth/web-sdk";
-import { createModelCache, emptyModel, type PendingPermission, type RenderModel } from "./reduce.ts";
+import { createModelCache, emptyModel, withTurn, type PendingPermission, type RenderModel } from "./reduce.ts";
+import { projectedTurn, turnBeforeWindow } from "./sessionActivity.ts";
 import { isPlaceholderTitle, titleFromPrompt } from "./format.ts";
 import { firstUserText } from "./utils.ts";
 import { applySettingsToDom, loadSettings, saveSettings, type PolythSettings } from "./settings.ts";
@@ -1258,21 +1259,25 @@ export function useActiveModel(): RenderModel {
  *  view companion's, which renders a background session through the same
  *  Timeline. */
 export function useSessionModel(sessionId: string | null): RenderModel {
-  const events = useStore((s) => (sessionId ? s.events[sessionId] : undefined) ?? EMPTY_EVENTS);
+  const events = useStore((s) => (sessionId ? s.events[sessionId] : undefined));
   const autoAccept = useStore((s) =>
     sessionId !== null
     && s.sessions.find((session) => session.id === sessionId)?.autoAccept === true);
   const autoAcceptAll = useStore((s) =>
     sessionId !== null
     && s.sessions.find((session) => session.id === sessionId)?.autoAcceptAll === true);
+  const running = useStore((s) => projectedTurn(s.sessions.find((session) => session.id === sessionId)));
+  const lastTurnAt = useStore((s) => s.sessions.find((session) => session.id === sessionId)?.lastTurnAt);
   return useMemo(() => {
-    const model = reduceSessionModel(sessionId, events);
+    const replayed = reduceSessionModel(sessionId, events ?? EMPTY_EVENTS);
+    const turn = turnBeforeWindow(replayed, events, running, lastTurnAt);
+    const model = turn ? withTurn(replayed, turn) : replayed;
     // The server resolver remains authoritative. This projection guard only
     // prevents an already-hydrated/stale request from flashing while the
     // durable automatic response is being reconciled after toggle/reconnect.
     // A request the policy holds for a person stays visible.
     return modelForAutoAccept(model, { autoAccept, autoAcceptAll });
-  }, [sessionId, events, autoAccept, autoAcceptAll]);
+  }, [sessionId, events, autoAccept, autoAcceptAll, running, lastTurnAt]);
 }
 
 // ---- project registry actions -----------------------------

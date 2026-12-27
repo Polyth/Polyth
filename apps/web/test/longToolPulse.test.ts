@@ -242,6 +242,8 @@ test("a started turn with no output yet waits for the model instead of inventing
   // First output arrived, or the turn has no start time (legacy, copied): the activity fallback.
   assert.equal(liveActionOf(model({ status: "working", startedAt: 100, firstOutputAt: 140 })), "Reading context…");
   assert.equal(liveActionOf(model({ status: "working" })), "Reading context…");
+  // A turn older than the loaded events has answered long ago, out of sight.
+  assert.equal(liveActionOf(model({ status: "working", startedAt: 100, beforeWindow: true })), "Reading context…");
   // What the log itself names always comes first.
   const tasks = { items: [{ id: "t1", text: "Refactor the parser", status: "active" }] };
   assert.equal(liveActionOf(model({ status: "working", startedAt: 100 }, tasks)), "Refactor the parser");

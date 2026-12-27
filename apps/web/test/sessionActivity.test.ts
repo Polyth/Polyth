@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  projectedTurn,
   resolveSessionActivity,
+  turnBeforeWindow,
   type SessionActivitySession,
   type SessionActivityTurn,
 } from "../src/sessionActivity.ts";
+import { buildModel } from "../src/reduce.ts";
+import type { JsonObject, SessionEvent } from "@polyth/contracts";
 
 const oldModel = { providerID: "openai", modelID: "old" };
 const newModel = { providerID: "anthropic", modelID: "new" };
@@ -154,4 +158,55 @@ test("the startup dock names the stage a waiting prompt is in", async () => {
   // A prepared rewind left nothing to replace: the prompt is only being admitted.
   assert.equal(stage({ pendingSend: true, rewindPending: true }), "preparing");
   assert.equal(stage({}), "starting", "admitted, waiting for turn/started");
+});
+
+test("a turn older than the loaded events runs while the projection says so", () => {
+  const log = (firstSeq: number, ...entries: Array<[string, JsonObject]>): SessionEvent[] =>
+    entries.map(([type, data], index) => ({
+      id: `e${firstSeq + index}`, sessionId: "s", seq: firstSeq + index, time: 5_000 + index, type, data, v: 1,
+    }));
+  const work: Array<[string, JsonObject]> = [
+    ["assistant/message", { partId: "a", text: "Still at it." }],
+    ["tool/call", { callId: "c", tool: "bash", input: { command: "ls" } }],
+  ];
+  const running = (events: SessionEvent[] | undefined, projection: Partial<SessionActivitySession>, startedAt?: number) =>
+    turnBeforeWindow(buildModel(events ?? []), events, projectedTurn(session(projection)), startedAt);
+
+  const tail = log(2_101, ...work);
+  assert.deepEqual(running(tail, { status: "working" }, 1_000),
+    { turnId: "", status: "working", beforeWindow: true, startedAt: 1_000 });
+  assert.equal(running(tail, { status: "waiting" })?.status, "working", "a request the running turn waits on keeps it open");
+  assert.equal(running(undefined, { status: "working" })?.status, "working", "nothing is loaded yet to say otherwise");
+
+  for (const status of ["idle", "failed", "reconciling", "unknown", "epoch-pending"] as const) {
+    assert.equal(running(tail, { status }), undefined, `${status} runs nothing`);
+  }
+  assert.equal(running(tail, {
+    status: "working",
+    harnessTransition: {
+      id: "switch", selection: { mode: "pinned", harnessId: "anthropic" }, targetHarnessId: "anthropic",
+      timing: "stop-now", phase: "released",
+      released: { authorityId: "a", generation: 1, backendSessionId: "b" },
+    },
+  }), undefined, "a released runtime runs nothing");
+
+  // The log outranks a projection that lags it.
+  assert.equal(running(log(2_101, ...work, ["turn/stopped", { turnId: "t", reason: "completed" }]), { status: "working" }), undefined);
+  assert.equal(running(log(1, ...work), { status: "working" }), undefined, "the whole log is loaded and names no turn");
+  assert.equal(running([], { status: "working" }), undefined, "an empty log is a whole one");
+  // A chat waits on a subagent's request without running a turn of its own.
+  assert.equal(running(log(2_101, ["subagent/snapshot", { agents: [] }]), { status: "waiting" }), undefined);
+  assert.equal(running(log(2_101, ["user/message", { text: "", keepAlive: true }]), { status: "working" }), undefined,
+    "a keep-alive never shows as the chat's turn");
+});
+
+test("a turn older than the loaded events is named by the projection", () => {
+  const activity = resolveSessionActivity(
+    session({ status: "waiting", resolvedHarnessId: "anthropic", model: newModel }),
+    turn({ status: "working", beforeWindow: true }),
+    [],
+  );
+  assert.equal(activity.working, true);
+  assert.deepEqual(activity.model, newModel);
+  assert.equal(activity.harnessId, "anthropic");
 });

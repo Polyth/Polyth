@@ -5051,6 +5051,18 @@ math in `timelineWindow.test.ts`, and the phone-over-a-slow-link case of
 backfill mounted ~140 rows under the reader), and in most runs a row also
 glided 800–2,000 px across the rows still in place, text drawn over text.
 
+**A turn longer than the loaded events:** one agent turn can outgrow the whole
+window, and then its `turn/started` is not loaded and the replay knows no turn.
+`useSessionModel` lays the turn the projection reports over the model
+(`turnBeforeWindow` in `sessionActivity.ts`, `TurnState.beforeWindow`): that it
+runs and since when, nothing more. A turn boundary among the loaded events
+always outranks the projection, which can lag the log, and a `waiting` chat
+needs agent output in the window, because it can also wait with no turn of its
+own. Read `model.turn` from `useSessionModel` / `useActiveModel`;
+`reduceSessionModel` is the bare replay. Without this the composer offered Send
+over a running turn, with no Stop and no queue, and the last action block looked
+finished. Pinned by `composerLongTurn.test.ts` and `sessionActivity.test.ts`.
+
 **A finger owns the scroll:** from touchstart until the glide has come to rest
 (`touchActive` in `Timeline.tsx`), nothing writes `scrollTop`. Touch WebKit
 scrolls off the main thread, so a write under a gesture is dropped, stops the

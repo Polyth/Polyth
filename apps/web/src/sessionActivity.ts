@@ -1,5 +1,5 @@
-import type { HarnessSelection, ModelRef, SessionProjection } from "@polyth/contracts";
-import type { TurnState } from "./reduce.ts";
+import type { HarnessSelection, ModelRef, SessionEvent, SessionProjection } from "@polyth/contracts";
+import type { RenderModel, TurnState } from "./reduce.ts";
 
 /** The presentation-only prompt state needed to resolve the activity dock. */
 interface PendingActivitySend {
@@ -15,7 +15,7 @@ export type SessionActivitySession = Pick<
 
 export type SessionActivityTurn = Pick<
   TurnState,
-  "status" | "model" | "harnessId" | "runtimeLegId"
+  "status" | "model" | "harnessId" | "runtimeLegId" | "beforeWindow"
 >;
 
 interface SessionActivityState {
@@ -35,6 +35,50 @@ const sameIdentityOrUnknown = (expected: string | undefined, actual: string | un
 
 function pinnedHarnessId(selection: HarnessSelection | undefined): string | undefined {
   return selection?.mode === "pinned" ? selection.harnessId : undefined;
+}
+
+/** The old runtime let the chat go and the next one has not taken it yet, so
+ *  no turn runs whatever an earlier projection or event says. */
+function runtimeHandedOff(
+  session: Pick<SessionProjection, "status" | "harnessTransition"> | null | undefined,
+): boolean {
+  const phase = session?.harnessTransition?.phase;
+  return session?.status === "epoch-pending" || phase === "released" || phase === "failed";
+}
+
+/** What the projection says of a running turn. The server keeps it from the
+ *  whole log, so it also speaks for events this client has not loaded. */
+export function projectedTurn(
+  session: Pick<SessionProjection, "status" | "harnessTransition"> | null | undefined,
+): "working" | "waiting" | undefined {
+  if (runtimeHandedOff(session)) return undefined;
+  return session?.status === "working" || session?.status === "waiting" ? session.status : undefined;
+}
+
+/**
+ * The running turn whose `turn/started` lies before the loaded events.
+ *
+ * A chat holds only the newest part of its log, and one long turn outgrows it.
+ * The replay then knows no turn at all, and a busy chat read as idle: Send in
+ * place of Queue and Stop, an answer footer over work still under way. The
+ * projection fills that one gap. A turn boundary among the loaded events always
+ * outranks it, because the projection can lag the log.
+ */
+export function turnBeforeWindow(
+  model: Pick<RenderModel, "turn" | "keepAliveTurn" | "messages">,
+  /** Undefined until the chat's first events arrive. */
+  events: readonly Pick<SessionEvent, "seq">[] | undefined,
+  projected: ReturnType<typeof projectedTurn>,
+  startedAt?: number,
+): TurnState | undefined {
+  if (!projected || model.turn || model.keepAliveTurn) return undefined;
+  const wholeLog = events !== undefined && (events[0]?.seq ?? 1) <= 1;
+  if (wholeLog) return undefined;
+  // A chat also waits with no turn running (a subagent's request, a question
+  // left open). Agent output with no stop after it proves that one is.
+  if (projected === "waiting"
+    && !model.messages.some((message) => message.kind === "assistant" || message.kind === "tool")) return undefined;
+  return { turnId: "", status: "working", beforeWindow: true, ...(startedAt === undefined ? {} : { startedAt }) };
 }
 
 /**
@@ -97,9 +141,7 @@ export function resolveSessionActivity(
 ): SessionActivityState {
   const pendingSend = pendingSends.at(-1);
   const transition = session?.harnessTransition;
-  const runtimeHandoff = session?.status === "epoch-pending"
-    || transition?.phase === "released"
-    || transition?.phase === "failed";
+  const runtimeHandoff = runtimeHandedOff(session);
 
   // A turn is current only while its runtime leg still owns the projection.
   // Missing identity fields remain compatible with legacy events, but once a
@@ -124,11 +166,13 @@ export function resolveSessionActivity(
 
   // A submitted selection is the freshest user intent. Once it retires, a
   // current turn's own model wins; importantly, an Auto turn with no model
-  // must not fall back to the previous projection model. Before turn hydration
-  // the canonical working projection is the safe source instead.
+  // must not fall back to the previous projection model. Before turn hydration,
+  // or for a turn older than the loaded events, the canonical projection is the
+  // safe source instead.
+  const turnNamesModel = currentTurnWorking && !turn?.beforeWindow;
   const model = pendingSend?.model
-    ?? (currentTurnWorking ? turn?.model : undefined)
-    ?? (projectionWorking && !currentTurnWorking ? session?.model : undefined);
+    ?? (turnNamesModel ? turn?.model : undefined)
+    ?? (working && !turnNamesModel ? session?.model : undefined);
 
   return {
     working,

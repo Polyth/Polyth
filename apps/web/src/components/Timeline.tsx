@@ -4135,11 +4135,14 @@ export default function Timeline({
   const latestRowId = liveId(shownRows[shownRows.length - 1]?.id);
   const latestAssistantId = liveId([...shownRows].reverse().find((row) => row.kind === "assistant")?.id);
   const latestActivity = shownRows.findLast((row) => row.kind === "activity");
-  const turnStart = sessionEvents.findLast((event) => event.type === "turn/started");
+  // Every loaded row belongs to a turn that began before them.
+  const turnStartSeq = turn?.beforeWindow
+    ? 0
+    : sessionEvents.findLast((event) => event.type === "turn/started")?.seq;
   // A new turn must not reactivate the previous turn's last block. Use event
   // order, not wall-clock timestamps, which can tie or move backwards.
   const currentActivityId = latestActivity?.kind === "activity"
-    && latestActivity.items.some((item) => item.eventSeq > (turnStart?.seq ?? Infinity))
+    && latestActivity.items.some((item) => item.eventSeq > (turnStartSeq ?? Infinity))
       ? latestActivity.id : undefined;
   const currentActivityState: RunSummaryState | undefined = turnWorking
     ? pendingQuestion || pendingPermission || pendingSecret ? "waiting" : "active"
@@ -4962,7 +4965,7 @@ export default function Timeline({
                 // thinking state; every row displays the received text directly.
                 // A new turn must not revive a partial answer an earlier one left.
                 live={r.kind === "assistant" && turnWorking && r.id === latestAssistantId
-                  && (r.finalized || r.eventSeq > (turnStart?.seq ?? -1))}
+                  && (r.finalized || r.eventSeq > (turnStartSeq ?? -1))}
                 entering={r.id === latestRowId}
                 terminal={r.kind === "assistant" && terminalAnswers.has(r.eventSeq)}
                 progress={r.kind === "assistant" && !askedTexts.has(r.id) && nextRowIsActivity(chronologicalRows, index)}

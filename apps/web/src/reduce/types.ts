@@ -453,6 +453,10 @@ export interface TurnState {
    *  final message or a tool call. `firstOutputAt - startedAt` is the
    *  turn's time to first token. */
   firstOutputAt?: number;
+  /** The turn began before the loaded events, so only the session projection
+   *  says it runs (`turnBeforeWindow`). It names no id, model, harness or first
+   *  output; every loaded row belongs to it. Never set by a replay. */
+  beforeWindow?: true;
   /** This turn's own usage, separate from lifetime totals — a branch child
    *  must not combine inherited totals with a zero-duration pseudo-turn. */
   usage?: { tokens: TokenUsage; cost: number };
