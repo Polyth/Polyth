@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { watchEventLoopStalls, type EventLoopStall } from "../src/eventLoopStall.ts";
+import { describeStallCost, parseMachineSteal, parseRunQueueWait } from "../src/stallCost.ts";
 import { describeRecording, startStallRecorder, type RecordedProfile } from "../src/stallRecorder.ts";
 
 const busyWait = (ms: number): void => {
@@ -23,6 +24,56 @@ test("a blocked event loop is reported once it runs again", async () => {
   } finally {
     stop();
   }
+});
+
+/** Block without computing, as a synchronous call or a slow disk does. */
+const sleepSync = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+test("a stall says how much of it the thread really ran", async () => {
+  const stalls: EventLoopStall[] = [];
+  const stop = watchEventLoopStalls({ sampleMs: 20, warnMs: 150, report: (stall) => stalls.push(stall) });
+  try {
+    await tick(50);
+    sleepSync(400);
+    await tick(60);
+    busyWait(400);
+    await tick(60);
+    assert.equal(stalls.length, 2);
+    const [slept, computed] = stalls.map((stall) => stall.cost!.cpuMs);
+    // Bounds are loose: a loaded test machine gives a busy thread less.
+    assert.ok(slept! < 100, `a sleeping thread ran ${slept}ms`);
+    assert.ok(computed! > slept!, `a computing thread ran ${computed}ms`);
+  } finally {
+    stop();
+  }
+});
+
+test("a stall's cost tells slow code from a machine that did not run it", () => {
+  assert.equal(
+    describeStallCost(4_000, { cpuMs: 3_900, queuedMs: 60, stolenMs: 0 }),
+    "ran 3.9s, queued 0.1s for a processor, 0.0s taken by the VM host: slow code",
+  );
+  // 2026-12-26: 63 s in which the server was runnable and got next to nothing.
+  assert.equal(
+    describeStallCost(63_000, { cpuMs: 2_000, queuedMs: 14_000, stolenMs: 45_000 }),
+    "ran 2.0s, queued 14.0s for a processor, 45.0s taken by the VM host: the machine did not run it",
+  );
+  assert.equal(
+    describeStallCost(20_000, { cpuMs: 300, queuedMs: 200, stolenMs: 100 }),
+    "ran 0.3s, queued 0.2s for a processor, 0.1s taken by the VM host: it waited (disk, swap, a synchronous call or a paused process)",
+  );
+  // Where the system has no such counters, only what is known is said.
+  assert.equal(describeStallCost(4_000, { cpuMs: 3_000 }), "ran 3.0s: slow code");
+  assert.equal(describeStallCost(4_000, { cpuMs: 100 }), "ran 0.1s: not slow code");
+});
+
+test("the kernel's counters are read in milliseconds", () => {
+  assert.equal(parseRunQueueWait("578453705680 416220548720 1340649\n"), 416_220.54872);
+  assert.equal(parseRunQueueWait(""), undefined);
+  assert.equal(parseMachineSteal("cpu  233610944 3940927 86827200 1758297336 13026868 0 4669868 6196582 0 0\ncpu0 1 1 1 1 1 1 1 9 0 0\n"), 61_965_820);
+  assert.equal(parseMachineSteal("intr 5"), undefined);
 });
 
 test("the disposer stops sampling", async () => {

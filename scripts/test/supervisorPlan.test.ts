@@ -19,9 +19,11 @@ import {
   mergeActions,
   nextLiveness,
   parseSupervisorArgs,
+  parseThreadReading,
   planForPaths,
   restartDelay,
   type ProbeOutcome,
+  type ThreadReading,
 } from "../supervisorPlan.ts";
 
 test("server sources restart without a build", () => {
@@ -188,6 +190,60 @@ test("timeouts spanning the window after a response mean wedged", () => {
   assert.equal(wedgedAt, 12);
   const timeouts = 12;
   assert.ok((timeouts - 1) * LIVENESS_PROBE_INTERVAL_MS + LIVENESS_PROBE_TIMEOUT_MS >= 60_000);
+});
+
+/** Probes that all time out, with what the server's main thread did in each
+ *  second: its state and how much of the second it ran. */
+function runStarved(seconds: number, thread: (second: number) => { state: "R" | "S" | "D"; ran: number }) {
+  let state = nextLiveness(INITIAL_LIVENESS, "response", -1_000, 60_000).state;
+  let ranMs = 5_000;
+  const readings = Array.from({ length: seconds + 1 }, (_, second): ThreadReading => {
+    const now = thread(second);
+    ranMs += now.ran * 1_000;
+    return { at: second * 1_000, runnable: now.state === "R", ranMs };
+  });
+  for (let second = 0; second + 5 <= seconds; second += 5) {
+    const verdict = nextLiveness(state, "timeout", second * 1_000, 60_000, [readings[second]!, readings[second + 5]!]);
+    state = verdict.state;
+    if (verdict.wedged) return { killedAt: second + 5, state };
+  }
+  return { killedAt: null, state };
+}
+
+test("a server that only waits for a processor is not wedged", () => {
+  // 2026-12-26: silent for 63 s, runnable all along, and it ran for about 3 s.
+  assert.equal(runStarved(65, () => ({ state: "R", ran: 0.05 })).killedAt, null);
+  assert.equal(runStarved(600, () => ({ state: "R", ran: 0 })).killedAt, null);
+});
+
+test("a server that ran, slept or hung without answering is still wedged after the window", () => {
+  assert.equal(runStarved(300, () => ({ state: "R", ran: 1 })).killedAt, 60, "an endless loop");
+  assert.equal(runStarved(300, () => ({ state: "S", ran: 0 })).killedAt, 60, "a deadlock");
+  assert.equal(runStarved(300, () => ({ state: "D", ran: 0 })).killedAt, 60, "a dead disk");
+});
+
+test("an endless loop on a busy machine is wedged once it has run for the whole window", () => {
+  assert.equal(runStarved(300, () => ({ state: "R", ran: 0.5 })).killedAt, 120);
+});
+
+test("starvation before a hang buys no time after it", () => {
+  assert.equal(runStarved(300, (second) => second <= 40 ? { state: "R", ran: 0 } : { state: "S", ran: 0 }).killedAt, 100);
+});
+
+test("an answer forgets the starvation before it", () => {
+  const { state } = runStarved(50, () => ({ state: "R", ran: 0 }));
+  assert.ok(state.starvedMs > 0);
+  assert.deepEqual(nextLiveness(state, "response", 50_000, 60_000).state, { ...INITIAL_LIVENESS, armed: true });
+});
+
+test("a thread's state and processor time are read from /proc", () => {
+  const stat = (name: string, state: string, user: number, system: number) =>
+    `2189123 (${name}) ${state} 1 2189123 2189123 0 -1 4194560 1 2 3 4 ${user} ${system} 7 8 20 0 40 0 99 1 2`;
+  assert.deepEqual(parseThreadReading(stat("node", "R", 45_708, 12_030), 9), { at: 9, runnable: true, ranMs: 577_380 });
+  assert.deepEqual(parseThreadReading(stat("a) S (b", "D", 1, 0), 9), { at: 9, runnable: false, ranMs: 10 });
+  // Without a working counter an endless loop would look starved for ever.
+  assert.equal(parseThreadReading(stat("node", "R", 0, 0), 9), undefined);
+  assert.equal(parseThreadReading("", 9), undefined);
 });
 
 test("a stall that recovers inside the window resets the clock", () => {

@@ -7,10 +7,14 @@
  * this records the stall once the loop runs again, so a stall that recovers on
  * its own (or one the supervisor's liveness watchdog kills) leaves evidence.
  *
+ * Every report says whether the thread was computing, waiting or not run at all
+ * (stallCost.ts), so a starved server is not taken for slow code.
+ *
  * With `record` on, the report also names the code that held the loop
  * (stallRecorder.ts), and shorter stalls and long busy stretches count too.
  */
 import { performance } from "node:perf_hooks";
+import { createStallMeter, describeStallCost, type StallCost } from "./stallCost.ts";
 import { startStallRecorder, type StallRecorder } from "./stallRecorder.ts";
 
 /** Timer cadence; the expected wake-up time is measured against it. */
@@ -30,6 +34,8 @@ export interface EventLoopStall {
   blockedMs: number;
   /** When the loop ran again. */
   endedAt: number;
+  /** What the thread got from the machine meanwhile. */
+  cost?: StallCost;
   /** The call path that held it, while recording. */
   where?: string;
 }
@@ -50,6 +56,7 @@ export function defaultStallReport(stall: EventLoopStall): void {
   console.warn(
     `[polyth] event loop blocked for ${(stall.blockedMs / 1000).toFixed(1)}s`
       + ` (resumed ${new Date(stall.endedAt).toISOString()}, rss=${mb(memory.rss)}MB heapUsed=${mb(memory.heapUsed)}MB)`
+      + (stall.cost ? ` ${describeStallCost(stall.blockedMs, stall.cost)}` : "")
       + (stall.where ? `\n[polyth] held by ${stall.where}` : ""),
   );
 }
@@ -91,13 +98,15 @@ export function watchEventLoopStalls(options: EventLoopStallWatchOptions = {}): 
     if (where) console.warn(`[polyth] event loop busy for ${(lastedMs / 1000).toFixed(1)}s, held by ${where}`);
   };
 
+  const meter = createStallMeter();
   let expected = now() + sampleMs;
   const timer = setInterval(() => {
     const current = now();
     const blockedMs = current - expected;
+    const cost = meter();
     if (blockedMs >= (options.warnMs ?? (recorder ? RECORDED_WARN_MS : STALL_WARN_MS))) {
       const where = recorder?.read(blockedMs);
-      report({ blockedMs, endedAt: current, ...(where ? { where } : {}) });
+      report({ blockedMs, endedAt: current, cost, ...(where ? { where } : {}) });
     }
     if (recorder) reportBusyStretch(current, blockedMs);
     if (current - askedAt >= RECORD_POLL_MS) followRecordSwitch();

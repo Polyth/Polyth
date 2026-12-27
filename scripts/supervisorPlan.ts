@@ -301,6 +301,12 @@ export function restartDelay(exit: { clean: boolean; stable: boolean; attempt: n
 // not. It keeps its PID and its listening socket, the kernel still accepts
 // connections, and nothing answers. The watchdog probes /api/health and treats
 // a server that has stopped answering for a whole window as wedged.
+//
+// The window counts only time in which the server could have answered. On an
+// overloaded machine, or a virtual one whose host takes its processors away, a
+// healthy server is ready to run and is not run; killing it cuts every turn and
+// its restart needs the same processor. A server that runs without answering,
+// or sleeps, gets no such credit.
 
 /** How often the supervisor probes the server. */
 export const LIVENESS_PROBE_INTERVAL_MS = 5_000;
@@ -319,26 +325,76 @@ export interface LivenessState {
   armed: boolean;
   /** Start of the current uninterrupted run of timed-out probes. */
   unresponsiveSince: number | null;
+  /** How much of that run the server was ready to run and was not run. */
+  starvedMs: number;
+  lastReading: ThreadReading | null;
 }
 
-export const INITIAL_LIVENESS: LivenessState = { armed: false, unresponsiveSince: null };
+export const INITIAL_LIVENESS: LivenessState = {
+  armed: false,
+  unresponsiveSince: null,
+  starvedMs: 0,
+  lastReading: null,
+};
+
+/** One look at the server's main thread. */
+export interface ThreadReading {
+  at: number;
+  /** Running, or queued for a processor; not asleep and not waiting for a disk. */
+  runnable: boolean;
+  /** Processor time it has used since it started. */
+  ranMs: number;
+}
+
+/** /proc counts processor time in ticks of 1/100 s on every Linux Node runs on. */
+const PROC_TICK_MS = 10;
+
+/** Reads `/proc/<pid>/task/<tid>/stat`. The kernel's own count of time spent
+ * queued (`schedstat`) is no use here: it grows only once the wait is over. */
+export function parseThreadReading(stat: string, at: number): ThreadReading | undefined {
+  // The command name stands in parentheses and may hold spaces and parentheses.
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  const ranMs = (Number(fields[11]) + Number(fields[12])) * PROC_TICK_MS;
+  // A server that answered has run. A system that does not count it would make
+  // an endless loop look starved, and it would never be stopped.
+  if (!(ranMs > 0)) return undefined;
+  return { at, runnable: fields[0] === "R", ranMs };
+}
+
+/** Time between two looks in which the thread was ready and not run. */
+function starvedBetween(before: ThreadReading, after: ThreadReading): number {
+  if (!before.runnable || !after.runnable) return 0;
+  return Math.max(0, after.at - before.at - (after.ranMs - before.ranMs));
+}
 
 /** Fold one probe outcome into the state; `wedged` once timeouts have spanned
- * the whole window. */
+ * the whole window, not counting time the server was starved of a processor.
+ * `readings` are the looks taken around this probe, oldest first; without them
+ * (not Linux) all time counts. */
 export function nextLiveness(
   state: LivenessState,
   outcome: ProbeOutcome,
   startedAt: number,
   windowMs: number,
+  readings: readonly ThreadReading[] = [],
 ): { state: LivenessState; wedged: boolean; stalledMs: number } {
-  if (outcome === "response") return { state: { armed: true, unresponsiveSince: null }, wedged: false, stalledMs: 0 };
+  if (outcome === "response") return { state: { ...INITIAL_LIVENESS, armed: true }, wedged: false, stalledMs: 0 };
   if (outcome === "unreachable" || !state.armed) {
-    return { state: { armed: state.armed, unresponsiveSince: null }, wedged: false, stalledMs: 0 };
+    return { state: { ...INITIAL_LIVENESS, armed: state.armed }, wedged: false, stalledMs: 0 };
   }
   const since = state.unresponsiveSince ?? startedAt;
   // Measured to the end of this probe: the window is how long nothing answered.
   const stalledMs = startedAt + LIVENESS_PROBE_TIMEOUT_MS - since;
-  return { state: { armed: true, unresponsiveSince: since }, wedged: stalledMs >= windowMs, stalledMs };
+  let { starvedMs, lastReading } = state;
+  for (const reading of readings) {
+    if (lastReading) starvedMs += starvedBetween(lastReading, reading);
+    lastReading = reading;
+  }
+  return {
+    state: { armed: true, unresponsiveSince: since, starvedMs, lastReading },
+    wedged: stalledMs - starvedMs >= windowMs,
+    stalledMs,
+  };
 }
 
 /** Where to probe: the bound host unless it is a wildcard. */
@@ -451,7 +507,9 @@ Flags
   --grace=<ms>            SIGTERM → SIGKILL grace period (default: 30000)
   --max-crashes=<n>       fast crashes before staying down (default: 5)
   --liveness=<sec>|off    kill and restart a server that answered before but has
-                          left /api/health unanswered this long (default: 60)
+                          left /api/health unanswered this long (default: 60);
+                          on Linux, time it was ready to run but got no
+                          processor does not count
   --no-initial-build      start the server without building first
   -h, --help              show this help
 

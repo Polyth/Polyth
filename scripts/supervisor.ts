@@ -9,7 +9,7 @@
 // apps/web/src needs an esbuild pass. See scripts/supervisorPlan.ts for the
 // full mapping.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, statSync, watch, type Dirent, type FSWatcher } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, watch, type Dirent, type FSWatcher } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 import { relative, resolve, sep } from "node:path";
@@ -26,12 +26,14 @@ import {
   mergeActions,
   nextLiveness,
   parseSupervisorArgs,
+  parseThreadReading,
   planForPaths,
   restartDelay,
   USAGE,
   type ChangeAction,
   type LivenessState,
   type ProbeOutcome,
+  type ThreadReading,
 } from "./supervisorPlan.ts";
 
 const parsed = parseSupervisorArgs(process.argv.slice(2));
@@ -136,6 +138,7 @@ function startServer(): void {
   child = started;
   childStartedAt = Date.now();
   liveness = INITIAL_LIVENESS;
+  starvationLogged = false;
   log(`server started (pid ${started.pid ?? "?"})`);
 
   started.once("error", (error) => {
@@ -213,6 +216,17 @@ const probeHost = livenessProbeHost(process.env.HOST);
 let liveness: LivenessState = INITIAL_LIVENESS;
 let livenessTimer: NodeJS.Timeout | null = null;
 let probing = false;
+/** Said once per silence: the server is starved, so it is left alone. */
+let starvationLogged = false;
+
+/** The server's main thread now; undefined where /proc has no such file. */
+function readServerThread(pid: number): ThreadReading | undefined {
+  try {
+    return parseThreadReading(readFileSync(`/proc/${pid}/task/${pid}/stat`, "utf8"), Date.now());
+  } catch {
+    return undefined;
+  }
+}
 
 /** Any HTTP response counts as alive: the status says nothing about whether
  * the event loop is running, the response itself does. */
@@ -245,14 +259,24 @@ async function checkLiveness(): Promise<void> {
   probing = true;
   try {
     const startedAt = Date.now();
+    const before = readServerThread(target.pid);
     const outcome = await probeHealth();
     // The child may have exited or been replaced while the probe waited.
     if (target !== child || stopping || shuttingDown) return;
     const wasArmed = liveness.armed;
-    const verdict = nextLiveness(liveness, outcome, startedAt, windowMs);
+    const after = outcome === "timeout" ? readServerThread(target.pid) : undefined;
+    const readings = [before, after].filter((reading) => reading !== undefined);
+    const verdict = nextLiveness(liveness, outcome, startedAt, windowMs, readings);
     liveness = verdict.state;
+    if (outcome === "response") starvationLogged = false;
     if (!wasArmed && liveness.armed) log(`server answering on ${probeHost}:${port} — liveness watchdog armed (${windowMs / 1000}s)`);
-    if (!verdict.wedged) return;
+    if (!verdict.wedged) {
+      if (verdict.stalledMs >= windowMs && !starvationLogged) {
+        starvationLogged = true;
+        log(`server unresponsive for ${Math.round(verdict.stalledMs / 1000)}s (pid ${target.pid}), but for ${Math.round(liveness.starvedMs / 1000)}s of that the machine gave it no processor — not restarting it`);
+      }
+      return;
+    }
     // A blocked event loop never runs a SIGTERM handler, so a graceful stop
     // cannot work. SIGKILL only the server PID — the same thing as a crash:
     // owned runtimes keep their own containment and the next boot reconciles

@@ -542,8 +542,15 @@ or trace before the frame probe; its startup stalls a frame by ~350 ms.
 
 ## Live server profile
 
-`[polyth] event loop blocked for N s` says how long, not why. To name the
-cause, create an empty file `<data>/diagnostics/record-stalls`. Within 30 s the
+`[polyth] event loop blocked for N s` ends with what the main thread got
+meanwhile (`packages/server/src/stallCost.ts`): time it ran, time it queued for
+a processor, time the VM's host took (summed over all processors), and which of
+them explains the stall. Read that first: only `slow code` is worth a search in
+this repository. `the machine did not run it` means load or steal on the host
+(`sar -P ALL`), and `it waited` means disk, swap, a synchronous call or a
+paused process. The two waits are counted on Linux only.
+
+To name slow code, create an empty file `<data>/diagnostics/record-stalls`. Within 30 s the
 server starts sampling its own main thread every 20 ms
 (`packages/server/src/stallRecorder.ts`), and every stall of 0.4 s or more and
 every stretch of 3 s or more without idle time gets a `held by <call path>`
