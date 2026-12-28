@@ -5,10 +5,14 @@ struct TalkBar<More: View>: View {
     @Environment(AppModel.self) private var app
     /// Nil: nothing can be said here.
     let to: Listener?
+    /// Over the page. While something on the page waits for an answer the bar
+    /// comes after its content instead and covers no button.
+    let floats: Bool
     let more: More
 
-    init(to listener: Listener?, @ViewBuilder more: () -> More) {
+    init(to listener: Listener?, floats: Bool = true, @ViewBuilder more: () -> More) {
         to = listener
+        self.floats = floats
         self.more = more()
     }
 
@@ -30,14 +34,19 @@ struct TalkBar<More: View>: View {
             }
             more.buttonStyle(.touch)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 14)
         .padding(.top, 4)
         .background(alignment: .bottom) {
-            // Text that scrolls under the buttons fades out.
-            LinearGradient(colors: [.clear, .black.opacity(0.75), .black], startPoint: .top, endPoint: .bottom)
-                .padding(.top, -14)
+            if floats {
+                // Text that scrolls under the buttons fades out.
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.8), location: 0.35), .init(color: .black, location: 0.7)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .padding(.top, -16)
                 .ignoresSafeArea(edges: [.bottom, .horizontal])
                 .allowsHitTesting(false)
+            }
         }
     }
 

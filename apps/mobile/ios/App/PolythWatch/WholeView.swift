@@ -28,8 +28,9 @@ struct WholeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { app.speaker.toggle("whole", blocks.spoken) } label: {
-                    Image(systemName: app.speaker.reading == "whole" ? "stop.fill" : "speaker.wave.2.fill")
+                    Image(systemName: app.speaker.reading == "whole" ? "stop.fill" : "speaker.wave.2.fill").foregroundStyle(.white)
                 }
+                .tint(Theme.quiet)
                 .disabled(blocks.isEmpty)
                 .accessibilityLabel(app.speaker.reading == "whole" ? tr("Stop reading") : tr("Read aloud"))
             }

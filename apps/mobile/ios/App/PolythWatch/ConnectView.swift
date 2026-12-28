@@ -119,7 +119,9 @@ struct CodePad: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel(tr("Close"))
+                    Button(action: close) { Image(systemName: "xmark").foregroundStyle(.white) }
+                        .tint(Theme.quiet)
+                        .accessibilityLabel(tr("Close"))
                 }
             }
         }

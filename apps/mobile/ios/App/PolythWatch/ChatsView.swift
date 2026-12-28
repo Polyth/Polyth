@@ -19,7 +19,7 @@ struct ChatsView: View {
         .listSectionSpacing(.compact)
         .backdrop(Theme.accent)
         .navigationTitle(tr("Chats"))
-        .safeAreaInset(edge: .bottom) {
+        .bottomBar {
             if home.can.create, !home.projects.isEmpty {
                 HStack {
                     Spacer()
@@ -27,7 +27,7 @@ struct ChatsView: View {
                         .buttonStyle(.touch)
                         .accessibilityLabel(tr("New chat"))
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 14)
             }
         }
     }

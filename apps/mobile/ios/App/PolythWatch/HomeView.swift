@@ -7,6 +7,7 @@ struct HomeView: View {
 
     var body: some View {
         let home = app.home
+        let asks = !home.needs.isEmpty || !home.waitingChats.isEmpty
         ScrollView {
             VStack(spacing: 8) {
                 if home.overview != nil {
@@ -19,7 +20,7 @@ struct HomeView: View {
                         NavigationLink(value: Route.chat(chat.id)) { ChatLine(chat: chat).card(Theme.amber) }
                             .buttonStyle(.touch)
                     }
-                    if home.needs.isEmpty, home.waitingChats.isEmpty { Calm() }
+                    if asks { bar(floats: false).padding(.vertical, 2) } else { Calm() }
                     if let coach = home.coach { CoachTile(coach: coach) }
                     letters
                     working
@@ -31,24 +32,25 @@ struct HomeView: View {
             }
             .padding(.horizontal, 4)
         }
-        .backdrop(home.needs.isEmpty && home.waitingChats.isEmpty ? Theme.accent : Theme.amber)
+        .backdrop(asks ? Theme.amber : Theme.accent)
         .navigationTitle("Polyth")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                NavigationLink(value: Route.settings) { Image(systemName: "gearshape.fill") }
+                NavigationLink(value: Route.settings) { Image(systemName: "gearshape.fill").foregroundStyle(.white) }
+                    .tint(Theme.quiet)
                     .accessibilityLabel(tr("Settings"))
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            if home.overview != nil {
-                TalkBar(to: home.can.message ? app.listener : nil) {
-                    if home.can.create, !home.projects.isEmpty {
-                        Button { app.navigator.show(.newChat) } label: { BarIcon(symbol: "square.and.pencil") }
-                            .accessibilityLabel(tr("New chat"))
-                    } else {
-                        Color.clear.frame(width: 40, height: 40)
-                    }
-                }
+        .bottomBar { if home.overview != nil, !asks { bar(floats: true) } }
+    }
+
+    private func bar(floats: Bool) -> some View {
+        TalkBar(to: app.home.can.message ? app.listener : nil, floats: floats) {
+            if app.home.can.create, !app.home.projects.isEmpty {
+                Button { app.navigator.show(.newChat) } label: { BarIcon(symbol: "square.and.pencil") }
+                    .accessibilityLabel(tr("New chat"))
+            } else {
+                Color.clear.frame(width: 40, height: 40)
             }
         }
     }
@@ -135,8 +137,9 @@ struct HomeView: View {
 /// Nothing waits: said once, small.
 private struct Calm: View {
     var body: some View {
-        Label(tr("Nothing is waiting for you."), systemImage: "checkmark.circle.fill")
+        Label(tr("Nothing is waiting"), systemImage: "checkmark.circle.fill")
             .font(.footnote)
+            .oneLine()
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
@@ -215,11 +218,14 @@ private struct BusyLine<Sign: View>: View {
         HStack(spacing: 8) {
             sign()
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(.footnote, design: .rounded, weight: .semibold)).lineLimit(1)
-                if let detail { Text(Inline.plain(detail)).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                Text(title).font(.system(.footnote, design: .rounded, weight: .semibold)).lineLimit(2)
+                HStack(spacing: 4) {
+                    if let detail { Text(Inline.plain(detail)).foregroundStyle(.secondary).lineLimit(1) }
+                    Spacer(minLength: 0)
+                    Elapsed(since: since).foregroundStyle(Theme.cyan)
+                }
+                .font(.caption2)
             }
-            Spacer(minLength: 2)
-            Elapsed(since: since).font(.caption2).foregroundStyle(Theme.cyan)
         }
         .card(inset: 9)
         .accessibilityElement(children: .combine)

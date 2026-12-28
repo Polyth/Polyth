@@ -1059,22 +1059,24 @@ microphone on every page.
   dropped first when the archive fails, so a watch-side compile error cannot
   break TestFlight.
 - **Screenshots without a watch.** A debug build started with
-  `-PolythDemo <screen>` shows invented data through the real models
-  (`WatchDemo.swift`). The `watch_simulator` input of `build-apps.yml` builds
-  the watch app for the simulator and runs
-  `apps/mobile/scripts/watch-screenshots.sh` over every screen, in Ukrainian
-  and English, on a large and a small Series watch and an Ultra.
+  `-PolythDemo <screen>` (`<screen>-end` for the lower end of its page) shows
+  invented data through the real models (`WatchDemo.swift`). The
+  `watch_simulator` input of `build-apps.yml` builds the watch app for the
+  simulator and runs `apps/mobile/scripts/watch-screenshots.sh` over every
+  screen: in Ukrainian on a large and a small Series watch and an Ultra, and on
+  the large one also in English and in Arabic (right to left).
 - **Limits.** A server without a public HTTPS origin is reached only through
   the iPhone. The watch shows the person's default Space of one server at a
   time. Siri phrases are English only.
 - **Evidence.** Tested: the server's routes, the code connection (also live on
   an isolated server), the Link page, the build scripts and the catalogs. The
   client's logic (`WatchLink`, `Outbox`, the page models) ran on Linux against
-  the real routes, with and without an iPhone. Source-inspected only, checked
-  against stand-ins for Apple's frameworks: the SwiftUI pages, the widgets,
-  WatchConnectivity on both sides, the shared Keychain group, recording,
-  reading aloud and the App Shortcuts. The `watch_simulator` job and a watch
-  have to confirm them.
+  the real routes, with and without an iPhone. The `watch_simulator` job built
+  the app and the widgets with Xcode 27.1 and drew every page with the demo's
+  data. Source-inspected only, a watch has to confirm them: WatchConnectivity
+  on both sides (the bridge in the iPhone app was checked only against
+  stand-ins for Apple's frameworks), the shared Keychain group, recording,
+  reading aloud, the widgets on a watch face and the App Shortcuts.
 
 ## Permissions
 

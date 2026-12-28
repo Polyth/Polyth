@@ -35,7 +35,7 @@ struct NewChatView: View {
         }
         .backdrop(Theme.accent)
         .navigationTitle(tr("New chat"))
-        .safeAreaInset(edge: .bottom) {
+        .bottomBar {
             if let project = app.project {
                 TalkBar(to: .project(id: project.id, name: project.name)) {
                     // Keeps the microphone in the middle.

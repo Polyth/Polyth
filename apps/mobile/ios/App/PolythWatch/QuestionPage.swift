@@ -89,6 +89,7 @@ struct QuestionPage: View {
                 }
                 .buttonStyle(.pill())
             }
+            .oneLine()
         }
     }
 

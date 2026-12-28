@@ -37,16 +37,18 @@ struct VoiceStage: View {
                 .backdrop(Theme.violet)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(action: close) { Image(systemName: "xmark") }
+                        Button(action: close) { Image(systemName: "xmark").foregroundStyle(.white) }
+                            .tint(Theme.quiet)
                             .accessibilityLabel(tr("Close"))
                     }
                     if model.stage == .listening {
                         ToolbarItem(placement: .topBarTrailing) {
                             TextFieldLink(prompt: Text(tr("Message"))) {
-                                Image(systemName: "keyboard")
+                                Image(systemName: "keyboard").foregroundStyle(.white)
                             } onSubmit: { words in
                                 model.use(words)
                             }
+                            .tint(Theme.quiet)
                             .accessibilityLabel(tr("Type instead"))
                         }
                     }
@@ -96,7 +98,10 @@ struct VoiceStage: View {
                     Text(tr("Tap when you are done"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .oneLine()
                 }
+                // Between the round corners.
+                .padding(.horizontal, 18)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())

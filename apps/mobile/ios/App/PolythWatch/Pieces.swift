@@ -23,7 +23,7 @@ struct Elapsed: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 // The clock asks for room for hours it does not have yet.
-                .frame(maxWidth: 58, alignment: .trailing)
+                .frame(maxWidth: 46, alignment: .trailing)
                 .multilineTextAlignment(.trailing)
         }
     }

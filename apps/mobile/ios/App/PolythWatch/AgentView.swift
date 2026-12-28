@@ -35,12 +35,7 @@ struct AgentView: View {
         }
         .backdrop(requests.isEmpty ? Theme.violet : Theme.amber)
         .navigationTitle(tr("Agent"))
-        .safeAreaInset(edge: .bottom) {
-            TalkBar(to: app.home.can.message ? .agent(id: model.id, name: (model.agent ?? row)?.name ?? "") : nil) {
-                Button { more = true } label: { BarIcon(symbol: "ellipsis") }
-                    .accessibilityLabel(tr("More"))
-            }
-        }
+        .bottomBar { if !asks { bar(floats: true) } }
         .confirmationDialog((model.agent ?? row)?.name ?? "", isPresented: $more) { actions }
         .task(id: app.awake) { if app.awake { await model.follow() } }
         .onDisappear { app.speaker.stop() }
@@ -48,6 +43,20 @@ struct AgentView: View {
 
     private var row: AgentRow? { app.home.agents.first { $0.id == model.id } }
     private var requests: [Request] { model.requests.filter { app.desk.isOpen($0.key) } }
+
+    /// The newest report has a question to answer, or the agent a request.
+    private var asks: Bool {
+        if !requests.isEmpty { return true }
+        guard let newest = model.reports.first else { return false }
+        return newest.needs.contains { !$0.done && app.desk.isOpen($0.key(of: model.id, run: $0.runId ?? newest.runId)) }
+    }
+
+    private func bar(floats: Bool) -> some View {
+        TalkBar(to: app.home.can.message ? .agent(id: model.id, name: (model.agent ?? row)?.name ?? "") : nil, floats: floats) {
+            Button { more = true } label: { BarIcon(symbol: "ellipsis") }
+                .accessibilityLabel(tr("More"))
+        }
+    }
 
     private func head(_ agent: AgentRow) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -88,11 +97,13 @@ struct AgentView: View {
     private var reports: some View {
         if model.reports.isEmpty {
             EmptyNote(symbol: "tray", title: tr("No reports yet"), detail: tr("Say what it should do, or start it now."))
+            if asks { bar(floats: false) }
         }
         ForEach(Array(model.reports.enumerated()), id: \.element.id) { index, report in
             ReportView(report: report, agent: model.id, open: index == 0 || report.unread || opened.contains(report.id)) {
                 if opened.remove(report.id) == nil { opened.insert(report.id) }
             }
+            if index == 0, asks { bar(floats: false) }
         }
         if model.older {
             Button { Task { await model.loadOlder() } } label: {

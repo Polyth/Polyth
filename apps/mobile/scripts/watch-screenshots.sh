@@ -3,7 +3,8 @@
 #   watch-screenshots.sh <PolythWatch.app> <output dir>
 # Space-separated overrides:
 #   WATCH_SCREENS    demo screens (the app's -PolythDemo argument)
-#   WATCH_LANGUAGES  languages
+#   WATCH_LANGUAGES  languages; the first one on every device, the others on
+#                    the first device only
 #   WATCH_DEVICES    device type identifiers, with or without the
 #                    com.apple.CoreSimulator.SimDeviceType. prefix
 set -euo pipefail
@@ -12,8 +13,8 @@ APP="${1:?usage: watch-screenshots.sh <PolythWatch.app> <output dir>}"
 OUT="${2:?usage: watch-screenshots.sh <PolythWatch.app> <output dir>}"
 BUNDLE_ID=com.polyth.mobile.watchkitapp
 TYPE_PREFIX=com.apple.CoreSimulator.SimDeviceType.
-SCREENS="${WATCH_SCREENS:-home needs question chat reading agents agent coach voice newchat settings connect code offline}"
-LANGUAGES="${WATCH_LANGUAGES:-uk en}"
+SCREENS="${WATCH_SCREENS:-home home-end needs needs-end question form risky chat reading agents agent agent-end coach coach-end voice newchat chats settings settings-end connect code offline}"
+LANGUAGES="${WATCH_LANGUAGES:-uk en ar}"
 
 [ -d "$APP" ] || { echo "No app at $APP" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -50,6 +51,7 @@ remove_simulator() {
 trap remove_simulator EXIT
 
 failed=""
+languages="$LANGUAGES"
 for device in $DEVICES; do
   type="$TYPE_PREFIX${device#"$TYPE_PREFIX"}"
   name="${type#"$TYPE_PREFIX"}"
@@ -62,7 +64,7 @@ for device in $DEVICES; do
     continue
   fi
   wait_seconds=12
-  for language in $LANGUAGES; do
+  for language in $languages; do
     for screen in $SCREENS; do
       shot="$name-$language-$screen"
       # A simulator app is a host process: a dead pid means it crashed.
@@ -79,6 +81,7 @@ for device in $DEVICES; do
       wait_seconds=4
     done
   done
+  languages="${LANGUAGES%% *}"
   remove_simulator
 done
 

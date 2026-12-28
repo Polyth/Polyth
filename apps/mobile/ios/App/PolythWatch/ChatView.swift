@@ -64,17 +64,12 @@ struct ChatView: View {
                 if now > before { withAnimation { proxy.scrollTo(Self.end, anchor: .bottom) } }
             }
             .onChange(of: requests.count) { before, now in
-                if now > before, placed { withAnimation { proxy.scrollTo(Self.end, anchor: .bottom) } }
+                if now > before, placed { rest(proxy, animated: true) }
             }
         }
         .backdrop(requests.isEmpty ? Theme.accent : Theme.amber)
         .navigationTitle(model.chat?.title ?? "")
-        .safeAreaInset(edge: .bottom) {
-            TalkBar(to: app.home.can.message ? .chat(id: model.id, title: model.chat?.title ?? "") : nil) {
-                Button { more = true } label: { BarIcon(symbol: "ellipsis") }
-                    .accessibilityLabel(tr("More"))
-            }
-        }
+        .bottomBar { if requests.isEmpty { bar(floats: true) } }
         .confirmationDialog(model.chat?.title ?? "", isPresented: $more) { actions }
         .confirmationDialog(tr("Stop the work?"), isPresented: $stopping, titleVisibility: .visible) {
             Button(tr("Stop"), role: .destructive) { model.stop() }
@@ -97,8 +92,9 @@ struct ChatView: View {
             ForEach(model.queued) { QueuedLine(queued: $0) }
             if model.working, requests.isEmpty { working }
             ForEach(requests) { request in
-                RequestAsk(request: request, chat: model.id).card(Theme.amber)
+                RequestAsk(request: request, chat: model.id).card(Theme.amber).id(request.key)
             }
+            if !requests.isEmpty { bar(floats: false) }
             if !model.working, requests.isEmpty { after }
             if let trouble = model.trouble, model.loaded, !app.connecting { TroubleLine(trouble: trouble) }
             Color.clear.frame(height: 1).id(Self.end)
@@ -113,17 +109,28 @@ struct ChatView: View {
         .padding(.horizontal, 4)
     }
 
+    private func bar(floats: Bool) -> some View {
+        TalkBar(to: app.home.can.message ? .chat(id: model.id, title: model.chat?.title ?? "") : nil, floats: floats) {
+            Button { more = true } label: { BarIcon(symbol: "ellipsis") }
+                .accessibilityLabel(tr("More"))
+        }
+    }
+
     private var requests: [Request] { model.requests.filter { app.desk.isOpen($0.key) } }
 
     private var letters: [Outbox.Letter] {
         app.outbox.letters(in: model.id, isCoach: app.home.coach?.sessionId == model.id)
     }
 
-    /// Where the page rests: what waits for the person, else the beginning of
-    /// the newest answer, else the end.
+    /// Where the page rests: at the beginning of what waits for the person or
+    /// of the newest answer, else at the end.
     private func rest(_ proxy: ScrollViewProxy, animated: Bool) {
         var place: (id: String, anchor: UnitPoint) = (Self.end, .bottom)
-        if requests.isEmpty, letters.isEmpty, let last = model.messages.last, last.role == .assistant { place = (last.id, .top) }
+        if let first = requests.first {
+            place = (first.key, .top)
+        } else if letters.isEmpty, let last = model.messages.last, last.role == .assistant {
+            place = (last.id, .top)
+        }
         withAnimation(animated ? .easeInOut(duration: 0.35) : nil) { proxy.scrollTo(place.id, anchor: place.anchor) }
     }
 
@@ -145,17 +152,20 @@ struct ChatView: View {
     /// What the agent does right now, with a way to stop it.
     private var working: some View {
         HStack(spacing: 8) {
-            WorkingDot()
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.stopping ? tr("Stopping…") : model.activity.map(\.words) ?? tr("Working"))
-                    .font(.system(.footnote, design: .rounded, weight: .semibold))
-                    .foregroundStyle(Theme.cyan)
+                HStack(spacing: 6) {
+                    WorkingDot()
+                    Text(model.stopping ? tr("Stopping…") : model.activity.map(\.words) ?? tr("Working"))
+                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                        .foregroundStyle(Theme.cyan)
+                        .oneLine()
+                    Spacer(minLength: 0)
+                    Elapsed(since: model.activity?.since ?? model.chat?.since).font(.caption2).foregroundStyle(.secondary)
+                }
                 if let text = model.activity?.text, !model.stopping {
                     Text(text).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
-            Spacer(minLength: 2)
-            Elapsed(since: model.activity?.since ?? model.chat?.since).font(.caption2).foregroundStyle(.secondary)
             if app.home.can.control, !model.stopping {
                 Button { stopping = true } label: {
                     Image(systemName: "stop.fill")

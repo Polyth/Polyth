@@ -30,7 +30,7 @@ struct CoachView: View {
         }
         .backdrop(Theme.violet)
         .navigationTitle(model.day.map { $0.name.isEmpty ? tr("Coach") : $0.name } ?? app.home.coach?.name ?? tr("Coach"))
-        .safeAreaInset(edge: .bottom) {
+        .bottomBar {
             TalkBar(to: app.home.can.message ? app.home.coach.map { .coach(name: $0.name) } : nil) {
                 if let chat = model.day?.sessionId ?? app.home.coach?.sessionId {
                     Button { app.navigator.show(.chat(chat)) } label: { BarIcon(symbol: "bubble.left.fill") }
@@ -60,7 +60,7 @@ struct CoachView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(words(ring)).font(.system(.headline, design: .rounded)).lineLimit(3)
                 if day.overdue > 0 {
-                    Text(tr("%lld overdue", day.overdue)).font(.footnote).foregroundStyle(Theme.amber)
+                    Text(tr("%lld overdue", day.overdue)).font(.footnote).foregroundStyle(Theme.amber).oneLine()
                 }
             }
             Spacer(minLength: 0)

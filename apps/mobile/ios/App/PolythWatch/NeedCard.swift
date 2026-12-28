@@ -175,6 +175,12 @@ struct RequestAsk: View {
         .opacity(app.desk.isBusy(request.key) ? 0.6 : 1)
         .sheet(isPresented: $reading) { RequestPage(request: request, chat: chat) }
         .sheet(isPresented: $answering) { QuestionPage(request: request, chat: chat) }
+        #if DEBUG
+        .onAppear {
+            reading = WatchDemo.screen == "risky"
+            answering = WatchDemo.screen == "form"
+        }
+        #endif
     }
 
     private var title: String {
@@ -216,6 +222,7 @@ struct RequestAsk: View {
                         .buttonStyle(.pill())
                 }
             }
+            .oneLine()
         }
     }
 
@@ -355,6 +362,7 @@ struct AgentAsk: View {
                 Button(tr("Approve")) { app.desk.settle(need, run: run, of: agent, yes: true) }
                     .buttonStyle(.pill(.filled(Theme.accent)))
             }
+            .oneLine()
         case .decision, .question:
             options
         }

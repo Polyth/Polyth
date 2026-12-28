@@ -18,7 +18,28 @@ enum Theme {
         colors: [cyan, accent, violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing
     )
 
+    /// Behind the small buttons of the top bar.
+    static let quiet = Color.white.opacity(0.2)
+
     static let radius: CGFloat = 18
+}
+
+/// A page's bar at the very bottom of the display. The safe area alone would
+/// leave it hanging in the middle of the page; between the round corners there
+/// is room for round buttons.
+private struct BottomBar<Bar: View>: ViewModifier {
+    let bar: Bar
+    @State private var below: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { bar.padding(.bottom, 10 - below) }
+            .background {
+                GeometryReader { place in
+                    Color.clear.onChange(of: place.safeAreaInsets.bottom, initial: true) { _, now in below = now }
+                }
+            }
+    }
 }
 
 /// A rounded surface; tinted when it wants attention.
@@ -60,6 +81,11 @@ extension View {
 
     func glass() -> some View { modifier(Glass()) }
 
+    func bottomBar(@ViewBuilder _ bar: () -> some View) -> some View { modifier(BottomBar(bar: bar())) }
+
+    /// Two buttons side by side: a long word gets smaller instead of breaking.
+    func oneLine() -> some View { lineLimit(1).minimumScaleFactor(0.7) }
+
     /// A soft light of the page's own colour at the top of the black display.
     func backdrop(_ tint: Color) -> some View {
         containerBackground(for: .navigation) {
@@ -71,6 +97,9 @@ extension View {
                 )
             }
         }
+        #if DEBUG
+        .defaultScrollAnchor(WatchDemo.showsEnd ? .bottom : nil)
+        #endif
     }
 
     /// Two fingers pinched together do the page's main thing, where the watch
@@ -116,7 +145,7 @@ struct PillStyle: ButtonStyle {
             .font(.system(.footnote, design: .rounded, weight: .semibold))
             .multilineTextAlignment(leading ? .leading : .center)
             .foregroundStyle(ink)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 9)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: leading ? .leading : .center)
             .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(fill))

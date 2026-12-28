@@ -82,6 +82,7 @@ struct LetterLine: View {
                     discard
                     Button(tr("Send again")) { app.outbox.retry(letter.id) }.buttonStyle(.pill(.filled(Theme.accent)))
                 }
+                .oneLine()
             }
         }
     }

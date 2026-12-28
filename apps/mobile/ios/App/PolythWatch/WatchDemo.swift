@@ -2,11 +2,14 @@
 import Foundation
 
 /// Invented chats, agents and a coach, for screenshots and for trying the app
-/// without a server: `-PolythDemo <screen>` as a launch argument. Everything
-/// goes through the real models and the real JSON of the contract.
+/// without a server: `-PolythDemo <screen>` as a launch argument, or
+/// `<screen>-end` for the lower end of its page. Everything goes through the
+/// real models and the real JSON of the contract.
 @MainActor
 enum WatchDemo {
-    static let screen = UserDefaults.standard.string(forKey: "PolythDemo")
+    private static let asked = UserDefaults.standard.string(forKey: "PolythDemo")
+    static let showsEnd = asked?.hasSuffix("-end") ?? false
+    static let screen = asked.map { showsEnd ? String($0.dropLast(4)) : $0 }
 
     static func app() -> AppModel? {
         guard let screen else { return nil }
@@ -15,13 +18,14 @@ enum WatchDemo {
             source: screen == "settings" ? .code : .phone, issuedAt: 1
         )
         let reaches = screen != "offline"
-        let app = AppModel(phone: DemoPhone(), http: DemoServer(screen: screen, ukrainian: WatchLanguage.code == "uk"), route: reaches ? route : nil)
+        let app = AppModel(phone: DemoPhone(reachable: !reaches), http: DemoServer(screen: screen, ukrainian: WatchLanguage.code == "uk"), route: reaches ? route : nil)
         app.patience = 0
         Voice.pretends = true
         UserDefaults.standard.set("polyth.example.com", forKey: "connect.address")
         switch screen {
-        case "question": app.navigator.path = [.chat("payments")]
-        case "chat": app.navigator.path = [.chat("release")]
+        case "question", "form": app.navigator.path = [.chat("payments")]
+        case "chat", "risky": app.navigator.path = [.chat("release")]
+        case "chats": app.navigator.path = [.chats]
         case "reading": app.navigator.path = [.chat("notes")]
         case "agents": app.navigator.path = [.agents]
         case "agent": app.navigator.path = [.agent("servers")]
@@ -39,10 +43,13 @@ enum WatchDemo {
 private final class DemoPhone: PhoneLine {
     var news: ((PhoneNews) -> Void)?
     let ready = true
-    let reachable = false
+    /// Near, but it answers nothing: the watch need not wait for it.
+    let reachable: Bool
     let appInstalled = true
     let locked = false
     let context: [String: Any] = [:]
+
+    init(reachable: Bool) { self.reachable = reachable }
 
     func start() {}
     func ask(_ message: [String: Any], within seconds: Double) async throws -> [String: Any] { throw NoAnswer() }
@@ -101,6 +108,14 @@ private struct DemoServer: WatchTransport {
         [
             "id": "r1", "kind": "permission", "chatId": "release", "at": at(-3), "title": say("Run a command", "Виконати команду"),
             "detail": "npm run release -- --channel beta", "risk": "medium", "allow": "tap", "seen": "1", "answerable": true,
+        ]
+    }
+
+    private var push: JSON {
+        [
+            "id": "r2", "kind": "permission", "chatId": "release", "at": at(-1), "title": say("Run a command", "Виконати команду"),
+            "detail": "git push --force origin main", "risk": "high", "reasons": ["history-rewrite", "remote-change"],
+            "allow": "confirm", "seen": "1", "answerable": true,
         ]
     }
 
@@ -232,15 +247,23 @@ private struct DemoServer: WatchTransport {
                 user(1, say("Make the payment page simpler", "Зроби сторінку оплати простішою")),
                 assistant(2, [["k": "p", "t": say("One form instead of three, and the total is always in sight.", "Одна форма замість трьох, а сума завжди на видноті.")]]),
             ]
+            let first: JSON = [
+                "id": "pay", "text": say("Which way to pay comes first?", "Який спосіб оплати показати першим?"), "kind": "single", "required": true, "other": true,
+                "options": [
+                    ["value": "apple", "label": "Apple Pay", "detail": say("Fastest on phones", "Найшвидше на телефоні")],
+                    ["value": "card", "label": say("Card", "Картка"), "detail": say("Works for everyone", "Працює в усіх")],
+                ],
+            ]
+            let second: JSON = [
+                "id": "where", "title": say("Countries", "Країни"), "text": say("Where do we start?", "Де починаємо?"), "kind": "multi", "required": true,
+                "options": [
+                    ["value": "ua", "label": say("Ukraine", "Україна")],
+                    ["value": "pl", "label": say("Poland", "Польща")],
+                ],
+            ]
             answer["requests"] = [[
                 "id": "q1", "kind": "question", "chatId": id, "at": at(-2), "title": say("Which way to pay comes first?", "Який спосіб оплати показати першим?"),
-                "questions": [[
-                    "id": "pay", "text": say("Which way to pay comes first?", "Який спосіб оплати показати першим?"), "kind": "single", "required": true, "other": true,
-                    "options": [
-                        ["value": "apple", "label": "Apple Pay", "detail": say("Fastest on phones", "Найшвидше на телефоні")],
-                        ["value": "card", "label": say("Card", "Картка"), "detail": say("Works for everyone", "Працює в усіх")],
-                    ],
-                ]],
+                "questions": screen == "form" ? [first, second] : [first],
             ]]
         case "notes":
             answer["messages"] = [
@@ -267,6 +290,7 @@ private struct DemoServer: WatchTransport {
                 ]),
             ]
             answer["activity"] = ["kind": "tool", "tool": say("terminal", "термінал"), "text": "npm run build:ios", "since": at(-4.4)]
+            if screen == "risky" { answer["requests"] = [push] }
         }
         answer["chat"] = row
         return answer

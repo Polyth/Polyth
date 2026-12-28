@@ -45,7 +45,7 @@ struct RootView: View {
             WebPage.open(url)
             return .handled
         })
-        .tint(Theme.accent)
+        .tint(Theme.sky)
         .onOpenURL { _ = app.navigator.open($0) }
         .onChange(of: phase, initial: true) { _, now in
             if now == .active { app.wake() } else { app.rest() }
