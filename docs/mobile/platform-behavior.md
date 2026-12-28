@@ -1067,12 +1067,11 @@ microphone on every page.
   `PolythWatchBridge.swift` to the iOS app. Both bundles carry
   `PolythWatchShared/PrivacyInfo.xcprivacy`: a new use of an API that needs a
   reason (`iosWatch.test.ts` knows them) has to be named there.
-  `POLYTH_IOS_WATCH=0` builds without
-  all of it, `POLYTH_IOS_WATCH_WIDGETS=0` without the widgets. In
-  `scripts/ci/remote-build.mjs` they are the last entries of `IOS_EXTENSIONS`,
-  widgets last: their signing files are fetched best effort and the last one is
-  dropped first when the archive fails, so a watch-side compile error cannot
-  break TestFlight.
+  `POLYTH_IOS_WATCH=0` builds without all of it, `POLYTH_IOS_WATCH_WIDGETS=0`
+  without the widgets. In `scripts/ci/remote-build.mjs` they are the last
+  entries of `IOS_EXTENSIONS`, widgets last: their signing files are fetched
+  best effort and the last one is dropped first when the archive fails, so a
+  watch-side compile error cannot break TestFlight.
 - **Screenshots without a watch.** A debug build started with
   `-PolythDemo <screen>` (`<screen>-end` for the lower end of its page) shows
   invented data through the real models (`WatchDemo.swift`). The
