@@ -124,6 +124,7 @@ import { copyErrorAction, errorReportText } from "../errorReport.ts";
 /** A new-chat failure keeps its short notice; "Copy error" carries the rest. */
 const setNewChatError = (message: string, error: unknown): void =>
   setUiError(message, copyErrorAction(errorReportText(error, { action: "Start a new chat", shown: message })));
+import { newChatProjects, useProjectNavigatorVersion } from "../projectNavigator.ts";
 import { useRecentlyActiveProjects } from "../projectRecency.ts";
 import { retryAfterReconnect } from "../retryAfterReconnect.ts";
 import { composerLayoutState } from "../composerLayout.ts";
@@ -864,8 +865,11 @@ function useComposerLocation(session: SessionProjection | null, readLiveText?: (
     : rawBranchLabel;
   const primaryRepository = repositories.find((repository) => repository.id === primaryRepositoryId);
   const projectName = project?.name || project?.path || tr("composer.noProject");
-  // A fresh chat lists the projects with the most recent chats first.
-  const rankedProjects = useRecentlyActiveProjects(rootProjects(projects) as typeof projects, !session, spaceId);
+  // A fresh chat lists the projects with the most recent chats first, without
+  // the ones written to on their own page (Coach).
+  const navigatorVersion = useProjectNavigatorVersion();
+  const chatProjects = useMemo(() => newChatProjects(rootProjects(projects)), [projects, navigatorVersion]);
+  const rankedProjects = useRecentlyActiveProjects(chatProjects, !session, spaceId);
   // A chat being written in "Only me" stays there: its room is the current
   // choice, named so the person can see where they are.
   const activeRoom = project?.parentProjectId ? [project] : [];

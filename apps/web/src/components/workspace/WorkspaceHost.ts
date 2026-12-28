@@ -25,7 +25,8 @@ import {
 } from "../../workspace/surfaceRegistry.ts";
 import { tr } from "../../i18n/index.ts";
 import { getPage, pagesVersion, subscribePages } from "../../pages.ts";
-import { getProjectTemplate, projectTemplatesVersion, subscribeProjectTemplates } from "../../projectTemplates.ts";
+import { projectHomePending, useProjectNavigatorVersion } from "../../projectNavigator.ts";
+import { getProjectTemplate } from "../../projectTemplates.ts";
 
 /** Re-render whenever any surface registers, replaces, or disposes. */
 function useWorkspaceSurfaceVersion(): number {
@@ -111,9 +112,21 @@ function PageCanvas({ pageId, resource, projectId, projectHome = false }: {
   );
 }
 
+/** At launch a template's package may still be on its way: whether its page
+ *  stands here is not known yet, so nothing that would then be replaced shows. */
+function PendingHomeCanvas(): ReactNode {
+  return createElement(
+    "section",
+    { className: "page-canvas", "data-project-home": "true", "aria-busy": true },
+    createElement("div", { className: "empty-state" },
+      createElement("span", { className: "ui-spinner ui-spinner--md", role: "status", "aria-label": tr("common.loading") })),
+  );
+}
+
 export default function WorkspaceHost(): ReactNode {
   useWorkspaceSurfaceVersion();
-  useSyncExternalStore(subscribePages, pagesVersion);
+  // A page or a template that registers or leaves, and the end of the launch.
+  useProjectNavigatorVersion();
   const projectId = useStore(workspaceProjectId);
   const activeSessionId = useStore((s) => s.activeSessionId);
   const scopedSessionId = useStore(workspaceSessionId);
@@ -122,28 +135,35 @@ export default function WorkspaceHost(): ReactNode {
   const activePage = useStore((s) => s.activePage);
   // The page a project made from a template would open on, before the draft
   // check: its template is registered and names a page of the SAME package.
+  // No page id yet while that package loads (projectHomePending).
   const homeCandidate = useStore((s) => {
     const id = workspaceProjectId(s);
     if (id === null || s.activeSessionId !== null || s.activeProjectId !== id) return undefined;
-    const template = getProjectTemplate(s.projectRegistry.projects.find((project) => project.id === id)?.composition?.template);
+    const project = s.projectRegistry.projects.find((candidate) => candidate.id === id);
+    if (projectHomePending(project)) return newChatWasChosen(s, id, false) ? undefined : `${id}\n`;
+    const template = getProjectTemplate(project?.composition?.template);
     const page = template?.homePageId === undefined ? undefined : getPage(template.homePageId);
-    return page !== undefined && page.ownerPackageId === template!.ownerPackageId && !newChatWasChosen(s, id)
+    // New chat in a project with its own menu is that page (projectNavigator.ts):
+    // only a new chat that already carries something keeps the ordinary screen.
+    return page !== undefined && page.ownerPackageId === template!.ownerPackageId
+      && !newChatWasChosen(s, id, template!.navigator !== "home")
       ? `${id}\n${page.id}`
       : undefined;
   });
   // Stored unsent words are read asynchronously (the native app loads drafts
   // late): until they are known the ordinary screen shows, so the home page is
   // never shown and then replaced.
-  const [draftFree, setDraftFree] = useState<string | null>(null);
+  const [unsent, setUnsent] = useState<{ projectId: string; words: boolean } | null>(null);
   const [candidateProject, candidatePage] = homeCandidate?.split("\n") ?? [];
   useEffect(() => {
     if (candidateProject === undefined) return undefined;
     let live = true;
-    void hasUnsentNewChatDraft(candidateProject).then((has) => { if (live && !has) setDraftFree(candidateProject); }, () => undefined);
-    return () => { live = false; setDraftFree(null); };
+    void hasUnsentNewChatDraft(candidateProject)
+      .then((words) => { if (live) setUnsent({ projectId: candidateProject, words }); }, () => undefined);
+    return () => { live = false; setUnsent(null); };
   }, [candidateProject]);
-  const homePageId = candidateProject !== undefined && draftFree === candidateProject ? candidatePage : undefined;
-  useSyncExternalStore(subscribeProjectTemplates, projectTemplatesVersion);
+  const words = candidateProject !== undefined && unsent?.projectId === candidateProject ? unsent.words : undefined;
+  const homePageId = candidatePage && words === false ? candidatePage : undefined;
 
   if (activePage && getPage(activePage.pageId)) {
     return createElement(PageCanvas, { pageId: activePage.pageId, resource: activePage.resource, projectId });
@@ -155,6 +175,7 @@ export default function WorkspaceHost(): ReactNode {
   if (homePageId && view === "session") {
     return createElement(PageCanvas, { pageId: homePageId, resource: null, projectId, projectHome: true });
   }
+  if (candidatePage === "" && words !== true && view === "session") return createElement(PendingHomeCanvas);
 
   const surface = resolveWorkspaceSurface(view, listWorkspaceSurfaces(), []);
   if (!surface) return createElement(NoSurfaceEmptyState);

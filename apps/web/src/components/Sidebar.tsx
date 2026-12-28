@@ -19,7 +19,7 @@ import PinnedSessions from "./sidebar/PinnedSessions.tsx";
 import TeamSection from "./team/TeamSection.tsx";
 import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
-import { foreignLeadingSections, openProjectHome, pressProjectHome, projectHomeNavigator, projectHomePending, projectShowsOpen, startProjectChat, useProjectNavigatorVersion } from "../projectNavigator.ts";
+import { foreignLeadingSections, openProjectHome, pressProjectHome, projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, useProjectNavigatorVersion } from "../projectNavigator.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
 import NavigatorListOptions, { type ListOptionToggle } from "./sidebar/NavigatorListOptions.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
@@ -1645,8 +1645,8 @@ export default function Sidebar() {
       layout={layout}
       onOpenChat={(id) => { void openSession(id); closeDrawer(); }}
       onStartChat={() => {
-        if (getState().activeSessionId === null) return;
-        startFreshSession(forProject.id, newChatOptions(forProject));
+        if (getState().activeSessionId === null && !projectHomeNavigator(forProject)) return;
+        startNewChat(forProject.id, newChatOptions(forProject));
         closeDrawer();
       }}
       renderChats={(roomId, hidden) => (

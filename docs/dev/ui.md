@@ -2565,6 +2565,9 @@ instead. The hero stays whenever `newChatWasChosen` holds: a `newSessionIntent`
 for the project (New chat, a seed, a start from an answer, a title, a restored
 draft), a first send in flight, a chat being opened, or stored unsent words or
 attachments (read asynchronously, so until it is known the hero shows). An explicitly opened page still wins, and an open chat shows Chat.
+At launch, while the template's package is still loading (`projectHomePending`),
+the canvas waits with a spinner: the hero, which the page would replace, shows
+only for unsent words.
 Pinned by `apps/web/test/packagePages.test.ts` and `projectSetupFlow.test.ts`.
 
 **Navigator entry.** A template with `navigator: "home"` (and a registered
@@ -2586,8 +2589,11 @@ A project without an icon of its own shows the template's `mark` where others
 show a folder. Every New chat button of that project (the navigators'
 `startProjectChat` and the phone header's `startChatInProject`) opens the page
 with resource `"compose"` (`PROJECT_HOME_COMPOSE`) in place of the new-chat
-screen, so the page decides where the person writes. The `cmd.new` command and
-its hotkey still start a plain chat in the project. Entering the project from
+screen, so the page decides where the person writes. The new-chat screen never
+offers the project (`newChatProjects`) and never stands empty for it: an intent
+that carries nothing shows the page. The `cmd.new` command, its hotkey and a
+chat started from Team are plain chats, so from this project they open in the
+ordinary one used last (`startNewChat`). Entering the project from
 the wide rail opens the page too. A search lists the project's
 chats as any other project's, the status pills on the row still count them,
 and the package must keep every chat reachable from its page. A template

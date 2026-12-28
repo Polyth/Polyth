@@ -654,8 +654,8 @@ export interface ProjectTemplateDefinition {
    * the project's row renders the same contributions with `folded: true` in
    * their context: answer with a short inline summary, or nothing. New chat
    * opens the page with resource `"compose"` in place of the new-chat screen,
-   * so the page decides where the person writes. The package keeps every chat
-   * reachable from its page. */
+   * so the page decides where the person writes, and that screen never offers
+   * the project. The package keeps every chat reachable from its page. */
   navigator?: "home";
 }
 

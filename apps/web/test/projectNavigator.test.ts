@@ -23,8 +23,8 @@ const store = await import("../src/store.ts");
 const { getExpandedProjects, setExpandedProjects } = await import("../src/expandedProjects.ts");
 const { awaitListingClaims, settleListingClaims } = await import("../src/sessionListing.ts");
 const {
-  PROJECT_HOME_COMPOSE, foreignLeadingSections, openProjectHome, pressProjectHome, projectFoldId, projectHomeNavigator,
-  projectHomePending, projectShowsOpen, startProjectChat,
+  PROJECT_HOME_COMPOSE, foreignLeadingSections, newChatProjects, openProjectHome, pressProjectHome, projectFoldId,
+  projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat,
 } = await import("../src/projectNavigator.ts");
 
 const project = (id: string, template?: string) => ({
@@ -91,6 +91,62 @@ test("New chat opens the home page's composer; an ordinary project gets the new-
   assert.equal(store.getState().activePage, null, "an ordinary project leaves the page");
   assert.equal(store.getState().activeProjectId, "plain");
   assert.equal(store.getState().newSessionIntent?.projectId, "plain");
+});
+
+test("the new-chat screen offers no project that is written to on its own page", () => {
+  const ids = (projects: Parameters<typeof newChatProjects>[0]) => newChatProjects(projects as ReturnType<typeof project>[]).map((p) => p.id);
+  const plain = project("np-plain");
+  assert.deepEqual(
+    ids([project("np-menu", "pkg.menu"), plain, project("np-page", "pkg.plain"), project("np-gone", "pkg.gone-page")]),
+    ["np-plain", "np-page", "np-gone"],
+    "a home page beside a chat list, or a missing one, leaves an ordinary project",
+  );
+  awaitListingClaims();
+  try {
+    assert.deepEqual(ids([project("np-late", "late.menu"), plain]), ["np-plain"], "nor one whose package is still to say");
+  } finally {
+    settleListingClaims();
+  }
+  assert.deepEqual(ids([project("np-late", "late.menu"), plain]), ["np-late", "np-plain"], "a package that never came leaves an ordinary project");
+});
+
+test("New chat with no project named never lands on such a project: it opens the ordinary one used last", () => {
+  const menu = project("nc-menu", "pkg.menu");
+  const quiet = project("nc-quiet");
+  const busy = project("nc-busy");
+  store.publishProjectList(store.beginProjectListRequest(), [menu, quiet, busy]);
+  const at = Date.now();
+  store.upsertSessions([
+    { id: "nc-1", projectId: "nc-busy", title: "one", status: "idle", createdAt: at, updatedAt: at, lastTurnAt: at },
+    { id: "nc-2", projectId: "nc-menu", title: "two", status: "idle", createdAt: at, updatedAt: at, lastTurnAt: at },
+  ] as never);
+
+  assert.equal(openProjectHome(menu), true);
+  startNewChat();
+  assert.equal(store.getState().activePage, null, "the page gives way");
+  assert.equal(store.getState().activeProjectId, "nc-busy");
+  assert.equal(store.getState().newSessionIntent?.projectId, "nc-busy");
+
+  store.activateProject("nc-quiet");
+  startNewChat();
+  assert.equal(store.getState().activeProjectId, "nc-quiet", "an ordinary project keeps its own new chat");
+  assert.equal(store.getState().newSessionIntent?.projectId, "nc-quiet");
+
+  const late = project("nc-late", "late.menu");
+  awaitListingClaims();
+  try {
+    store.publishProjectList(store.beginProjectListRequest(), [late, busy]);
+    store.activateProject("nc-late");
+    startNewChat();
+    assert.equal(store.getState().activeProjectId, "nc-busy", "nor on one whose package is still to say");
+  } finally {
+    settleListingClaims();
+  }
+
+  store.publishProjectList(store.beginProjectListRequest(), [menu]);
+  store.activateProject("nc-menu");
+  startNewChat();
+  assert.deepEqual(store.getState().activePage, { pageId: "pkg.home", resource: PROJECT_HOME_COMPOSE }, "with no ordinary project, its own composer");
 });
 
 test("the menu starts folded; a press opens it with the page, the next one only folds it", () => {
