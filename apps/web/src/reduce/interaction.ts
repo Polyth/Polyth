@@ -5,11 +5,23 @@ import type {
 } from "@polyth/contracts";
 import { foldPermissionHold } from "@polyth/session/permission-hold";
 import type { ReduceContext } from "./context.ts";
-import { str, obj, strArr, touch } from "./helpers.ts";
+import { findTool, str, obj, strArr, touch } from "./helpers.ts";
 import type {
   QuestionMsg,
   RenderModel,
 } from "./types.ts";
+
+/** Stop closed a request nobody had answered. Its card leaves the dock, so the
+ *  conversation keeps one line saying what was cancelled. A subagent's mirrored
+ *  request is told in the subagent's own chat. */
+function noteCancelled(model: RenderModel, ev: SessionEvent, reason: string | undefined, request: string): void {
+  if (reason !== "turn-stopped") return;
+  model.messages.push({
+    kind: "notice", id: ev.id, eventSeq: ev.seq, topic: "request-cancelled",
+    ...(request ? { request } : {}),
+    time: ev.time,
+  });
+}
 
 export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: ReduceContext): RenderModel {
   switch (ev.type) {
@@ -97,7 +109,20 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
     // The runtime no longer holds it: nothing can answer it now.
     case "permission/expired": {
       const p = model.permissions.find((x) => x.requestId === str(d, "requestId"));
-      if (p) { p.status = "resolved"; if (p.outgoing) p.closedAt = ev.time; delete p.held; }
+      if (p) {
+        if (p.status === "pending" && !p.sourceSessionId) {
+          // The preview is redacted by the server; raw patterns are not.
+          noteCancelled(model, ev, str(d, "reason"), p.permission === "package-tool" && p.tool
+            ? p.tool : p.preview?.lines[0] ?? p.preview?.title ?? p.permission);
+        }
+        // Runtimes name the call either as the request or as its tool.
+        const call = p.status === "pending" && str(d, "reason") === "turn-stopped"
+          ? findTool(model, p.requestId) ?? (p.tool ? findTool(model, p.tool) : undefined) : undefined;
+        if (call) { call.neverRan = true; touch(call); }
+        p.status = "resolved";
+        if (p.outgoing) p.closedAt = ev.time;
+        delete p.held;
+      }
       break;
     }
     case "question/asked": {
@@ -140,6 +165,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
         message.kind === "question" && message.requestId === requestId && message.status === "pending");
       if (record) {
         record.status = status;
+        if (ev.type === "question/expired" && str(d, "reason") === "turn-stopped") record.cancelled = true;
         if (answers !== undefined) record.answers = answers;
         if (status === "answered") {
           record.answeredSeq = ev.seq;
@@ -173,6 +199,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
       const requestId = str(d, "requestId") ?? "";
       const secret = model.secrets.find((item) => item.requestId === requestId);
       if (secret) {
+        if (ev.type === "secret/expired" && secret.status === "pending") noteCancelled(model, ev, str(d, "reason"), secret.label);
         secret.status = "resolved";
         const action = ev.type === "secret/resolved" ? str(d, "action") : undefined;
         if (action === "saved" || action === "dismissed") secret.action = action;

@@ -2009,6 +2009,14 @@ Host-owned (`apps/web`), not a package seam.
   `sendMessage` (never `hiddenUserMessage`). Its hit area reaches `--hit-min`
   on coarse pointers without moving the line. Unknown fields are ignored and
   an unknown `kind` renders nothing.
+- **Cancelled request.** Stop closes unanswered requests (`*/expired`, reason
+  `turn-stopped`). The card leaves, and the conversation keeps its outcome: an
+  approval or Vault form becomes a `request-cancelled` notice
+  (`RequestCancelledNotice.tsx`), the same footnote with the redacted request on
+  one ellipsized line; a question's record reads "Cancelled: the work was
+  stopped". The call that waited is marked `neverRan`, so the activity header
+  never counts it as run ("Not run"), and a cancelled block's mark is muted:
+  red stays for failures. A subagent's mirrored approval is told in its own chat.
 
 ### 3.1 Host catalog pickers
 

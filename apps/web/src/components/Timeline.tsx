@@ -184,6 +184,7 @@ import ChatResponseFooter from "./ChatResponseFooter.tsx";
 import MessageQuickActions from "./MessageQuickActions.tsx";
 import QuestionPrompt from "./QuestionCards.tsx";
 import QuestionRecord from "./QuestionRecord.tsx";
+import RequestCancelledNotice from "./RequestCancelledNotice.tsx";
 import PromptBookmark, { type PromptBookmarkTarget } from "./PromptBookmark.tsx";
 import { usePromptTabContent } from "./promptTabs.ts";
 
@@ -1619,6 +1620,9 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
       leaving={leaving}
       onContinue={canContinue && sessionId ? () => { void continueIncompleteTurn(sendMessage, sessionId); } : undefined}
     />;
+  }
+  if (m.kind === "notice" && m.topic === "request-cancelled") {
+    return <RequestCancelledNotice notice={m} entering={entering} leaving={leaving} />;
   }
   if (m.kind === "notice") return <IsolationNotice notice={m} entering={entering} leaving={leaving} />;
   if (m.kind === "task") return <TaskActivityRow activity={m} entering={entering} leaving={leaving} />;

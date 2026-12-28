@@ -20269,8 +20269,7 @@ body .ui-btn .ui-spinner {
 .ui-run-summary[data-state="active"] .ui-run-summary-mark,
 .ui-run-summary[data-state="completed"] .ui-run-summary-mark { color: var(--green); }
 .ui-run-summary[data-state="waiting"] .ui-run-summary-mark { color: var(--amber); }
-.ui-run-summary[data-state="failed"] .ui-run-summary-mark,
-.ui-run-summary[data-state="cancelled"] .ui-run-summary-mark { color: var(--red); }
+.ui-run-summary[data-state="failed"] .ui-run-summary-mark { color: var(--red); }
 .ui-run-summary-copy { min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); }
 .ui-run-summary-copy strong { min-width: 0; overflow: hidden; font-size: var(--font-tool-label); line-height: var(--font-tool-label-lh); text-overflow: ellipsis; white-space: nowrap; }
 .ui-run-summary-copy small { flex: none; color: var(--muted); font-size: var(--font-response-meta); line-height: var(--font-response-meta-lh); }

@@ -246,6 +246,8 @@ export function modelToMarkdown(model: RenderModel): string {
         ? `${m.incompleteKind === "length" ? "The answer hit the model’s output limit" : "The agent stopped without replying"}${m.autoContinued ? ". Polyth asked it to continue." : ""}`
         : m.topic === "turn-stopped-by-chat"
         ? "Stopped by another chat"
+        : m.topic === "request-cancelled"
+        ? `Request cancelled${m.request ? `: ${m.request}` : ""}`
         : m.topic === "person-left"
         ? `${m.person ?? "Someone"} left the chat`
         : m.topic === "project-moved"
