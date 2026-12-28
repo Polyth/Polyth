@@ -22,6 +22,7 @@ struct ChatView: View {
         var follows: String?
     }
 
+    private static let asks = "asks"
     private static let end = "end"
 
     var body: some View {
@@ -91,10 +92,13 @@ struct ChatView: View {
             ForEach(letters) { LetterLine(letter: $0) }
             ForEach(model.queued) { QueuedLine(queued: $0) }
             if model.working, requests.isEmpty { working }
-            ForEach(requests, id: \.key) { request in
-                RequestAsk(request: request, chat: model.id).card(Theme.amber).id(request.key)
+            if !requests.isEmpty {
+                VStack(spacing: 11) {
+                    ForEach(requests) { RequestAsk(request: $0, chat: model.id).card(Theme.amber) }
+                    bar(floats: false)
+                }
+                .id(Self.asks)
             }
-            if !requests.isEmpty { bar(floats: false) }
             if !model.working, requests.isEmpty { after }
             if let trouble = model.trouble, model.loaded, !app.connecting { TroubleLine(trouble: trouble) }
             Color.clear.frame(height: 1).id(Self.end)
@@ -126,8 +130,8 @@ struct ChatView: View {
     /// of the newest answer, else at the end.
     private func rest(_ proxy: ScrollViewProxy, animated: Bool) {
         var place: (id: String, anchor: UnitPoint) = (Self.end, .bottom)
-        if let first = requests.first {
-            place = (first.key, .top)
+        if !requests.isEmpty {
+            place = (Self.asks, .top)
         } else if letters.isEmpty, let last = model.messages.last, last.role == .assistant {
             place = (last.id, .top)
         }

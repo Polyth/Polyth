@@ -25,7 +25,7 @@ extension Trouble {
     var advice: String {
         switch self {
         case .phoneAway:
-            return tr("Open Polyth on your iPhone once while it is nearby. The watch then gets its own way to your server and no longer needs the phone.")
+            return tr("Open Polyth on your iPhone once, near the watch. After that the watch works without it.")
         case .phoneLocked: return tr("It was restarted and has to be unlocked once.")
         case .phoneWithoutApp: return tr("Install Polyth on the iPhone, or connect this watch by itself with a code.")
         case .phoneUnpaired: return tr("Connect Polyth on the iPhone to your server, or connect this watch by itself with a code.")

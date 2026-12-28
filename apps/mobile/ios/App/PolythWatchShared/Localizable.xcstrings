@@ -9412,79 +9412,79 @@
         }
       }
     },
-    "Open Polyth on your iPhone once while it is nearby. The watch then gets its own way to your server and no longer needs the phone." : {
+    "Open Polyth on your iPhone once, near the watch. After that the watch works without it." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "افتح Polyth على iPhone مرة واحدة وهو قريب. بعدها تصل الساعة إلى خادمك بنفسها ولا تحتاج إلى الهاتف."
+            "value" : "افتح Polyth على iPhone مرة واحدة بالقرب من الساعة. بعد ذلك لا حاجة إلى الهاتف."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отворете веднъж Polyth на iPhone, докато е наблизо. После часовникът сам стига до сървъра и телефонът не му трябва."
+            "value" : "Отворете веднъж Polyth на iPhone близо до часовника. След това телефонът не е нужен."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffnen Sie Polyth einmal auf dem iPhone, während es in der Nähe ist. Dann erreicht die Uhr Ihren Server selbst und braucht das Telefon nicht mehr."
+            "value" : "Öffnen Sie Polyth einmal auf dem iPhone, nahe der Uhr. Danach braucht die Uhr das Telefon nicht mehr."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Polyth on your iPhone once while it is nearby. The watch then gets its own way to your server and no longer needs the phone."
+            "value" : "Open Polyth on your iPhone once, near the watch. After that the watch works without it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre una vez Polyth en el iPhone teniéndolo cerca. Después el reloj llegará solo a tu servidor y no necesitará el teléfono."
+            "value" : "Abre Polyth una vez en el iPhone, cerca del reloj. Después ya no hace falta el teléfono."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrez une fois Polyth sur votre iPhone quand il est à proximité. La montre pourra ensuite joindre votre serveur seule, sans le téléphone."
+            "value" : "Ouvrez une fois Polyth sur l’iPhone, près de la montre. Ensuite, le téléphone n’est plus nécessaire."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apri una volta Polyth sull’iPhone quando è vicino. Poi l’orologio raggiungerà il server da solo, senza il telefono."
+            "value" : "Apri una volta Polyth sull’iPhone, vicino all’orologio. Poi il telefono non serve più."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz raz Polyth na iPhonie, gdy jest w pobliżu. Potem zegarek sam dotrze do serwera i nie będzie potrzebował telefonu."
+            "value" : "Otwórz raz Polyth na iPhonie w pobliżu zegarka. Potem telefon nie jest już potrzebny."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abra o Polyth no iPhone uma vez com ele por perto. Depois o relógio chega sozinho ao servidor e não precisa mais do celular."
+            "value" : "Abra o Polyth uma vez no iPhone, perto do relógio. Depois, o celular não é mais necessário."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abra uma vez o Polyth no iPhone enquanto está por perto. Depois o relógio chega sozinho ao servidor e já não precisa do telefone."
+            "value" : "Abra uma vez o Polyth no iPhone, perto do relógio. Depois, o telefone já não é necessário."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Один раз відкрийте Polyth на iPhone поруч із годинником. Після цього годинник сам дістанеться до вашого сервера і телефон йому не потрібен."
+            "value" : "Один раз відкрийте Polyth на iPhone поруч із годинником. Далі телефон не потрібен."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在 iPhone 在附近时打开一次 Polyth。之后手表可自行连接服务器，不再需要手机。"
+            "value" : "请让 iPhone 靠近手表，并打开一次 Polyth。之后就不再需要手机。"
           }
         }
       }
