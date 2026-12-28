@@ -6,6 +6,9 @@ import type {
   SkillCatalogInstallInput,
   SkillCatalogSourceDto,
   SkillFilePreviewDto,
+  SkillFolderChangeInput,
+  SkillFolderDto,
+  SkillFolderRef,
   SkillInstallationDto,
   SkillInstallationInput,
   SkillLibraryDetailDto,
@@ -24,6 +27,18 @@ const query = (params: Record<string, string | null | undefined>): string => {
 };
 const owner = (projectId: string | null | undefined) => (projectId ? { projectId } : {});
 
+const listeners = new Set<() => void>();
+/** Called after this window changed which skills Polyth has, or where they work. */
+export function onSkillsChanged(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+const changing = async <T>(work: Promise<T>): Promise<T> => {
+  const result = await work;
+  for (const listener of [...listeners]) listener();
+  return result;
+};
+
 export const skillsApi = {
   /** `fresh` names a harness whose own skills just changed, or `all`. */
   library: (projectId?: string | null, fresh?: string) =>
@@ -39,7 +54,7 @@ export const skillsApi = {
   catalogFile: (id: string, path: string) =>
     api.get<SkillFilePreviewDto>(`/api/skills/catalog/file${query({ id, path })}`),
   install: (input: SkillCatalogInstallInput) =>
-    api.post<SkillInstallationDto>("/api/skills/catalog/install", input),
+    changing(api.post<SkillInstallationDto>("/api/skills/catalog/install", input)),
   addSource: (url: string) =>
     api.post<SkillCatalogSourceDto>("/api/skills/catalog/sources", { url }),
   removeSource: (id: string) =>
@@ -51,15 +66,15 @@ export const skillsApi = {
   refresh: (id?: string) =>
     api.post<{ ok: boolean }>("/api/skills/catalog/refresh", id ? { id } : {}),
   adopt: (input: SkillAdoptInput) =>
-    api.post<SkillInstallationDto>("/api/skills/library/adopt", input),
+    changing(api.post<SkillInstallationDto>("/api/skills/library/adopt", input)),
   reach: (input: SkillReachInput) =>
-    api.post<SkillInstallationDto>("/api/skills/library/reach", input),
+    changing(api.post<SkillInstallationDto>("/api/skills/library/reach", input)),
   update: (scope: CapabilityInstallationScope, name: string, projectId?: string) =>
-    api.post<SkillInstallationDto>("/api/skills/library/update", { scope, name, ...owner(projectId) }),
+    changing(api.post<SkillInstallationDto>("/api/skills/library/update", { scope, name, ...owner(projectId) })),
   save: (scope: CapabilityInstallationScope, input: SkillInstallationInput, projectId?: string | null) =>
-    api.post<SkillInstallationDto>("/api/skills", { scope, ...owner(projectId), ...input }),
+    changing(api.post<SkillInstallationDto>("/api/skills", { scope, ...owner(projectId), ...input })),
   remove: (scope: CapabilityInstallationScope, name: string, projectId?: string, expectedRevision?: number) =>
-    api.request<{ ok: boolean }>("/api/skills", {
+    changing(api.request<{ ok: boolean }>("/api/skills", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -68,7 +83,12 @@ export const skillsApi = {
         ...owner(projectId),
         ...(expectedRevision !== undefined ? { expectedRevision } : {}),
       }),
-    }),
+    })),
+  /** The skill an open file belongs to; null for a file of no skill. */
+  folder: ({ projectId, path, sessionId, repositoryId }: SkillFolderRef) =>
+    api.get<{ skill: SkillFolderDto | null }>(`/api/skills/folder${query({ projectId, path, sessionId, repositoryId })}`),
+  changeFolder: (input: SkillFolderChangeInput) =>
+    changing(api.post<{ skill: SkillFolderDto }>("/api/skills/folder", input)),
   nativeSkill: (harnessId: string, name: string, enabled: boolean, projectId?: string | null) =>
     api.put(`/api/harnesses/${encodeURIComponent(harnessId)}/skills${query({ projectId })}`, { skill: { name, enabled } }),
 };

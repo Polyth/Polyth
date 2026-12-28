@@ -37,19 +37,34 @@ export interface StoredSkill extends SkillInstallationDto {
   revision: number;
   /** Folder of this skill's files under the Space's bundle store. */
   bundleHash?: string;
+  /** The chat a copy from a project's folder was taken in, when that chat works
+   * in a checkout of its own: its files are the source until they are gone. */
+  sourceSessionId?: string;
   /** Older files: harnesses the skill was withheld from. Read as `reach`;
    * the next change to the skill stores `reach` instead. */
   offHarnesses?: string[];
 }
 interface SkillDocument { version: 1; skills: StoredSkill[] }
 
-/** A complete skill copied from a catalog source or a harness's own folder. */
-interface SkillCopyInput {
+type ProjectOrigin = Extract<SkillOrigin, { kind: "project" }>;
+/** A record as the file keeps it. A copy taken from a project's folder has its
+ * source beside it instead of as its `origin`: a Polyth from before that kind
+ * refuses the whole file over an origin it does not know, and so reads the skill
+ * as one written here. */
+type StoredRecord = StoredSkill & { projectFolder?: Omit<ProjectOrigin, "kind"> };
+
+/** One place a managed skill can be: every project of the Space, or one. */
+export type SkillPlace = { scope: "space" } | { scope: "project"; projectId: string };
+
+/** A complete skill copied from a catalog source, a harness's own folder or a
+ * project's files. */
+export interface SkillCopyInput {
   name: string;
   description: string;
   instructions: string;
   disallowedTools?: string[];
   origin: SkillOrigin;
+  sourceSessionId?: string;
   files: readonly SkillBundleFile[];
   /** Replace a different skill that already holds the name. */
   replace?: boolean;
@@ -79,6 +94,15 @@ export interface SkillService {
     input: SkillCopyInput,
     projectId?: string,
   ): Promise<SkillInstallationDto>;
+  /** Stores one skill in several places and takes copies out of others, as one
+   * change: when any place is refused, nothing is written. A new copy starts
+   * with the harness choices of its source's other copies, or of the copy it
+   * takes over from. */
+  place(space: SpaceContext, change: {
+    copy?: SkillCopyInput;
+    put?: readonly SkillPlace[];
+    drop?: ReadonlyArray<SkillPlace & { name: string }>;
+  }): Promise<void>;
   /** Stores which harnesses get one managed skill. `expectedRevision` refuses
    * a reach worked out from a copy that has since changed. */
   setReach(
@@ -91,6 +115,12 @@ export interface SkillService {
   ): Promise<SkillInstallationDto>;
   /** Managed skills only, every scope that applies to the project. */
   listManaged(space: SpaceContext, projectId?: string): StoredSkill[];
+  /** Every managed copy in the Space, whichever project holds it. The caller
+   * narrows it to the projects its reader can open. */
+  listCopies(space: SpaceContext): StoredSkill[];
+  /** One copy as this reader may see it. A source project they cannot open, or
+   * one that is gone, stays unnamed. */
+  describe(space: SpaceContext, skill: StoredSkill): Promise<SkillInstallationDto>;
   /** What the caller may write. Checks the role only, not a project's existence. */
   access(space: SpaceContext): { project: boolean; space: boolean };
   /** The folder of a stored skill's files, or undefined when it has none. */
@@ -129,16 +159,30 @@ const validOrigin = (value: unknown): boolean => {
   if (value === undefined) return true;
   const origin = value as Partial<SkillOrigin> | null;
   return Boolean(origin)
-    && (origin!.kind === "catalog" || origin!.kind === "harness")
+    && (origin!.kind === "catalog" || origin!.kind === "harness" || (origin!.kind === "project"
+      && [origin!.projectId, origin!.projectName, origin!.repositoryId, origin!.path].every((field) => typeof field === "string")))
     && typeof origin!.contentHash === "string";
+};
+const fromRecord = (record: StoredRecord): StoredSkill => {
+  if (!record?.projectFolder) return record;
+  const { projectFolder, ...skill } = record;
+  return { ...skill, origin: { ...projectFolder, kind: "project" } };
+};
+const toRecord = (skill: StoredSkill): StoredRecord => {
+  if (skill.origin?.kind !== "project") return skill;
+  const { origin: { kind: _kind, ...projectFolder }, ...rest } = skill;
+  return { ...rest, projectFolder };
 };
 const validHarnessIds = (value: unknown): boolean =>
   value === undefined || (Array.isArray(value) && value.length <= 256 && value.every((id) => typeof id === "string" && id.length <= 128));
 /** The same source, so an install is an update rather than a name clash. */
-const sameOrigin = (a: SkillOrigin | undefined, b: SkillOrigin): boolean => {
+export const sameOrigin = (a: SkillOrigin | undefined, b: SkillOrigin): boolean => {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === "catalog" && b.kind === "catalog") return a.sourceId === b.sourceId && a.path === b.path;
   if (a.kind === "harness" && b.kind === "harness") return a.harnessId === b.harnessId && a.nativeName === b.nativeName;
+  if (a.kind === "project" && b.kind === "project") {
+    return a.projectId === b.projectId && a.repositoryId === b.repositoryId && a.path === b.path;
+  }
   return false;
 };
 const EVERY_HARNESS: SkillReachDto = { default: "all" };
@@ -147,7 +191,7 @@ const reachField = (reach: SkillReachDto): { reach?: SkillReachDto } =>
   sameReach(reach, EVERY_HARNESS) ? {} : { reach };
 /** A skill record as a client sees it: the storage folder stays on the server. */
 const publicSkill = (skill: StoredSkill): SkillInstallationDto => {
-  const { bundleHash: _bundleHash, offHarnesses: _legacy, reach: _reach, ...rest } = skill;
+  const { bundleHash: _bundleHash, sourceSessionId: _source, offHarnesses: _legacy, reach: _reach, ...rest } = skill;
   return { ...rest, ...reachField(skillReach(skill)) };
 };
 /** A stored record keeps one form of its reach. */
@@ -252,7 +296,8 @@ export function createSkillService(opts: {
       throw error("storage-unavailable", "Skill configuration is unreadable; the existing file was not overwritten");
     }
     const doc = raw as Partial<SkillDocument> | null;
-    if (!doc || doc.version !== 1 || !Array.isArray(doc.skills) || doc.skills.some((skill) =>
+    const skills = doc?.version === 1 && Array.isArray(doc.skills) ? doc.skills.map(fromRecord) : undefined;
+    if (!skills || skills.some((skill) =>
       !skill
       || !NAME.test(skill.name)
       || skill.name.length > 64
@@ -271,11 +316,11 @@ export function createSkillService(opts: {
         : skill.projectId !== undefined))) {
       throw error("storage-unavailable", "Invalid skill configuration; the existing file was not overwritten");
     }
-    return doc as SkillDocument;
+    return { ...doc, version: 1, skills };
   };
 
   const write = (space: SpaceContext, doc: SkillDocument): void =>
-    atomicWriteSync(file(space), JSON.stringify(doc, null, 2), 0o600);
+    atomicWriteSync(file(space), JSON.stringify({ ...doc, skills: doc.skills.map(toRecord) }, null, 2), 0o600);
 
   const requireProject = async (space: SpaceContext, projectId: string): Promise<void> => {
     if (!projectId || !await opts.projects(space).get(projectId)) {
@@ -318,12 +363,69 @@ export function createSkillService(opts: {
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
   };
 
+  /** Writes one copy into each place and keeps the harness choices a place
+   * already has; a new place starts with `reach`. Nothing is written when any
+   * place holds a different skill under this name that may not be replaced. */
+  const storeCopy = (
+    space: SpaceContext,
+    doc: SkillDocument,
+    input: SkillCopyInput,
+    owners: ReadonlyArray<string | undefined>,
+    reach: { reach?: SkillReachDto } = {},
+  ): StoredSkill[] => {
+    if (!NAME.test(input.name) || input.name.length > 64) {
+      throw error("invalid-input", "skill name must be lowercase letters, digits and single hyphens (at most 64 characters)");
+    }
+    const description = input.description.trim();
+    if (!description || description.length > 4096) throw error("invalid-input", "this skill has no usable description");
+    if (!input.instructions.trim() || Buffer.byteLength(input.instructions) > BUNDLE_LIMITS.instructionBytes) {
+      throw error("invalid-input", "this skill's instructions are empty or too long to install");
+    }
+    const disallowedTools = normalizeDisallowedTools(input.disallowedTools);
+    const places = owners.map((owner) => {
+      const index = doc.skills.findIndex((skill) => skill.name === input.name && skill.projectId === owner);
+      return { owner, index, current: doc.skills[index] };
+    });
+    if (!input.replace && places.some(({ current }) => current && !sameOrigin(current.origin, input.origin))) {
+      throw Object.assign(error("conflict", `a different skill named ${input.name} is already here`), { reason: "name-taken" });
+    }
+    const bundleHash = writeBundle(bundleRoot(space), input.files);
+    const stored = places.map(({ owner, index, current }) => {
+      const skill: StoredSkill = {
+        name: input.name,
+        description,
+        instructions: input.instructions.trim(),
+        ...(disallowedTools.length ? { disallowedTools } : {}),
+        ...(owner !== undefined ? { scope: "project", projectId: owner } : { scope: "space" }),
+        revision: (current?.revision ?? 0) + 1,
+        origin: input.origin,
+        ...(input.sourceSessionId ? { sourceSessionId: input.sourceSessionId } : {}),
+        bundle: { files: input.files.length, bytes: input.files.reduce((sum, item) => sum + item.bytes.length, 0) },
+        bundleHash,
+        ...(current ? storedReach(current) : reach),
+      };
+      if (index < 0) doc.skills.push(skill);
+      else doc.skills[index] = skill;
+      return skill;
+    });
+    write(space, doc);
+    for (const { current } of places) releaseBundle(space, doc, current?.bundleHash);
+    return stored;
+  };
+
   const changed = async (space: SpaceContext, projectId?: string): Promise<void> => {
     try {
       await opts.onChanged?.(space, projectId);
     } catch {
       // Desired state is durable; target-specific provisioning exposes failures.
     }
+  };
+
+  const describe = async (space: SpaceContext, skill: StoredSkill): Promise<SkillInstallationDto> => {
+    const { origin, ...rest } = publicSkill(skill);
+    if (origin?.kind !== "project") return { ...rest, ...(origin ? { origin } : {}) };
+    const project = await opts.projects(space).get(origin.projectId);
+    return { ...rest, ...(project ? { origin: { ...origin, projectName: project.name } } : {}) };
   };
 
   const list = async (space: SpaceContext, projectId?: string): Promise<SkillInstallationDto[]> => {
@@ -349,8 +451,8 @@ export function createSkillService(opts: {
       readOnly: true,
       ...(skill.scope.startsWith("project-") ? { projectId } : {}),
     }));
-    rows.push(...read(space).skills.filter((skill) =>
-      skill.scope === "space" || (projectId !== undefined && skill.projectId === projectId)).map(publicSkill));
+    rows.push(...await Promise.all(read(space).skills.filter((skill) =>
+      skill.scope === "space" || (projectId !== undefined && skill.projectId === projectId)).map((skill) => describe(space, skill))));
 
     const byName = new Map<string, SkillInstallationDto>();
     for (const skill of rows) {
@@ -362,6 +464,7 @@ export function createSkillService(opts: {
 
   return {
     list,
+    describe,
 
     async save(space, scope, input, projectId) {
       const owner = await writeOwner(space, scope, projectId);
@@ -393,6 +496,7 @@ export function createSkillService(opts: {
         // A copy keeps its source, files and harness choices through an edit.
         ...(current ? {
           ...(current.origin ? { origin: current.origin } : {}),
+          ...(current.sourceSessionId ? { sourceSessionId: current.sourceSessionId } : {}),
           ...(current.bundle ? { bundle: current.bundle } : {}),
           ...(current.bundleHash ? { bundleHash: current.bundleHash } : {}),
           ...storedReach(current),
@@ -415,41 +519,27 @@ export function createSkillService(opts: {
 
     async installCopy(space, scope, input, projectId) {
       const owner = await writeOwner(space, scope, projectId);
-      if (!NAME.test(input.name) || input.name.length > 64) {
-        throw error("invalid-input", "skill name must be lowercase letters, digits and single hyphens (at most 64 characters)");
-      }
-      const description = input.description.trim();
-      if (!description || description.length > 4096) throw error("invalid-input", "this skill has no usable description");
-      if (!input.instructions.trim() || Buffer.byteLength(input.instructions) > BUNDLE_LIMITS.instructionBytes) {
-        throw error("invalid-input", "this skill's instructions are empty or too long to install");
-      }
       const doc = read(space);
-      const index = doc.skills.findIndex((skill) => skill.name === input.name && skill.projectId === owner);
-      const current = doc.skills[index];
-      if (current && !input.replace && !sameOrigin(current.origin, input.origin)) {
-        throw Object.assign(error("conflict", `a different skill named ${input.name} is already here`), { reason: "name-taken" });
-      }
-      const bundleHash = writeBundle(bundleRoot(space), input.files);
-      const skill: StoredSkill = {
-        name: input.name,
-        description,
-        instructions: input.instructions.trim(),
-        ...(input.disallowedTools?.length ? { disallowedTools: input.disallowedTools } : {}),
-        scope,
-        revision: (current?.revision ?? 0) + 1,
-        ...(owner !== undefined ? { projectId: owner } : {}),
-        origin: input.origin,
-        bundle: { files: input.files.length, bytes: input.files.reduce((sum, item) => sum + item.bytes.length, 0) },
-        bundleHash,
-        ...storedReach(current),
-      };
-      const previous = current?.bundleHash;
-      if (index < 0) doc.skills.push(skill);
-      else doc.skills[index] = skill;
-      write(space, doc);
-      releaseBundle(space, doc, previous === bundleHash ? undefined : previous);
+      const [skill] = storeCopy(space, doc, input, [owner]);
       await changed(space, owner);
-      return publicSkill(skill);
+      return publicSkill(skill!);
+    },
+
+    async place(space, { copy, put = [], drop = [] }) {
+      const ownerOf = (place: SkillPlace): string | undefined => place.scope === "project" ? place.projectId : undefined;
+      // Every place is settled before anything is written.
+      for (const place of [...put, ...drop]) await writeOwner(space, place.scope, ownerOf(place));
+      if (put.length && !copy) throw error("invalid-input", "there is no skill to install");
+      const doc = read(space);
+      const dropped = doc.skills.filter((skill) =>
+        drop.some((place) => place.name === skill.name && ownerOf(place) === skill.projectId));
+      const like = copy && (doc.skills.find((skill) => sameOrigin(skill.origin, copy.origin)) ?? dropped[0]);
+      doc.skills = doc.skills.filter((skill) => !dropped.includes(skill));
+      if (copy && put.length) storeCopy(space, doc, copy, put.map(ownerOf), storedReach(like));
+      else if (dropped.length) write(space, doc);
+      else return;
+      for (const skill of dropped) releaseBundle(space, doc, skill.bundleHash);
+      await changed(space);
     },
 
     async setReach(space, scope, name, reach, projectId, expectedRevision) {
@@ -482,6 +572,10 @@ export function createSkillService(opts: {
     listManaged(space, projectId) {
       return read(space).skills.filter((skill) =>
         skill.scope === "space" || (projectId !== undefined && skill.projectId === projectId));
+    },
+
+    listCopies(space) {
+      return read(space).skills;
     },
 
     access(space) {

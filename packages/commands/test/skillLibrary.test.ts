@@ -11,6 +11,7 @@ import type {
   HarnessSnapshot,
   Project,
   ProjectService,
+  SessionService,
   SpaceContext,
   SpaceStorage,
   ToolExecutionContext,
@@ -19,6 +20,7 @@ import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-ru
 import { buildZip } from "../../plugins/test/zipFixture.ts";
 import { createCommandService } from "../src/index.ts";
 import { createSkillCatalog } from "../src/skillCatalog.ts";
+import { createSkillFolders } from "../src/skillFolders.ts";
 import { createSkillLibrary } from "../src/skillLibrary.ts";
 import { createSkillService } from "../src/skills.ts";
 import { createSkillTools, SKILLS_MANAGE_TOOL_NAME, SKILLS_TOOL_NAME } from "../src/skillTools.ts";
@@ -119,8 +121,15 @@ function makeRig() {
     } as unknown as HarnessSnapshot)),
   } as unknown as HarnessRegistry;
   const visible = (candidate: HarnessProvider) => candidate.descriptor.id !== "private";
-  const library = createSkillLibrary({ skills, catalog, projects, registry: () => registry });
-  return { base, space, skills, catalog, library, claudeHome, cursorHome, projectDir, visible, registry };
+  const folders = createSkillFolders({
+    skills,
+    workspace: () => ({
+      projects: { ...projects(), list: async () => [] } as ProjectService,
+      sessions: { snapshot: async () => { throw new Error("no chats here"); } } as unknown as SessionService,
+    }),
+  });
+  const library = createSkillLibrary({ skills, catalog, folders, projects, registry: () => registry });
+  return { base, space, skills, catalog, folders, library, claudeHome, cursorHome, projectDir, visible, registry };
 }
 
 test("the list shows only harnesses this person added and may see, and how each gets skills", async () => {
@@ -177,6 +186,29 @@ test("a copied skill notices when its harness's folder changes, and can take the
   assert.equal(updated.description, "Better.");
   assert.equal(updated.instructions, "New words.");
   assert.equal((await state()).updateAvailable, undefined);
+});
+
+test("a skill copied from a project's files follows that folder the same way", async () => {
+  const rig = makeRig();
+  const dir = writeSkill(join(rig.projectDir, "skills"), "deploy", "Ship it.", { "scripts/ship.sh": "echo 1\n" });
+  await rig.folders.change(rig.space, { projectId: "p1", path: "skills/deploy/SKILL.md", space: true });
+  const row = async () => (await rig.library.list(rig.space, undefined, rig.visible)).skills.find((skill) => skill.name === "deploy")!;
+  const installed = await row();
+  assert.equal(installed.updateAvailable, undefined);
+  const { origin } = installed.managed!;
+  assert.deepEqual(origin?.kind === "project" && [origin.projectId, origin.projectName, origin.path], ["p1", "P", "skills/deploy"]);
+
+  writeFileSync(join(dir, "scripts", "ship.sh"), "echo 2\n");
+  assert.equal((await row()).updateAvailable, true);
+  await rig.library.update(rig.space, "space", "deploy", undefined, rig.visible);
+  assert.equal((await row()).updateAvailable, undefined);
+  assert.equal((await rig.library.file(rig.space, undefined, "deploy", "scripts/ship.sh", rig.visible)).text, "echo 2\n");
+
+  // The copy outlives its folder, and there is nothing to update it from.
+  rmSync(dir, { recursive: true });
+  assert.equal((await row()).updateAvailable, undefined);
+  await assert.rejects(rig.library.update(rig.space, "space", "deploy", undefined, rig.visible), (error) => code(error) === "not-found");
+  assert.match((await rig.library.detail(rig.space, undefined, "deploy", rig.visible)).instructions, /Instructions for deploy/);
 });
 
 test("a harness this person may not see cannot be read or copied from", async () => {

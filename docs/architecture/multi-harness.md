@@ -1449,6 +1449,21 @@ own copy, and Polyth notices when that folder later changes. A plugin's
 `plugin:skill` is stored as plain `skill`, since a namespace means nothing to the
 other harnesses, and stays one row.
 
+A project's own files can be a skill's source too (`skillFolders.ts`, offered on the
+open file in the editor).
+`GET /api/skills/folder?projectId&path[&sessionId][&repositoryId]` names the skill a
+file belongs to, the nearest folder above it with a `SKILL.md`, and says for the Space
+and for each project the caller can open whether it holds this skill: `current`,
+`outdated` (with the copy's old `name` when the skill was renamed since), or `other`
+when a different skill has the name. `POST` to the same path takes
+`{ space?, add?, remove?, refresh?, replace? }`; places it does not name keep what they
+have. A copy for the whole Space replaces the project copies it makes redundant, and
+harness choices move along. Polyth reads the checkout the editor shows, a chat's own
+worktree included, and never leaves it: links are resolved first, and the server's data
+folder is closed even inside a project. A project on another machine answers for its
+`SKILL.md` alone, with `problem: "remote"`. The library offers *Update* for such a copy
+like for any other whose source moved on.
+
 **A managed skill carries its files.** `installCopy` stores every file in a
 content-addressed bundle (`skill-bundles/<sha256>`, freed when no skill points at
 it). Delivery is unchanged for the capability contract except for three optional

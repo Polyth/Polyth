@@ -147,6 +147,17 @@ export type SkillOrigin =
     nativeName: string;
     contentHash: string;
     installedAt: number;
+  }
+  | {
+    /** A skill folder among a project's own files. */
+    kind: "project";
+    projectId: string;
+    projectName: string;
+    repositoryId: string;
+    /** The skill's folder inside that repository; empty for its root. */
+    path: string;
+    contentHash: string;
+    installedAt: number;
   };
 
 /** What the caller may change. Mirrors the server's write checks so the UI
@@ -355,6 +366,71 @@ export interface SkillReachInput {
   default?: SkillReachDefault;
   family?: { id: string; mode: SkillHarnessMode | null };
   harness?: { id: string; mode: SkillHarnessMode | null };
+}
+
+/** A file of a skill as the editor has it open. Any file of the skill's folder
+ * names it. */
+export interface SkillFolderRef {
+  projectId: string;
+  /** Relative to the checkout the editor shows. */
+  path: string;
+  /** The chat whose checkout is shown. Absent: the project's own folder. */
+  sessionId?: string;
+  repositoryId?: string;
+}
+
+/** Why a skill folder cannot be installed as it is. `remote`: its files are on
+ * another computer. `name`: neither the skill nor its folder has a usable name. */
+export type SkillFolderProblem = "remote" | "no-description" | "no-instructions" | "name" | "too-large";
+
+/** A managed skill under the open skill's name, in one place. `outdated`: the
+ * folder has changed since. `other`: a different skill, which only `replace`
+ * may overwrite. */
+export interface SkillFolderCopyDto {
+  state: "current" | "outdated" | "other";
+  /** The name this copy still has when the skill goes by another one now. */
+  name?: string;
+  /** Someone edited this copy in Polyth; overwriting or removing it loses that. */
+  edited?: true;
+  /** It has harness choices of its own, which removing it loses. */
+  tuned?: true;
+}
+
+export interface SkillFolderProjectDto {
+  id: string;
+  name: string;
+  /** This project's own copy, which overrides the Space's. */
+  copy?: SkillFolderCopyDto;
+}
+
+/** The skill an open file belongs to, and where Polyth has a copy of it. */
+export interface SkillFolderDto {
+  /** The skill's folder inside its repository; empty for its root. */
+  folder: string;
+  name: string;
+  title: string;
+  problem?: SkillFolderProblem;
+  /** It has characters a reader cannot see; the page warns before installing. */
+  hiddenText?: true;
+  /** The copy every project of this Space gets. */
+  space?: SkillFolderCopyDto;
+  /** Projects of this Space the caller can open, the file's own first. */
+  projects: SkillFolderProjectDto[];
+  access: { project: boolean; space: boolean };
+}
+
+/** One change to where the open skill works. Places it does not name keep what
+ * they have, so two people changing different projects never undo each other. */
+export interface SkillFolderChangeInput extends SkillFolderRef {
+  /** True gives every project the skill and folds the projects' own copies into
+   * that one. False takes the shared copy away. */
+  space?: boolean;
+  add?: string[];
+  remove?: string[];
+  /** Takes the folder's current files into every outdated copy. */
+  refresh?: boolean;
+  /** Overwrites a different skill that holds the name in a chosen place. */
+  replace?: boolean;
 }
 
 export interface SkillInstallationInput {

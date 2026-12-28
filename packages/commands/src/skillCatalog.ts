@@ -102,7 +102,7 @@ export function humanizeSkillName(name: string): string {
 const slugify = (value: string): string =>
   value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/g, "");
 
-const clampDescription = (text: string): string => {
+export const clampDescription = (text: string): string => {
   if (text.length <= MAX_DESCRIPTION) return text;
   const cut = text.slice(0, MAX_DESCRIPTION - 1);
   const space = cut.lastIndexOf(" ");
@@ -218,6 +218,12 @@ function archiveCommit(comment: string, rootPrefix: string): string | undefined 
 }
 
 const looksLikeUnsafeName = (name: string): boolean => !NAME.test(name) || name.length > 64;
+/** The name a skill goes by: the one it declares, or its folder's name when that
+ * is not usable as one. Undefined when neither is. */
+export const skillNameOf = (declared: string | undefined, folder: string): string | undefined => {
+  const name = declared && !looksLikeUnsafeName(declared) ? declared : slugify(folder);
+  return looksLikeUnsafeName(name) ? undefined : name;
+};
 
 /** Finds every skill in an archive. A `SKILL.md` inside another skill's folder is
  * part of that skill. A repository root with one counts only when nothing else
@@ -266,9 +272,8 @@ export async function indexSkillArchive(
     const description = skillTextField(parsed, "description");
     // Without a description an agent could never know when to use it.
     if (!description || !parsed.body) continue;
-    const declared = skillTextField(parsed, "name") ?? "";
-    const name = looksLikeUnsafeName(declared) ? slugify(dir === "." ? rootPrefix.replace(/\/$/, "") : posix.basename(dir)) : declared;
-    if (looksLikeUnsafeName(name)) continue;
+    const name = skillNameOf(skillTextField(parsed, "name"), dir === "." ? rootPrefix.replace(/\/$/, "") : posix.basename(dir));
+    if (!name) continue;
     let contentHash = "";
     if (!tooMany) {
       const bundle: SkillBundleFile[] = [];

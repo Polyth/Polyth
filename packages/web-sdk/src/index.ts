@@ -1049,7 +1049,8 @@ export interface SettingsNavigationTarget {
   itemId?: string;
   sectionId?: string;
   /** A value to prefill the section with, read once by its owner, which
-   *  validates it (the join dialog accepts an https address or a pairing link). */
+   *  validates it (the join dialog accepts an https address or a pairing link;
+   *  Skills opens the skill of that name). */
   input?: string;
 }
 
@@ -1855,6 +1856,22 @@ export interface WebPageActionsContext {
   page: WebPageHandle;
   /** The toolbar has room for icons only. */
   compact: boolean;
+}
+
+/** Context of the `files.file.actions` slot: the file an editor pane shows. */
+export interface FileActionsContext {
+  projectId: string;
+  /** The chat whose checkout is shown. Null shows the project's own folder. */
+  sessionId: string | null;
+  repositoryId?: string;
+  /** Relative to that checkout; absolute for a file outside it. */
+  path: string;
+  /** The editor holds edits the file does not have yet. */
+  dirty: boolean;
+  /** Another number whenever the file's saved content is another. */
+  revision: number;
+  /** Writes those edits. False when they are still not in the file. */
+  save(): Promise<boolean>;
 }
 
 /** Props of `host.conversation.View`. */

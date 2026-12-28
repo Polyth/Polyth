@@ -184,6 +184,15 @@ white-space: nowrap;
   background: transparent;
   border-bottom-color: var(--hair);
 }
+/* Other packages' actions on the open file (slot files.file.actions). A bare
+   button is as tall as its neighbours here, and touch-sized only for touch. */
+.editor-file-actions {
+  --tap: max(var(--control-h-sm), var(--hit-min));
+  display: flex; align-items: center; gap: var(--space-1); min-width: 0;
+}
+.editor-file-actions:empty { display: none; }
+/* A row that is only there for these actions waits for one to show up. */
+.editor-toolbar.is-for-actions:has(> .editor-file-actions:empty) { display: none; }
 .editor-ctx-anchor,
 .files-ctx-anchor,
 .editor-ide-ctx-anchor {

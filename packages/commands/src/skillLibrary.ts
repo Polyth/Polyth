@@ -35,10 +35,12 @@ import { humanizeSkillName, type SkillCatalog } from "./skillCatalog.ts";
 import { applyReachPatch, skillReach, type ReachPatch } from "./skillReach.ts";
 import {
   bundleContentHash,
+  isHousekeeping,
   previewFile,
   readFolderBundle,
   skillFileKind,
 } from "./skillBundles.ts";
+import type { SkillFolders } from "./skillFolders.ts";
 import type { SkillService, StoredSkill } from "./skills.ts";
 
 const SNAPSHOT_WAIT_MS = 2_500;
@@ -55,6 +57,7 @@ export type HarnessVisibility = (provider: HarnessProvider) => boolean;
 interface SkillLibraryDeps {
   skills: SkillService;
   catalog: SkillCatalog;
+  folders: Pick<SkillFolders, "changed" | "update">;
   projects(space: SpaceContext): ProjectService;
   registry(): HarnessRegistry | undefined;
   now?(): number;
@@ -103,7 +106,7 @@ function listFolder(dir: string): SkillFileDto[] {
   const rows: SkillFileDto[] = [];
   const walk = (current: string, prefix: string): void => {
     for (const name of readdirSync(current).sort()) {
-      if (name === ".git" || name === "node_modules" || name === ".DS_Store" || name === ".polyth-owned") continue;
+      if (isHousekeeping(name)) continue;
       const stat = lstatSync(join(current, name));
       const path = prefix ? `${prefix}/${name}` : name;
       if (stat.isDirectory()) walk(join(current, name), path);
@@ -125,8 +128,8 @@ function readInside(dir: string, path: string): SkillFilePreviewDto {
   return previewFile(path, readFileSync(target), executable);
 }
 
-const withoutInstructions = (skill: StoredSkill): Omit<SkillInstallationDto, "instructions"> => {
-  const { instructions: _instructions, bundleHash: _bundleHash, ...rest } = skill;
+const withoutInstructions = (skill: SkillInstallationDto): Omit<SkillInstallationDto, "instructions"> => {
+  const { instructions: _instructions, ...rest } = skill;
   return rest;
 };
 
@@ -218,7 +221,7 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
     if (skill.origin?.kind !== "harness") return false;
     try {
       const dir = await deps.registry()?.get(skill.origin.harnessId)?.skills?.locate?.(context, skill.origin.nativeName);
-      return dir ? bundleContentHash(readFolderBundle(dir)) !== skill.origin.contentHash : false;
+      return dir ? bundleContentHash(await readFolderBundle(dir)) !== skill.origin.contentHash : false;
     } catch {
       return false;
     }
@@ -281,12 +284,14 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
     const managed = effectiveManaged(space, projectId);
     await Promise.all([...managed.values()].map(async (skill) => {
       const entry = entryFor(skill.name);
-      entry.managed = withoutInstructions(skill);
+      entry.managed = withoutInstructions(await deps.skills.describe(space, skill));
       entry.description = skill.description;
       const state = deps.catalog.originState(space, skill);
       if (state.catalogId) entry.catalogId = state.catalogId;
       if (state.avatar) entry.avatar = state.avatar;
-      if (state.updateAvailable || await harnessOriginChanged(skill, context)) entry.updateAvailable = true;
+      if (state.updateAvailable || await harnessOriginChanged(skill, context) || await deps.folders.changed(space, skill)) {
+        entry.updateAvailable = true;
+      }
     }));
 
     // A plugin's skill is `plugin:skill` to its harness and plain `skill` once
@@ -394,7 +399,7 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
       if (!provider || !visible(provider)) throw fail("not-found", "harness not found");
       const dir = await provider.skills?.locate?.(context, input.name);
       if (!dir) throw fail("not-found", "this skill has no folder Polyth can copy");
-      const files = readFolderBundle(dir);
+      const files = await readFolderBundle(dir);
       const main = files.find((file) => file.path === "SKILL.md");
       if (!main) throw fail("invalid-input", "this skill has no instructions");
       const text = main.bytes.toString("utf8");
@@ -444,6 +449,7 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
         skill.name === name && skill.scope === scope && (scope === "space" || skill.projectId === projectId));
       if (!stored?.origin) throw fail("not-found", "this skill has no source to update from");
       if (stored.origin.kind === "catalog") return deps.catalog.update(space, scope, name, projectId);
+      if (stored.origin.kind === "project") return deps.folders.update(space, stored);
       return this.adopt(space, { harnessId: stored.origin.harnessId, name: stored.origin.nativeName, scope, ...(projectId ? { projectId } : {}) }, visible);
     },
   };

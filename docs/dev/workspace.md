@@ -796,6 +796,11 @@ Rust, CSS/SCSS selectors, YAML keys, shell, SQL and common C-like
 declarations; no language server, so it is approximate) with a filter; picking
 reveals the line, or scrolls rendered Markdown to the heading.
 
+Other packages can act on the open file from the editor's toolbar (slot
+`files.file.actions`, `docs/dev/ui.md`), as Commands does for a skill's files. Only
+the pane a person is looking at offers it. On a phone these actions take the row under
+the file's own controls.
+
 **Chat changes and colours.** Several chats can write into one checkout (a
 parent and its `shared` children, or ordinary chats on the project root).
 `GET /api/files/session-edits?projectId&sessionId[&repositoryId][&cursors=id:seq,…]`

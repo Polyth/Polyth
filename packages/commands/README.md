@@ -40,6 +40,10 @@ Polyth. Contract and per-harness folders:
 [multi-harness](../../docs/architecture/multi-harness.md#native-harness-skills);
 the pages: [ui](../../docs/dev/ui.md#skills-page-skills-settings-page).
 
+`src/skillFolders.ts` takes a skill from a project's own files (the control on an
+open file, `widgets/SkillFileControl.tsx`). The folder stays the source: a copy
+remembers its project, repository and path, and the content hash it was taken at.
+
 ### Catalog
 
 `src/skillCatalog.ts` reads public repositories on GitHub, GitLab and Codeberg.
@@ -54,6 +58,11 @@ Stored under `packageDir("commands")`, so everything is per Space:
 | `skill-bundles/<sha256>/` | A skill's files, by content. Freed with the last skill using it |
 | `skill-catalog/sources.json` | Sources this Space added |
 | `skill-catalog/sources/<id>/` | One archive and the index built from it |
+
+A copy of a project's folder keeps its source under `projectFolder`, not `origin`:
+an older Polyth refuses the whole file over an origin kind it does not know.
+`sourceSessionId` is the chat whose own checkout the copy came from; the API never
+returns it.
 
 One archive per source is the design: review and install read the same immutable
 file, so what a person reviewed is byte for byte what is stored, and install needs

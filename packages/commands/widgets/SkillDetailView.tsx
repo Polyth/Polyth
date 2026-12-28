@@ -33,7 +33,7 @@ import {
 } from "../../../apps/web/src/components/ui/index.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { MarkdownDoc } from "../../../apps/web/src/markdown.tsx";
-import { SkillMark, harnessStyle } from "./SkillParts.tsx";
+import { SkillMark, harnessStyle, originLabel } from "./SkillParts.tsx";
 import { familyMode, skillReach } from "../src/skillReach.ts";
 import {
   availabilityOf,
@@ -700,7 +700,7 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
   const origin = shown.managed?.origin;
   const adoptable = !shown.managed && shown.natives.find((native) => native.importable);
   const by = [
-    origin?.kind === "catalog" ? origin.sourceLabel : origin?.kind === "harness" ? tr("settings.skills.library.fromHarness", { name: origin.harnessName }) : undefined,
+    originLabel(origin),
     shown.managed ? (shown.managed.scope === "space" ? tr("settings.skills.library.scopeSpace") : tr("settings.skills.library.scopeProject")) : undefined,
     shown.managed ? undefined : shown.natives.map((native) => harnesses.find((row) => row.id === native.harnessId)?.name ?? native.harnessId).join(", "),
   ].filter(Boolean).join(" · ");

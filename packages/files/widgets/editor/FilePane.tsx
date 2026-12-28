@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createPortal } from "react-dom";
 import { api } from "@polyth/session/web-api";
 import { resolveWorkspaceContext } from "@polyth/contracts/workspace";
+import type { FileActionsContext } from "@polyth/web-sdk";
 import { clearEditorLocation, useStore } from "../../../../apps/web/src/store.ts";
 import { MarkdownDoc } from "../../../../apps/web/src/markdown.tsx";
 import JsonTree, { tryParseJson } from "../../../../apps/web/src/markdown/JsonTree.tsx";
@@ -54,6 +55,7 @@ import {
   TreeViewIcon,
   type MenuEntry,
 } from "../../../../apps/web/src/components/ui/index.ts";
+import { useFileActionsSlot } from "../fileActions.ts";
 import { attributeChanges, historyHunks, type AttributedHunk } from "./changeAttribution.ts";
 import ImageViewer from "./ImageViewer.tsx";
 import CsvPreview from "./CsvPreview.tsx";
@@ -282,9 +284,11 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
   const location = useStore((s) => s.editorLocation);
   const editorRepositoryId = useStore((s) => s.editorRepositoryId);
   const actions = usePaneActions();
+  const FileActions = useFileActionsSlot();
   // Touch layouts have no right-click, so the file actions get a visible
   // trigger there; wide layouts keep the trimmed toolbar + context menu.
-  const touchLayout = useShellMode() !== "wide";
+  const shellMode = useShellMode();
+  const touchLayout = shellMode !== "wide";
   useSyncExternalStore(subscribeDocs, docsVersion);
   useSyncExternalStore(subscribeResourceViews, resourceViewsVersion);
 
@@ -944,6 +948,28 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
     || !!inlineStatus
     || gotoOpen
     || (!readOnly && dirty);
+  const offered = FileActions !== null && td !== null && visible && (
+    <span className="editor-file-actions">
+      <FileActions
+        slot="files.file.actions"
+        context={{
+          projectId,
+          sessionId,
+          ...(repositoryId ? { repositoryId } : {}),
+          path: doc.path,
+          dirty,
+          revision: snap.saveCount + snap.authoritativeGeneration,
+          save: async () => {
+            await save();
+            return !td.handle.getSnapshot().dirty;
+          },
+        } satisfies FileActionsContext}
+      />
+    </span>
+  );
+  // The file's own controls fill a phone's row, so the offered ones take the next.
+  const offeredBelow = shellMode === "phone" && offered;
+  const offeredBeside = shellMode !== "phone" && offered;
 
   const fileActionEntries: MenuEntry[] = [
     { id: "add-file", label: tr("editor.filepane.addFileToChat"), onSelect: () => void addFile() },
@@ -999,8 +1025,8 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
           <span>{doc.path}</span>
         </div>
       )}
-      {showToolbar && (
-      <div className="editor-toolbar editor-toolbar--accessory">
+      {(showToolbar || offeredBeside) && (
+      <div className={`editor-toolbar editor-toolbar--accessory${showToolbar ? "" : " is-for-actions"}`}>
         {previewKind !== null && (
           <Tabs
             className="editor-mode-switch"
@@ -1043,6 +1069,7 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
             />
           </span>
         )}
+        {offeredBeside}
         {hasOutline(doc.path) && (
           <IconButton
             icon={TreeViewIcon}
@@ -1069,6 +1096,12 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
           </Menu>
         )}
       </div>
+      )}
+      {offeredBelow && (
+        <div className="editor-toolbar editor-toolbar--accessory is-for-actions">
+          <span className="header-spacer" />
+          {offeredBelow}
+        </div>
       )}
       <div className="files-symbols-anchor" aria-hidden><span ref={symbolsAnchorRef} /></div>
       <SymbolsPanel

@@ -7895,6 +7895,18 @@ harness's own copy, and harnesses without it collapse to one line. Switches appe
 only where Polyth can truly act; a harness that loads its own skills says *Always
 on*.
 
+**In the file editor** a skill's file carries its skill (`SkillFileControl`, slot
+`files.file.actions`). The toolbar says where it works (*Install skill*, *In this
+project*, *In 3 projects*, *In all projects*), and the list behind it is the
+projects themselves: a click installs the skill there or takes it back, and *All
+projects* stands for every one, later ones included. *Update* appears while an
+installed copy is older than the file. A row that would lose something (another
+skill of that name, a copy changed in Polyth) asks first, and unsaved edits are
+saved before the file is judged. A skill that cannot be installed yet shows the
+reason in place of the list; a person who may not change it, the same. *Skill
+settings* opens the skill's page here: `openSettingsPage("skills", { itemId:
+"skills.catalog", input: <skill name> })`.
+
 A managed skill's *Harnesses* tab opens with its reach: a `Seg` of *All
 harnesses / Only chosen / Nowhere* with one sentence on what that means for
 harnesses added later. Below it, accounts of one harness are one group: a family
@@ -8693,6 +8705,14 @@ was shown.
   `docs/dev/browser.md`, "Page snapshots and page actions". The Visual review
   package's page action is the reference: it opens the snapshot in the host
   media viewer with its comment mode on.
+- Slot `files.file.actions`: actions on the file open in the editor, drawn in
+  its toolbar. The context is a `FileActionsContext` (`{ projectId, sessionId,
+  repositoryId?, path, dirty, revision, save }`). `revision` grows each time the
+  file on disk moves on, so an answer kept from before can be asked for again;
+  `save()` writes the unsaved edits and answers whether they are on disk. A
+  contribution that has nothing to say about a file renders nothing: a file
+  without controls of its own then keeps no toolbar at all. The skill control of
+  the Commands package is the reference (below, "Skills page").
 - `host.execution?.describe(tool, input)` reads a tool call the way the
   timeline cards do (`describeToolActivity`, `apps/web/src/execution.ts`):
   `{ kind, target? }`, where `kind` is the card's classification (`plan` for a

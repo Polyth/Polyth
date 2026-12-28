@@ -6,6 +6,7 @@ import WorkspaceSearch from "./WorkspaceSearch.tsx";
 import SessionWorkspace from "./SessionWorkspace.tsx";
 import FilesSettings from "./FilesSettings.tsx";
 import RepositorySettings from "./RepositorySettings.tsx";
+import { bindFileActions } from "./fileActions.ts";
 import { fileResourceProvider } from "./fileProvider.ts";
 import { bindFilesWorkbench } from "./workbenchHints.ts";
 import "./styles.css";
@@ -14,6 +15,7 @@ export default defineWebPackage((host) => () => {
   const translate = (key: string, values?: Record<string, string | number>) => host.ui.locale.translate(key, values);
   const off = [
     bindFilesWorkbench(host.workbench),
+    bindFileActions(host.ui.Slot),
     host.settings.registerPage({
       id: "files",
       packageId: "files",

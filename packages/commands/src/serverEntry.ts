@@ -13,6 +13,7 @@ import { allowedHarnessesFor, hasInstanceOwnerAuthority } from "@polyth/contract
 import type {
   CapabilityInstallationScope,
   SkillCatalogInstallInput,
+  SkillFolderRef,
   SkillHarnessMode,
   SkillInstallationInput,
   SkillReachDefault,
@@ -37,6 +38,7 @@ import {
   type SkillService,
 } from "./skills.ts";
 import { createSkillCatalog, type SkillCatalog } from "./skillCatalog.ts";
+import { createSkillFolders, type SkillFolders } from "./skillFolders.ts";
 import { createSkillLibrary, type HarnessVisibility, type SkillLibrary } from "./skillLibrary.ts";
 import { createSkillTools } from "./skillTools.ts";
 
@@ -120,15 +122,33 @@ const required = (value: unknown, name: string): string => {
   throw Object.assign(new Error(`${name} is required`), { code: "invalid-input" });
 };
 
-/** The catalog and library routes. Every read and write goes through the
- * gateway-validated Space; the services apply the role checks. */
+const text = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined;
+const folderRef = (read: (name: string) => unknown): SkillFolderRef => {
+  const sessionId = text(read("sessionId"));
+  const repositoryId = text(read("repositoryId"));
+  return {
+    projectId: required(read("projectId"), "projectId"),
+    path: required(read("path"), "path"),
+    ...(sessionId ? { sessionId } : {}),
+    ...(repositoryId ? { repositoryId } : {}),
+  };
+};
+const projectIds = (value: unknown, name: string): string[] => {
+  if (value === undefined) return [];
+  if (Array.isArray(value) && value.every((id): id is string => typeof id === "string")) return value;
+  throw Object.assign(new Error(`${name} must be a list of project ids`), { code: "invalid-input" });
+};
+
+/** The catalog, library and open-file routes. Every read and write goes through
+ * the gateway-validated Space; the services apply the role checks. */
 export function skillRoutes(deps: {
   catalog: SkillCatalog;
   library: SkillLibrary;
+  folders: SkillFolders;
   space: SpaceContext;
   visible: HarnessVisibility;
 }): RouteHandler {
-  const { catalog, library, space, visible } = deps;
+  const { catalog, library, folders, space, visible } = deps;
   return async (request) => {
     const { path, method, url, body, json } = request;
     const query = (name: string): string | undefined => url.searchParams.get(name) || undefined;
@@ -157,6 +177,10 @@ export function skillRoutes(deps: {
       }
       if (path === "/api/skills/library/file") {
         json(200, await library.file(space, query("projectId"), required(query("name"), "name"), required(query("path"), "path"), visible));
+        return true;
+      }
+      if (path === "/api/skills/folder") {
+        json(200, { skill: await folders.read(space, folderRef(query)) });
         return true;
       }
       return false;
@@ -222,6 +246,22 @@ export function skillRoutes(deps: {
         ...(family ? { family } : {}),
         ...(harness ? { harness } : {}),
       }, visible));
+      return true;
+    }
+    if (path === "/api/skills/folder") {
+      if (input.space !== undefined && typeof input.space !== "boolean") {
+        throw Object.assign(new Error("space must be true or false"), { code: "invalid-input" });
+      }
+      json(200, {
+        skill: await folders.change(space, {
+          ...folderRef((name) => input[name]),
+          ...(input.space !== undefined ? { space: input.space } : {}),
+          add: projectIds(input.add, "add"),
+          remove: projectIds(input.remove, "remove"),
+          ...(input.refresh === true ? { refresh: true } : {}),
+          ...(input.replace === true ? { replace: true } : {}),
+        }),
+      });
       return true;
     }
     if (path === "/api/skills/library/update") {
@@ -380,9 +420,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   host.services.provide(serverServiceKey<SkillService>("skills"), skills);
 
   const catalog = createSkillCatalog({ storage: (space) => host.spaceStorage(space), skills });
+  const folders = createSkillFolders({
+    skills,
+    workspace: (space) => host.forSpace(space),
+    // A project may contain this server's own data folder; Files never shows it either.
+    sealed: () => host.storageDir ? [host.storageDir] : [],
+  });
   const library = createSkillLibrary({
     skills,
     catalog,
+    folders,
     projects: (space) => host.forSpace(space).projects,
     registry: () => host.services.get(serverServiceKey<HarnessRegistry>("harnesses")),
   });
@@ -437,7 +484,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
     routes: async (request) => {
       if (request.path.startsWith("/api/skills/")) {
-        return skillRoutes({ catalog, library, space: request.space, visible: visibleTo(request.space) })(request);
+        return skillRoutes({ catalog, library, folders, space: request.space, visible: visibleTo(request.space) })(request);
       }
       if (request.path !== "/api/commands" && request.path !== "/api/snippets" && request.path !== "/api/skills") {
         return false;

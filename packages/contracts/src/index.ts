@@ -8170,6 +8170,9 @@ export const UI_SLOTS = [
   // Context: projectId, sessionId (null for an unsaved chat), `page` (a
   // `WebPageHandle` from @polyth/web-sdk) and `compact` (icons only).
   "browser.page.actions",
+  // Actions on the file an editor pane shows, drawn in its toolbar. Context: a
+  // `FileActionsContext` from @polyth/web-sdk.
+  "files.file.actions",
   // Widget definitions enter through the catalog/settings seams. The six
   // workspace slots are first-class placement targets alongside panel and
   // toolbar slots, rather than a canvas-only parallel vocabulary.

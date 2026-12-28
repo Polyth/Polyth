@@ -1,7 +1,8 @@
 import "./commands-settings.css";
 import "./skill-catalog.css";
-import { defineWebPackage } from "@polyth/web-sdk";
+import { defineWebPackage, type FileActionsContext } from "@polyth/web-sdk";
 import CommandsPage from "./CommandsPage.tsx";
+import { renderSkillOfFile } from "./SkillFileControl.tsx";
 import SkillsPage from "./SkillsPage.tsx";
 export default defineWebPackage((host) => () => {
   const t = host.ui.locale.translate;
@@ -33,5 +34,11 @@ export default defineWebPackage((host) => () => {
       { id: "skills.browse", pageId: "skills", label: t("settings.commandsindex.skillCatalogLabel"), description: t("settings.commandsindex.skillCatalogDescription"), keywords: ["catalog", "marketplace", "install", "browse", "repository", "github", "source", "harness"], focusTarget: "skills.browse" },
     ],
   });
-  return () => { skills(); commands(); };
+  const skillOfFile = host.slots.register({
+    slot: "files.file.actions",
+    id: "commands.skill",
+    order: 10,
+    render: (context) => renderSkillOfFile(host, context as unknown as FileActionsContext),
+  });
+  return () => { skillOfFile(); skills(); commands(); };
 });

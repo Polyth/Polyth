@@ -2,7 +2,8 @@
 // stored copy never changes. Nothing here runs a file: a bundle is data until an
 // agent, under its own permissions, chooses to read or run part of it.
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { constants, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import type { SkillFileKind } from "@polyth/contracts/capability-installations";
 
@@ -105,30 +106,41 @@ export function removeBundle(root: string, hash: string): void {
   if (validBundleHash(hash)) rmSync(join(root, hash), { recursive: true, force: true });
 }
 
+/** Names that are never part of a skill, wherever they turn up in its folder:
+ * version control, installed packages and what running a script leaves behind. */
+const HOUSEKEEPING = new Set([".git", ".DS_Store", "node_modules", "__pycache__", ".polyth-owned"]);
+export const isHousekeeping = (name: string): boolean => HOUSEKEEPING.has(name);
+
+/** Refuses a file that became a link after it was listed. */
+const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+
 /** A skill folder's regular files. Links are skipped, never followed, so nothing
- * outside the folder is read; housekeeping files are left out of the copy. */
-export function readFolderBundle(dir: string): SkillBundleFile[] {
-  const files: SkillBundleFile[] = [];
+ * outside the folder is read; housekeeping files are left out of the copy, and
+ * so are the folders in `leaveOut`. The size limits are settled before any file
+ * is read; past them it fails with `reason: "too-large"`. */
+export async function readFolderBundle(dir: string, options: { leaveOut?: readonly string[] } = {}): Promise<SkillBundleFile[]> {
+  const found: Array<{ path: string; file: string; executable: boolean }> = [];
   let total = 0;
-  const walk = (current: string, prefix: string): void => {
-    for (const name of readdirSync(current).sort()) {
-      if (name === ".git" || name === ".DS_Store" || name === "node_modules" || name === ".polyth-owned") continue;
-      const path = join(current, name);
-      const stat = lstatSync(path);
-      const relative = prefix ? `${prefix}/${name}` : name;
+  const walk = async (current: string, prefix: string): Promise<void> => {
+    for (const name of (await readdir(current)).sort()) {
+      if (isHousekeeping(name)) continue;
+      const file = join(current, name);
+      const stat = await lstat(file);
+      const path = prefix ? `${prefix}/${name}` : name;
       if (stat.isDirectory()) {
-        walk(path, relative);
+        if (!options.leaveOut?.includes(file)) await walk(file, path);
       } else if (stat.isFile()) {
         total += stat.size;
-        if (stat.size > BUNDLE_LIMITS.fileBytes || total > BUNDLE_LIMITS.bytes || files.length >= BUNDLE_LIMITS.files) {
-          throw failure("invalid-input", "this skill's files are too large to copy");
+        if (stat.size > BUNDLE_LIMITS.fileBytes || total > BUNDLE_LIMITS.bytes || found.length >= BUNDLE_LIMITS.files) {
+          throw Object.assign(failure("invalid-input", "this skill's files are too large to copy"), { reason: "too-large" });
         }
-        files.push({ path: relative, bytes: readFileSync(path), executable: (stat.mode & 0o111) !== 0 });
+        found.push({ path, file, executable: (stat.mode & 0o111) !== 0 });
       }
     }
   };
-  walk(dir, "");
-  return files;
+  await walk(dir, "");
+  return Promise.all(found.map(async ({ path, file, executable }) =>
+    ({ path, bytes: await readFile(file, { flag: READ_FLAGS }), executable })));
 }
 
 /** What a reviewer can read of one file, whichever store it came from. */

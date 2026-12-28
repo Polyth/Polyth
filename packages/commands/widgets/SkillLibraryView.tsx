@@ -4,7 +4,7 @@ import type { CapabilityInstallationScope, SkillLibraryDto, SkillLibraryEntryDto
 import { EmptyState, ErrorState, ItemList, ItemRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import { AddIcon, Badge, Button, CloseIcon, Icon, IconButton, SearchIcon, Skeleton, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { harnessStyle, SkillMark } from "./SkillParts.tsx";
+import { harnessStyle, originLabel, SkillMark } from "./SkillParts.tsx";
 import { availabilityOf, defaultInstallScope, harnessCounts, libraryGroups, usableCount } from "./skillModel.ts";
 
 const discoveredLabel = (scope: NonNullable<SkillLibraryEntryDto["discoveredIn"]>): string => {
@@ -38,14 +38,13 @@ function Rows({ entries, library, query, projectId, busy, onOpen, onUpdate, onAd
     <ItemList>
       {entries.map((entry) => {
         const managed = entry.managed;
-        const origin = managed?.origin;
         const rows = availabilityOf(entry, library.harnesses);
         const usable = usableCount(rows);
         const canWrite = managed ? (managed.scope === "space" ? library.access.space : library.access.project) : false;
         const adoptable = !managed && adoptScope && entry.natives.some((native) => native.importable);
         const meta = managed
           ? [
-            origin?.kind === "catalog" ? origin.sourceLabel : origin?.kind === "harness" ? tr("settings.skills.library.fromHarness", { name: origin.harnessName }) : undefined,
+            originLabel(managed.origin),
             managed.scope === "space" ? tr("settings.skills.library.scopeSpace") : tr("settings.skills.library.scopeProject"),
           ].filter(Boolean).join(" · ")
           : entry.natives.length ? namesOf(entry, library) : entry.discoveredIn ? discoveredLabel(entry.discoveredIn) : "";

@@ -26,6 +26,9 @@ const POLL_MS = 1_200;
 
 const tabFor = (target: SettingsNavigationTarget | undefined): SkillsTab | undefined =>
   target?.itemId === "skills.browse" ? "catalog" : target?.itemId === "skills.catalog" ? "library" : undefined;
+/** A target may name one of the library's skills. */
+const detailFor = (target: SettingsNavigationTarget | undefined): SkillDetailTarget | null =>
+  target?.itemId === "skills.catalog" && target.input ? { kind: "library", name: target.input } : null;
 const message = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 export default function SkillsPage({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget }) {
@@ -36,11 +39,15 @@ export default function SkillsPage({ settingsTarget }: { settingsTarget?: Settin
     : undefined;
 
   const [tab, setTab] = useState<SkillsTab>(tabFor(settingsTarget) ?? "library");
+  const [detail, setDetail] = useState<SkillDetailTarget | null>(() => detailFor(settingsTarget));
   const [seenTarget, setSeenTarget] = useState(settingsTarget);
   if (settingsTarget !== seenTarget) {
     setSeenTarget(settingsTarget);
     const requested = tabFor(settingsTarget);
-    if (requested) setTab(requested);
+    if (requested) {
+      setTab(requested);
+      setDetail(detailFor(settingsTarget));
+    }
   }
 
   const [library, setLibrary] = useState<SkillLibraryDto>();
@@ -48,7 +55,6 @@ export default function SkillsPage({ settingsTarget }: { settingsTarget?: Settin
   const [catalog, setCatalog] = useState<SkillCatalogDto>();
   const [catalogError, setCatalogError] = useState<unknown>();
   const [catalogWanted, setCatalogWanted] = useState(tab === "catalog");
-  const [detail, setDetail] = useState<SkillDetailTarget | null>(null);
   const [editor, setEditor] = useState<SkillEditorSeed | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
