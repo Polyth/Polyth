@@ -15,6 +15,8 @@ enum Route: Hashable {
     case newChat
     case settings
     case connect
+    /// Polyth's widgets and how to add them to the watch face.
+    case faces
 }
 
 /// Whom the microphone talks to.

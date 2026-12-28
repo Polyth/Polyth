@@ -37,6 +37,9 @@ struct SettingsView: View {
             } footer: {
                 Text(tr("Answers are read aloud when you asked by voice."))
             }
+            Section {
+                NavigationLink(tr("On the watch face"), value: Route.faces)
+            }
             Section(tr("Language")) {
                 NavigationLink { LanguagePage() } label: {
                     Text(WatchLanguage.title(of: WatchLanguage.own))

@@ -36,13 +36,13 @@ struct ConnectView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 9) {
                 Text(tr("Connect with a code")).font(.system(.headline, design: .rounded))
-                step(1, tr("In Polyth on a computer or phone, open Settings, then Polyth Link. Under Apple Watch, press “Connect with a code”."))
-                step(2, tr("Enter the server's address:"))
+                StepLine(number: 1, words: tr("In Polyth on a computer or phone, open Settings, then Polyth Link. Under Apple Watch, press “Connect with a code”."))
+                StepLine(number: 2, words: tr("Enter the server's address:"))
                 TextField("polyth.example.com", text: $address)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textContentType(.URL)
-                step(3, tr("Enter the code from that page:"))
+                StepLine(number: 3, words: tr("Enter the code from that page:"))
                 Button(tr("Enter the code")) { typing = true }
                     .buttonStyle(.pill(.filled(Theme.accent)))
                     .disabled(WatchRoute.origin(address) == nil)
@@ -63,16 +63,6 @@ struct ConnectView: View {
             } close: {
                 typing = false
             }
-        }
-    }
-
-    private func step(_ number: Int, _ words: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(String(number))
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .frame(width: 19, height: 19)
-                .background(Circle().fill(Theme.accent))
-            Text(words).font(.footnote)
         }
     }
 }

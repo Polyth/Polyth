@@ -75,6 +75,23 @@ struct SectionTitle: View {
     }
 }
 
+/// One numbered step of an instruction.
+struct StepLine: View {
+    let number: Int
+    let words: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(String(number))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .frame(width: 19, height: 19)
+                .background(Circle().fill(Theme.accent))
+            Text(words).font(.footnote)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A closed circle for a day that is done.
 struct RingView: View {
     let part: Double

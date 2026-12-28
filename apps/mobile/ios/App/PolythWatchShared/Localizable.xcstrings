@@ -9181,6 +9181,83 @@
         }
       }
     },
+    "On the watch face" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "على واجهة الساعة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На циферблата"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem Zifferblatt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the watch face"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En la esfera"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur le cadran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul quadrante"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tarczy zegarka"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No mostrador"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No mostrador"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На циферблаті"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在表盘上"
+          }
+        }
+      }
+    },
     "On your iPhone or computer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13493,6 +13570,83 @@
         }
       }
     },
+    "Swipe left to the end, tap a place and turn the Digital Crown to Polyth." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسحب لليمين حتى النهاية، واضغط على أحد المواضع، ثم أدر التاج الرقمي حتى تصل إلى Polyth."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Плъзнете докрай наляво, докоснете място и завъртете коронката Digital Crown до Polyth."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Streichen Sie ganz nach links, tippen Sie auf einen Platz und drehen Sie die Digital Crown bis zu Polyth."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe left to the end, tap a place and turn the Digital Crown to Polyth."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desliza a la izquierda hasta el final, toca un hueco y gira la Digital Crown hasta Polyth."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balayez entièrement vers la gauche, touchez un emplacement et tournez la Digital Crown jusqu’à Polyth."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scorri completamente a sinistra, tocca un posto e ruota la Digital Crown fino a Polyth."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przesuń w lewo do końca, stuknij w miejsce i obróć Digital Crown do Polyth."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passe o dedo à esquerda até o final, toque em um lugar e gire a Digital Crown até Polyth."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passe o dedo para a esquerda até ao fim, toque num lugar e rode a Digital Crown até Polyth."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проведіть вліво до кінця, торкніть місце для функції і прокрутіть Digital Crown до Polyth."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向左轻扫到最后，轻点一个位置，再旋转数码表冠选取 Polyth。"
+          }
+        }
+      }
+    },
     "Talk" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15106,6 +15260,83 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内容太长，手表上无法处理。请在 iPhone 或电脑上回答。"
+          }
+        }
+      }
+    },
+    "Touch and hold the watch face, then tap Edit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المس واجهة الساعة مطولًا، ثم اضغط على «تعديل»."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Докоснете и задръжте циферблата, после докоснете Edit (Редактиране)."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halten Sie das Zifferblatt gedrückt und tippen Sie dann auf „Bearbeiten“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch and hold the watch face, then tap Edit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsada la esfera y toca “Editar”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gardez le doigt sur le cadran, puis touchez « Modifier »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tieni premuto il quadrante, poi tocca “Modifica”."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij i przytrzymaj tarczę, a potem stuknij w „Edycja”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantenha o mostrador pressionado e toque em “Editar”."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantenha o dedo no mostrador e, depois, toque em “Editar”."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Торкніть і утримуйте циферблат, а потім торкніть «Змінити»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住表盘，然后轻点“编辑”。"
           }
         }
       }

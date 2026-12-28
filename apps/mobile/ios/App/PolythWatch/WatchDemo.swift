@@ -32,6 +32,7 @@ enum WatchDemo {
         case "coach": app.navigator.path = [.coach]
         case "newchat": app.navigator.path = [.newChat]
         case "settings": app.navigator.path = [.settings]
+        case "faces", "facesneeds": app.navigator.path = [.faces]
         case "connect", "code": app.navigator.path = [.connect]
         case "voice": app.navigator.pending = .talk
         default: break
@@ -100,7 +101,7 @@ private struct DemoServer: WatchTransport {
                 "next": ["kind": "task", "id": "bank", "title": say("Call the bank", "Подзвонити в банк"), "at": at(95)],
             ],
         ]
-        answer["needs"] = screen == "needs" ? needs : [JSON]()
+        answer["needs"] = screen == "needs" || screen == "facesneeds" ? needs : [JSON]()
         return answer
     }
 

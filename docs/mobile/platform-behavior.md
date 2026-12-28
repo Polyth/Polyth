@@ -1044,7 +1044,8 @@ microphone on every page.
 - **Watch face and Siri.** `GlanceWidget` (circular, corner, rectangular,
   inline) shows how much waits, else the day with the coach; it looks at the
   server itself every 15 to 30 minutes over the shared route and shows the
-  app's last glance otherwise. `TalkWidget` opens the app listening. App
+  app's last glance otherwise. `TalkWidget` opens the app listening. Settings,
+  On the watch face draws both with current data and says how to add them. App
   Shortcuts: talk to Polyth, new chat, what is waiting (answered by voice
   without opening the app).
 - **Build.** `apps/mobile/scripts/configure-ios-watch.mjs` and

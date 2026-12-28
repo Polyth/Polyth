@@ -44,6 +44,8 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
     /// The languages Polyth speaks (`LOCALES` of `@polyth/contracts`).
     private static let languages: Set<String> = ["uk", "en", "de", "fr", "pl", "pt-BR", "it", "es", "zh-CN", "bg", "ar", "pt"]
     private static let languageKey = "polyth-watch.language"
+    /// Set once this phone had a server. While it cannot be read, nothing can.
+    private static let hadServerKey = "polyth-watch.had-server"
 
     private let queue = DispatchQueue(label: "com.polyth.mobile.watch-relay", qos: .userInitiated, attributes: .concurrent)
     /// Routes are asked for one at a time: each new token replaces the last.
@@ -260,13 +262,20 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
     /// The phone's side of the application context; nothing secret in it.
     private func publish(to session: WCSession) {
         var state: [String: Any] = ["v": 2, "paired": false]
+        let defaults = UserDefaults.standard
         if let connection = PolythLinkRuntime.shared.currentConnectionID {
             let server = Self.serverKey(connection)
             state["paired"] = true
             state["server"] = server
             if relayOnly[server] != nil { state["relayOnly"] = true }
+            if !defaults.bool(forKey: Self.hadServerKey) { defaults.set(true, forKey: Self.hadServerKey) }
+        } else if !defaults.bool(forKey: Self.hadServerKey) {
+            // After a restart nothing can be read until the first unlock. That
+            // is not "no server", which would take the watch's own route away.
+            // A phone that never had one says so when the watch asks.
+            return
         }
-        if let language = UserDefaults.standard.string(forKey: Self.languageKey) { state["language"] = language }
+        if let language = defaults.string(forKey: Self.languageKey) { state["language"] = language }
         guard session.isWatchAppInstalled, !NSDictionary(dictionary: session.applicationContext).isEqual(to: state) else { return }
         try? session.updateApplicationContext(state)
     }

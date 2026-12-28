@@ -13,7 +13,7 @@ APP="${1:?usage: watch-screenshots.sh <PolythWatch.app> <output dir>}"
 OUT="${2:?usage: watch-screenshots.sh <PolythWatch.app> <output dir>}"
 BUNDLE_ID=com.polyth.mobile.watchkitapp
 TYPE_PREFIX=com.apple.CoreSimulator.SimDeviceType.
-SCREENS="${WATCH_SCREENS:-home home-end needs needs-end question form risky chat reading agents agent agent-end coach coach-end voice newchat chats settings settings-end connect code offline}"
+SCREENS="${WATCH_SCREENS:-home home-end needs needs-end question form risky chat reading agents agent agent-end coach coach-end voice newchat chats settings settings-end faces facesneeds faces-end connect code offline}"
 LANGUAGES="${WATCH_LANGUAGES:-uk en ar}"
 
 [ -d "$APP" ] || { echo "No app at $APP" >&2; exit 1; }

@@ -72,6 +72,7 @@ struct RootView: View {
         case .newChat: NewChatView()
         case .settings: SettingsView()
         case .connect: ConnectView()
+        case .faces: FacesView()
         }
     }
 }
