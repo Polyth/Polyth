@@ -54,3 +54,26 @@ test("a run at work is one line: dots, words, time and Stop", async (t) => {
     }
   } finally { await browser.close(); }
 });
+
+test("the answers to a request are buttons in its bubble, side by side also on a phone", async (t) => {
+  const { findChromium } = await import("../../../apps/web/test/chromium.ts");
+  const executablePath = await findChromium();
+  if (!executablePath) { t.skip("no Chromium"); return; }
+  const { chromium } = await import("playwright-core");
+  const css = await styles();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    for (const width of [1100, 390, 320]) {
+      await page.setViewportSize({ width, height: 500 });
+      await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><div class="standing" data-bubbles data-kind="agent"><div class="standing-body"><div class="standing-main"><div class="standing-scroll"><div class="standing-column standing-stream">
+        <article class="standing-turn"><div class="msg assistant standing-balloon"><div class="standing-ask"><p class="standing-ask-what">renew the token</p></div>
+          <div class="standing-replies" data-short="true"><button class="standing-reply" data-main="true">Go ahead</button><button class="standing-reply" data-skip="true">Decline</button></div></div></article>
+      </div></div></div></div></div></body></html>`);
+      const [bubble, words, yes, no] = await page.evaluate(() => [".standing-balloon", ".standing-ask", "[data-main]", "[data-skip]"].map((selector) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect));
+      assert.ok(yes!.top >= words!.bottom && no!.bottom < bubble!.bottom && no!.right < bubble!.right, `${width}px: under the words, inside the bubble`);
+      assert.deepEqual([no!.top, no!.height], [yes!.top, yes!.height], `${width}px: one row`);
+      if (width < 400) assert.ok(Math.abs(yes!.width - no!.width) <= 1, `${width}px: as wide as each other`);
+    }
+  } finally { await browser.close(); }
+});

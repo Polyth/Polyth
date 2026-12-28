@@ -85,16 +85,26 @@ test("the last Report line sets the signal and headline; Remember lines become n
   assert.equal(parseAgentReport("All good.").signal, undefined);
 });
 
+test("a last Report line without its signal is still the report, not words to the person", () => {
+  const report = parseAgentReport("Three things today.\n\nReport: the token expires tomorrow.\nNeeds your OK: renew the token — it expires tomorrow");
+  assert.deepEqual([report.signal, report.headline, report.body, report.needs[0]?.text], ["update", "the token expires tomorrow.", "Three things today.", "renew the token"]);
+  for (const text of ["Report: attached below.\n\nThe figures are in.", "It is ready.\nReport: https://example.com/a", "```\nReport: in a sample"]) {
+    const plain = parseAgentReport(text);
+    assert.deepEqual([plain.signal, plain.body], [undefined, text]);
+  }
+});
+
 test("the word after Report is read in the person's language too, and only as a whole word", () => {
   const signals = (lines: string[]) => lines.map((line) => parseAgentReport(`Text.\n${line}`).signal);
   assert.deepEqual(signals(["Report: тихо — нових листів немає", "**Report:** Тихо", "Report: cicho", "Report: 安静"]), ["quiet", "quiet", "quiet", "quiet"]);
   assert.equal(parseAgentReport("Report: тихо — нових листів немає").headline, "нових листів немає");
   assert.deepEqual(signals(["Report: увага — сервер не відповідає"]), ["alert"]);
-  assert.deepEqual(signals(["Report: тихоня прийшов", "Report: quietly done"]), [undefined, undefined]);
+  const whole = ["тихоня прийшов", "quietly done", "quiet2 is up"];
+  assert.deepEqual(whole.map((words) => parseAgentReport(`Report: ${words}`)).map(({ signal, headline }) => [signal, headline]), whole.map((words) => ["update", words]), "a word that only begins like a signal belongs to the sentence");
   // The protocol's own words end as they always did: also before a script without spaces.
   const joined = parseAgentReport("Report: quiet没有新邮件");
   assert.deepEqual([joined.signal, joined.headline], ["quiet", "没有新邮件"]);
-  assert.deepEqual(signals(["Report: update有更新", "Report: alert_x", "Report: quiet2"]), ["update", undefined, undefined]);
+  assert.deepEqual(signals(["Report: update有更新", "Report: alert_x", "Report: quiet2"]), ["update", "update", "update"]);
   assert.deepEqual(signals(["Report: quiet", "Report: update — x", "**Report:** ALERT: y"]), ["quiet", "update", "alert"]);
 });
 

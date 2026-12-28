@@ -202,7 +202,7 @@ Compose these before drawing anything new; that is what makes variants one hand.
 | `StandingSaid`, `StandingYou` | Words of either side; `lead` sets the first sentence larger |
 | `StandingRecord` | Something set down: icon, words, quiet actions. `row` for a line of a list |
 | `StandingOffer` | One thing to decide or to start; answered, it keeps its words and place |
-| `StandingReplies` | The person's unsaid words, under a question |
+| `StandingReplies` | The person's unsaid words, under a question; inside its `StandingTurn`, the bubble's buttons |
 | `StandingFolds` > `li` > `StandingFold` | Lines that open in place; `whole` is a line the variant draws itself |
 | `StandingGo` | A line like them that leads elsewhere |
 | `StandingTopic` | A part of a page: its name, what it comes to (`gist`), what it holds |
@@ -231,6 +231,8 @@ this repository takes these from here, never from the web app's private files.
 - The counterpart's message is a bubble, its line under it: time and state in
   words, actions as icons. On the newest message they stand; on the others they
   come with the pointer or a tap.
+- What the counterpart asks is a bubble of its own with the answers in it, so a
+  press agrees to what stands right above it, never to a whole message.
 - Words selected by touch get the strip of icons every chat has, and by a mouse
   its toolbar: quote, copy, share where the device can, and the whole chat.
 - Under 45rem (`data-islands`) the head floats over the stream as two glass

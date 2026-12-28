@@ -87,7 +87,6 @@ function ReportEntry({ entry }: StandingEntryProps) {
     : "";
   const headline = title || plainWords(body).slice(0, 120);
   const label = `${agentName(agent)}, ${labels.time(entry.at)}: ${headline || tr("agents.stoppedByYou")}`;
-  const only = needs.length === 1 && !failed ? needs[0]! : null;
   const text = [title, body, ...needs.map((need) => [need.text, need.detail].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n");
   const nothingSaid = !title && !body && !needs.length;
   if (failed && run.stopped && nothingSaid) return <p className="standing-service">{tr("agents.stoppedAtValue", { time: labels.time(entry.at) })}</p>;
@@ -104,7 +103,7 @@ function ReportEntry({ entry }: StandingEntryProps) {
   const turn = { entry, label, signs, always: last };
   return (
     <div className="standing-exchange" data-run={run.runId}>
-      {(!nothingSaid || !!only) && (
+      {!nothingSaid && (
         <StandingTurn {...turn} text={text} className="standing-report" {...(failed && run.stopped ? { note: tr("agents.stoppedByYou") } : goesOn ? { note: goesOn } : {})}>
           {title && <p className="standing-headline" dir="auto"><TextWithChats text={title} /></p>}
           {body && (
@@ -115,14 +114,13 @@ function ReportEntry({ entry }: StandingEntryProps) {
             </StandingLong>
           )}
           {!failed && <AgentFiles run={run} />}
-          {only && <NeedWords need={only} id={needKey({ runId: run.runId, index: 0 })} />}
         </StandingTurn>
       )}
-      {only ? <NeedAnswers entry={entry} run={run} need={only} index={0} /> : needs.map((need, index) => (
-        <div key={index} className="standing-exchange">
-          <StandingTurn entry={entry} text={need.text} label={need.text}><NeedWords need={need} id={needKey({ runId: run.runId, index })} /></StandingTurn>
+      {needs.map((need, index) => (
+        <StandingTurn key={index} {...(nothingSaid && index === 0 ? turn : { entry, label: need.text })} text={need.text}>
+          <NeedWords need={need} id={needKey({ runId: run.runId, index })} />
           <NeedAnswers entry={entry} run={run} need={need} index={index} />
-        </div>
+        </StandingTurn>
       ))}
       {askOpen && (
         <>

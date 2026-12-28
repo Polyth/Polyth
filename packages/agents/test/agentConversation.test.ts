@@ -641,7 +641,7 @@ test("the chats an agent names are links with the chat's title, in its words and
   const block = feed.querySelector<HTMLElement>('[data-run="r3"]')!;
   assert.match(block.textContent ?? "", /Session Fix rounding at checkout on polyth\/isolate\/79fe03246787 is ready\./, "a branch is a branch");
   const ask = block.querySelector(".standing-ask")!;
-  assert.deepEqual([...ask.children].map((line) => line.textContent), ["Review the diff and merge", "the checks pass", "Fix rounding at checkout"]);
+  assert.deepEqual([...ask.children].map((line) => line.textContent), ["Needs you", "Review the diff and merge", "the checks pass", "Fix rounding at checkout"]);
   assert.deepEqual(names(ask), ["Fix rounding at checkout"]);
   const about = await openAbout(turnWith(feed, "is ready"));
   const remembered = [...about.querySelectorAll<HTMLButtonElement>("button.standing-about-line")].find((button) => /Remembered: 1/.test(button.textContent ?? ""))!;

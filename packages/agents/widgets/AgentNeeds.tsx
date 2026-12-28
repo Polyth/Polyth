@@ -1,6 +1,7 @@
-// What a report asks of the person, in the agent's own bubble, with the answers
-// on the person's side: a yes or no it then acts on, a question, or something
-// only they can do. A pressed answer goes out as their words.
+// What a report asks of the person, in a bubble of its own with the answers in
+// it, so that a press agrees to what stands right above: a yes or no it then
+// acts on, a question, or something only they can do. A pressed answer goes out
+// as their words.
 import { useState, useSyncExternalStore } from "react";
 import { SESSION_MENTION_SCHEME } from "@polyth/contracts";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
@@ -29,12 +30,13 @@ export function NeedWords({ need, id }: { need: RunNeed; /** By which the page l
   const chat = chatLink(need.url);
   return (
     <div className="standing-ask" data-holds={id}>
-      <p dir="auto"><TextWithChats text={need.text} /></p>
+      {!need.done && need.kind !== "question" && <p className="standing-kicker">{tr(need.kind === "decision" ? "agents.need.needsOk" : "agents.needsYou")}</p>}
+      <p className="standing-ask-what" dir="auto"><TextWithChats text={need.text} /></p>
       {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}
       {chat && <p><SessionChatChip sessionId={chat} /></p>}
       {link && (
         <a className="standing-file" href={link} target="_blank" rel="noopener noreferrer">
-          <Icon icon={ExternalLinkIcon} size="sm" /><span>{/\/pull\/\d+/.test(link) ? tr("agents.openPr") : tr("agents.openLink")}</span>
+          <Icon icon={ExternalLinkIcon} size="sm" /><span>{/\/pull\/\d+/.test(link) ? tr("agents.openPr") : link.replace(/^https?:\/\/(?:www\.)?([^/?#]+).*$/i, "$1")}</span>
         </a>
       )}
     </div>

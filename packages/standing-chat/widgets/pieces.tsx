@@ -105,7 +105,7 @@ export interface StandingAnswer {
   main?: boolean;
 }
 
-/** The person's unsaid words, on their side, where the answer will stand. */
+/** The person's unsaid words, on their side, where the answer will stand; in the bubble that asks, its buttons. */
 export function StandingReplies({ answers, onAnswer, disabled, chosen, own = true }: {
   answers: readonly StandingAnswer[];
   onAnswer(answer: StandingAnswer): void;

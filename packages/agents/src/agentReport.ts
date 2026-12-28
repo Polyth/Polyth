@@ -98,6 +98,9 @@ const SIGNAL_WORD = TRANSLATED.map(([word]) => word).sort((a, b) => b.length - a
 // script written without spaces); a translated one ends where a letter or
 // digit does not follow, in any script.
 const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}((?:quiet|update|alert)\\b|(?:${SIGNAL_WORD})(?![\\p{L}\\p{N}]))${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "isu");
+// Its signal forgotten ("Report: the token expires tomorrow"): read only as the
+// last line, where nothing else begins so. An address stays a link in the text.
+const BARE_REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}(?!\\S*://)(\\S.*)$`, "is");
 const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "is");
 // "Needs you: …" is the person's own to-do; "Needs your OK: …" asks for a yes
 // or no the agent then acts on (group 1 says which).
@@ -400,6 +403,15 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
       artifacts.push({ kind: ref.kind, ref: ref.ref, ...(title ? { title } : {}), source: "agent" });
     }
   });
+  if (reportAt < 0 && !fenced) {
+    const last = lines.findLastIndex((line, index) => line.trim() !== "" && !protocolAt.has(index));
+    const bare = BARE_REPORT_LINE.exec((lines[last] ?? "").slice(0, PROTOCOL_LINE_LIMIT));
+    if (bare) {
+      reportAt = last;
+      signal = "update";
+      headline = clean(bare[1]!, HEADLINE_LIMIT) || undefined;
+    }
+  }
   const body = lines
     .filter((_, index) => index !== reportAt && !protocolAt.has(index))
     .join("\n")
@@ -591,7 +603,7 @@ export const REPORT_INSTRUCTIONS = [
   "- update: a result worth reading.",
   "- alert: something needs the user's attention soon.",
   "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link is optional: a web address, or the link of the chat it is about). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, open <what> with the action in 3 to 6 words, without numbers, paths or internal names (details go after the dash: <what> alone is listed in the user's morning notification), and never use it for something you can do yourself.",
-  "When you only wait for the user's yes or no and will then do the work yourself (a risky upgrade, an irreversible or outward-facing step), write it as \"Needs your OK: <what you will do once they agree> — <why it needs them> — <link>\" instead: the user answers with one tap and you are woken with their answer. Keep <what you will do> as short as the other one. Never use it for something the user has to do themselves.",
+  "When you only wait for the user's yes or no and will then do the work yourself (a risky upgrade, an irreversible or outward-facing step), write it as \"Needs your OK: <what you will do once they agree> — <why it needs them> — <link>\" instead: the user answers with one tap and you are woken with their answer. They read this line alone above the two buttons, so <what you will do> names the very step a yes starts, as short as the other one. Never use it for something the user has to do themselves.",
   "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
   "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",
   "If you start background work and end your turn to wait for it, leave out the Report line until the final message: a message without it while that work runs is not your report.",

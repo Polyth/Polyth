@@ -478,6 +478,10 @@ test("what it asks is answered where it asked: a failed answer keeps its words, 
     assert.match(block().textContent ?? "", /Letter to the pottery/, "the file it is about is in the message");
     assert.deepEqual([...block().querySelectorAll(".standing-reply")].map((button) => button.textContent), ["Go ahead", "Decline", "Done"], "a decision and a thing to do each have their answers");
     assert.equal(block().querySelectorAll(".standing-reply[data-main]").length, 1, "one of them leads");
+    const bubbles = ["Go ahead", "Decline", "Done"].map((name) => buttonNamed(block(), name)!.closest(".standing-balloon")!.textContent ?? "");
+    assert.match(bubbles[0]!, /^Needs your OKApprove the letter to the potteryI ask for the deposit back\./, "a yes stands under the very thing it agrees to");
+    assert.equal(bubbles[1], bubbles[0]);
+    assert.match(bubbles[2]!, /^Needs youRotate the shop key/);
     assert.match(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!.placeholder, /own words/, "own words answer it too");
 
     await act(async () => { buttonNamed(block(), "Go ahead")!.click(); await delay(100); });

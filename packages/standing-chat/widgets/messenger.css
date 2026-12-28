@@ -186,6 +186,12 @@
 .standing[data-bubbles] .standing-reply[data-skip] { min-inline-size: max(var(--control-h-lg), var(--hit-min)); color: var(--text-dim); font-size: var(--font-response); }
 .standing[data-bubbles] .standing-reply[aria-pressed="true"] { background: var(--accent-wash); }
 .standing-reply > .ui-icon { margin-inline-end: var(--space-2); vertical-align: -.125em; }
+/* In the bubble that asks they are its buttons, right under what they answer: a phone's row is theirs whole, and the page's one main step is filled. */
+.standing[data-bubbles] .standing-balloon > .standing-replies { align-items: stretch; justify-content: flex-start; inline-size: 100%; margin-block: var(--space-3) var(--space-1); }
+.standing[data-bubbles] .standing-balloon .standing-reply { flex: 1 1 8rem; max-inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); border-radius: var(--radius-control); background: var(--surface-overlay-strong); box-shadow: none; color: var(--text); font-size: var(--font-response); font-weight: 600; }
+@container standing (min-width: 45rem) { .standing[data-bubbles] .standing-balloon .standing-reply { flex: 0 1 auto; min-inline-size: 8rem; } }
+.standing[data-bubbles] .standing-balloon .standing-reply[data-main] { background: var(--accent); color: var(--accent-ink); }
+.standing[data-bubbles] .standing-balloon .standing-reply[aria-pressed="true"] { background: var(--accent-wash); }
 
 /* ---- everything about one message ------------------------------------------------ */
 .standing-about { display: grid; gap: var(--space-3); min-inline-size: 0; font-size: var(--font-response); line-height: 1.4; }
@@ -229,6 +235,8 @@
   .standing-sheet-row:hover:where(:not(:disabled)) { background: none; color: var(--text); }
   .standing-about-line[aria-expanded]:hover { background: none; color: var(--text); }
   .standing[data-bubbles] .standing-fold[data-row]:hover { background: none; color: var(--text); }
+  .standing[data-bubbles] .standing-balloon .standing-reply:hover:where(:not(:disabled)):where(:not([aria-pressed="true"])) { background: var(--surface-overlay-hover); }
+  .standing[data-bubbles] .standing-balloon .standing-reply[data-main]:hover:where(:not(:disabled)) { background: var(--accent-hi); }
 }
 
 /* ---- one message with its line ------------------------------------------------- */

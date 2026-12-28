@@ -61,7 +61,7 @@ test("an intent opens the agent's page, at the matter or not, and anything else 
   const { host, opened } = fakeHost();
   const go = (intent: string) => [openAgentIntent(host, { projectId: "p", intent }), takeAgentPageRequest()];
   assert.deepEqual(go("matter:loop:a:matter_1"), [true, { agentId: "loop:a", tab: "conversation", matter: { id: "matter_1" } }]);
-  assert.deepEqual(go("agent:loop:a"), [true, { agentId: "loop:a", tab: "conversation" }]);
+  assert.deepEqual(go("agent:loop:a"), [true, { agentId: "loop:a", tab: "conversation", latest: true }], "a notice of its page is about the newest");
   assert.deepEqual(go("matters:loop:a"), [true, { agentId: "loop:a", tab: "conversation", matter: "list" }]);
   assert.deepEqual(opened, [["agents", "loop:a", { projectId: "p" }], ["agents", "loop:a", { projectId: "p" }], ["agents", "loop:a", { projectId: "p" }]]);
   for (const intent of ["", "today", "matter:", "matter:a", "matters:", "agent:"]) assert.deepEqual(go(intent), [false, null], intent);

@@ -400,7 +400,7 @@ export function Standing(props: StandingProps) {
     const item = due.id === null ? undefined : matters?.byId.get(due.id);
     if (item && item.move.state !== "closed") { at.open(item.matter.id); return; }
     if (due.id !== null || !beside) at.close();
-    if (due.id !== null || !matters?.items.length) { closeList(); return; }
+    if (due.id !== null || !matters?.items.length) { closeList(); scroll.current?.follow(); return; }
     acting.set(null);
     setList("open");
     door.current?.focus({ preventScroll: true });

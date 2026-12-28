@@ -43,6 +43,9 @@
   gap: var(--space-1);
   justify-items: start;
 }
+.standing[data-kind="agent"] :where(.standing-ask-what) { font-weight: 600; overflow-wrap: anywhere; }
+/* An agent writes it as a line of a list: "renew the token". */
+.standing[data-kind="agent"] :where(.standing-ask-what, .standing-ask-why)::first-letter { text-transform: uppercase; }
 .standing[data-kind="agent"] :where(.standing-ask-why) {
   color: var(--text-dim);
   font-size: var(--font-label);

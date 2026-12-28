@@ -3,7 +3,7 @@
 // those cannot carry whole is the product's own card in the same place, and so
 // is the form for a key. Typed words are an answer to a question, never a
 // permission and never a key.
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { withoutSessionLinks, type JsonObject } from "@polyth/contracts";
 import { api, type ScheduleRunDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -75,15 +75,17 @@ export function RequestView({ entry }: StandingEntryProps) {
     if (asked && !quick) return <StandingForm question={asked} sessionId={sessionId} />;
     return (
       <>
-        <StandingTurn entry={entry} text={quick?.prompt ?? request.title} label={label} always {...(answered ? {} : { note })}><p dir="auto"><TextWithChats text={quick?.prompt ?? request.title} /></p></StandingTurn>
-        {quick && !answered && (
-          <StandingReplies
-            own={false}
-            answers={quick.options!.map(({ value, label: words }, index): StandingAnswer => ({ id: value, label: withoutSessionLinks(words), main: index === 0 }))}
-            onAnswer={({ id, label: words }) => send(words, api.answerQuestion(sessionId, requestId, { [quick.id]: id } as JsonObject))}
-          />
-        )}
-        {!asked && feed !== "loading" && <StandingReplies own={false} answers={[{ id: "open", label: tr("agents.answerInSession"), main: true }]} onAnswer={() => openSession(sessionId)} />}
+        <StandingTurn entry={entry} text={quick?.prompt ?? request.title} label={label} always {...(answered ? {} : { note })}>
+          <p dir="auto"><TextWithChats text={quick?.prompt ?? request.title} /></p>
+          {quick && !answered && (
+            <StandingReplies
+              own={false}
+              answers={quick.options!.map(({ value, label: words }, index): StandingAnswer => ({ id: value, label: withoutSessionLinks(words), main: index === 0 }))}
+              onAnswer={({ id, label: words }) => send(words, api.answerQuestion(sessionId, requestId, { [quick.id]: id } as JsonObject))}
+            />
+          )}
+          {!asked && feed !== "loading" && <StandingReplies own={false} answers={[{ id: "open", label: tr("agents.answerInSession"), main: true }]} onAnswer={() => openSession(sessionId)} />}
+        </StandingTurn>
         {mine}{mishap}
       </>
     );
@@ -100,28 +102,30 @@ export function RequestView({ entry }: StandingEntryProps) {
     && !!known.allowedScopes?.includes("project") && guardedMayAlways(guardrails);
   return (
     <>
-      <Asked words={words} entry={entry} label={label} note={note} />
-      <StandingReplies
-        own={false}
-        answers={[
-          { id: "once", label: tr("agents.request.once"), main: true },
-          ...(always ? [{ id: "always", label: tr("agents.request.always") }] : []),
-          { id: "reject", label: tr("agents.request.no"), skip: true },
-        ]}
-        onAnswer={({ id, label: said }) => send(said, api.replyPermission(sessionId, requestId, id as "once" | "always" | "reject", id === "always" ? "project" : undefined))}
-      />
+      <Asked words={words} entry={entry} label={label} note={note}>
+        <StandingReplies
+          own={false}
+          answers={[
+            { id: "once", label: tr("agents.request.once"), main: true },
+            ...(always ? [{ id: "always", label: tr("agents.request.always") }] : []),
+            { id: "reject", label: tr("agents.request.no"), skip: true },
+          ]}
+          onAnswer={({ id, label: said }) => send(said, api.replyPermission(sessionId, requestId, id as "once" | "always" | "reject", id === "always" ? "project" : undefined))}
+        />
+      </Asked>
       {mishap}
     </>
   );
 }
 
-function Asked({ words, entry, label, note }: { words: ReturnType<typeof permissionWords>; entry: StandingEntryProps["entry"]; label: string; note?: string }) {
+function Asked({ words, entry, label, note, children }: { words: ReturnType<typeof permissionWords>; entry: StandingEntryProps["entry"]; label: string; note?: string; children?: ReactNode }) {
   const { title, facts, risky } = words;
   return (
     <StandingTurn entry={entry} text={[title, ...facts.map(({ name, value }) => (name ? `${name}: ${value}` : value))].filter(Boolean).join("\n")} label={label} always {...(note ? { note } : {})}>
       <p dir="auto">{title ? tr("standing.matter.mayI", { what: title }) : tr("standing.matter.mayIDo")}</p>
       {facts.length > 0 && <pre className="standing-command" dir="ltr">{facts.map(({ name, value }) => (name ? `${name}: ${value}` : value)).join("\n")}</pre>}
       {risky && <p className="standing-ask-why">{tr("standing.matter.risky")}</p>}
+      {children}
     </StandingTurn>
   );
 }
