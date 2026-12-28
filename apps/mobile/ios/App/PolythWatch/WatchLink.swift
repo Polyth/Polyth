@@ -8,7 +8,8 @@ import Observation
 /// apps are installed; the watch asks for it too (`keepRoute`). A watch may also
 /// be connected with a one-time code and then takes no part of the iPhone's
 /// connection. Only while there is no route, or it does not answer, requests go
-/// through Polyth on the iPhone (`PolythWatchBridge`).
+/// through Polyth on the iPhone (`PolythWatchBridge`). Whichever way answers is
+/// good: a person with one of them open never sees a page of help.
 @MainActor
 @Observable
 final class WatchLink {
@@ -43,8 +44,16 @@ final class WatchLink {
     @ObservationIgnored private var refused = false
     /// The iPhone's server has no public address: everything goes through it.
     @ObservationIgnored private var relayOnly: (server: String, at: Date)?
-    /// The own route did not answer; until then the iPhone is asked first.
-    @ObservationIgnored private var restUntil: Date?
+    /// The own route did not answer while the iPhone was near: until then the
+    /// iPhone is asked first, longer with every silence in a row.
+    @ObservationIgnored private var rest: (until: Date, silences: Int)?
+    /// It was silent and the iPhone's way worked: the server may have moved to
+    /// another address, which only the iPhone can tell.
+    @ObservationIgnored private var moved = false
+    @ObservationIgnored private var movedAt: Date?
+    /// A route for a server other than the one the iPhone names: it waits until
+    /// the iPhone names it, or is of one the iPhone has left.
+    @ObservationIgnored private var early: [String: Any]?
     @ObservationIgnored private var wordLeftAt: Date?
     @ObservationIgnored private var told: String?
 
@@ -70,6 +79,9 @@ final class WatchLink {
     }
 
     // MARK: Requests
+
+    /// Puts a request to the iPhone.
+    private typealias Ask = @MainActor @Sendable () async throws -> [String: Any]
 
     func get<Answer: Decodable>(_ path: String, _ query: [(String, String)] = [], hold: Int = 0) async throws -> Answer {
         try await answer(WatchCall(path: path, query: query, hold: hold))
@@ -100,9 +112,6 @@ final class WatchLink {
         }
     }
 
-    /// One request, by whichever way is open. A message and a new chat carry
-    /// their own key, so a request the server may have taken already lands once
-    /// even when it is sent again the other way.
     private func send(_ plain: WatchCall) async throws -> WatchAnswer {
         var call = plain
         if call.path.hasPrefix("/api/watch/") {
@@ -120,44 +129,113 @@ final class WatchLink {
     }
 
     private func reach(_ call: WatchCall) async throws -> WatchAnswer {
-        if let answer = try await direct(call) { return answer }
+        try await reach(call) {
+            var message: [String: Any] = ["op": "request", "method": call.method, "path": call.target(holding: false)]
+            if let body = call.body { message["body"] = body }
+            return try await self.phone.ask(message, within: 25)
+        }
+    }
+
+    /// One request, by whichever way is open; `ask` puts it to the iPhone. A
+    /// message and a new chat carry their own key, so a request the server may
+    /// have taken already lands once even when it is sent again the other way.
+    private func reach(_ call: WatchCall, _ ask: @escaping Ask) async throws -> WatchAnswer {
+        let rested = resting
+        if !rested, let answer = try await quickest(call, ask) { return answer }
         if codeRoute != nil { throw Trouble.offline }
-        if await phoneNear() { return try await relay(call) }
-        // The route may have arrived while the watch waited for the iPhone.
-        if let answer = try await direct(call) { return answer }
-        throw away
+        guard await phoneNear() else {
+            // The route may have arrived while the watch waited for the iPhone.
+            if let answer = try await direct(call) { return answer }
+            throw away
+        }
+        do {
+            return try await relay(ask)
+        } catch let failure as Trouble where rested {
+            // The iPhone cannot help now: the own route gets its turn after all.
+            if let answer = try await direct(call) { return answer }
+            throw failure
+        }
+    }
+
+    /// Whether the iPhone goes first for now.
+    private var resting: Bool {
+        guard let rest, codeRoute == nil else { return false }
+        return rest.until > Date() && phone.reachable
+    }
+
+    private enum Leg: Sendable {
+        case own(WatchAnswer?)
+        case phone(WatchAnswer?)
+    }
+
+    /// The own route. When it keeps a page waiting for seconds and the iPhone
+    /// is near, that is asked as well, and the first answer counts.
+    private func quickest(_ call: WatchCall, _ ask: @escaping Ask) async throws -> WatchAnswer? {
+        guard phoneRoute != nil, codeRoute == nil, call.method == "GET", call.hold == 0 else { return try await direct(call) }
+        return try await withThrowingTaskGroup(of: Leg.self) { group in
+            group.addTask { .own(try await self.direct(call)) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+                return .phone(await self.beside(ask))
+            }
+            defer { group.cancelAll() }
+            while let leg = try await group.next() {
+                switch leg {
+                case .own(let answer): return answer
+                case .phone(let answer?): return answer
+                case .phone(nil): continue
+                }
+            }
+            return nil
+        }
+    }
+
+    private func beside(_ ask: @escaping Ask) async -> WatchAnswer? {
+        guard phone.reachable, let answer = try? await relay(ask) else { return nil }
+        silent()
+        return answer
     }
 
     /// The answer over the watch's own route, or nil when it has none or gets
     /// none there.
     private func direct(_ call: WatchCall) async throws -> WatchAnswer? {
         guard let route else { return nil }
-        if let restUntil, restUntil > Date(), codeRoute == nil, phone.reachable { return nil }
         do {
             let answer = try await http.send(call, to: route.origin, token: route.token)
+            guard answer.fromServer else { throw NoAnswer() }
             if answer.status == 401 {
                 refuse(route)
                 // A code connection the server ended leaves the iPhone's.
                 return route.source == .code && self.route != nil ? try await direct(call) : nil
             }
-            restUntil = nil
+            rest = nil
             way = .direct
             return answer
         } catch is NoAnswer {
-            restUntil = Date().addingTimeInterval(45)
+            silent()
             return nil
         }
     }
 
-    private func relay(_ call: WatchCall) async throws -> WatchAnswer {
-        var message: [String: Any] = ["op": "request", "method": call.method, "path": call.target(holding: false)]
-        if let body = call.body { message["body"] = body }
-        guard let reply = try? await phone.ask(message, within: 25) else {
+    /// The own route did not answer. Away from the iPhone it stays the only way.
+    private func silent() {
+        let before = rest?.silences ?? 0
+        rest = phone.reachable ? (Date().addingTimeInterval(min(45 * pow(2, Double(before)), 600)), before + 1) : nil
+    }
+
+    private func relay(_ ask: Ask) async throws -> WatchAnswer {
+        guard let reply = try? await ask() else {
             try Task.checkCancellation()
             throw away
         }
         let answer = try Self.relayed(reply)
         way = .phone
+        // Here the own route was silent, or there is none.
+        if phoneRoute != nil, !refused, movedAt.map({ $0.timeIntervalSinceNow < -3600 }) ?? true {
+            moved = true
+            movedAt = Date()
+            nudge.raise()
+        }
         return answer
     }
 
@@ -172,20 +250,7 @@ final class WatchLink {
     func transcribe(_ recording: URL) async throws -> String {
         guard let audio = try? Data(contentsOf: recording, options: .mappedIfSafe) else { throw Trouble.invalid }
         let call = WatchCall(method: "POST", path: "/api/watch/transcribe", body: audio, contentType: "audio/wav", timeout: 60)
-        let answer: WatchAnswer
-        if let own = try await direct(call) {
-            answer = own
-        } else if codeRoute != nil {
-            throw Trouble.offline
-        } else if await phoneNear() {
-            guard let reply = try? await phone.transcribe(recording, within: 90) else {
-                try Task.checkCancellation()
-                throw away
-            }
-            answer = try Self.relayed(reply)
-        } else {
-            throw away
-        }
+        let answer = try await reach(call) { try await self.phone.transcribe(recording, within: 90) }
         let text: Transcript = try Self.read(answer)
         return text.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -214,8 +279,8 @@ final class WatchLink {
     // MARK: The route from the iPhone
 
     /// Keeps the watch's own route in order while the app is in front: gets one
-    /// when there is none, when the iPhone changed servers and when the server
-    /// refused the last one.
+    /// when there is none, when the iPhone changed servers, when the server
+    /// refused the last one and when it may have moved.
     func keepRoute() async {
         var pause = 2.0
         while !Task.isCancelled {
@@ -233,13 +298,13 @@ final class WatchLink {
         guard codeRoute == nil, !unpaired else { return false }
         if let relayOnly, relayOnly.server == phoneServer, relayOnly.at.timeIntervalSinceNow > -600 { return false }
         guard let phoneRoute else { return true }
-        return refused || (phoneServer != nil && phoneServer != phoneRoute.server)
+        return refused || moved || (phoneServer != nil && phoneServer != phoneRoute.server)
     }
 
     /// Asks the iPhone; false when it did not answer.
     private func ask() async -> Bool {
         guard await phoneNear() else { return false }
-        var message: [String: Any] = ["op": "direct", "refresh": refused]
+        var message: [String: Any] = ["op": "direct", "refresh": refused || moved]
         if let phoneRoute { message["have"] = phoneRoute.server }
         guard let reply = try? await phone.ask(message, within: 25) else { return false }
         return take(reply)
@@ -259,6 +324,7 @@ final class WatchLink {
             return false
         }
         guard let server = answer["server"] as? String, !server.isEmpty else { return false }
+        moved = false
         if answer["keep"] as? Bool == true {
             phoneServer = server
             unpaired = false
@@ -279,7 +345,7 @@ final class WatchLink {
         unpaired = false
         refused = false
         relayOnly = nil
-        restUntil = nil
+        rest = nil
         phoneRoute = route
         WatchVault.write(route, to: .phoneRoute)
         tell()
@@ -289,6 +355,7 @@ final class WatchLink {
 
     private func dropPhoneRoute() {
         refused = false
+        moved = false
         if phoneRoute != nil {
             phoneRoute = nil
             WatchVault.remove(.phoneRoute)
@@ -341,7 +408,12 @@ final class WatchLink {
         case .context(let context):
             hear(context: context)
         case .note(let note):
-            if note["op"] as? String == "route" { take(note) }
+            guard note["op"] as? String == "route" else { return }
+            if phone.context["v"] == nil || phone.context["server"] as? String == note["server"] as? String {
+                take(note)
+            } else {
+                early = note
+            }
         }
     }
 
@@ -362,6 +434,9 @@ final class WatchLink {
         if context["relayOnly"] as? Bool == true {
             relayOnly = (server, Date())
             if phoneRoute?.server != server { dropPhoneRoute() }
+        } else if let note = early, note["server"] as? String == server {
+            early = nil
+            take(note)
         }
         nudge.raise()
     }
@@ -398,7 +473,7 @@ final class WatchLink {
                 source: .code, issuedAt: Date().timeIntervalSince1970 * 1000
               ) else { throw CodeTrouble.stranger }
         codeEnded = false
-        restUntil = nil
+        rest = nil
         codeRoute = route
         WatchVault.write(route, to: .codeRoute)
         tell()

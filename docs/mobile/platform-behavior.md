@@ -975,6 +975,14 @@ microphone on every page.
     only `GET`/`POST` under `/api/watch/` and the notification read below.
     A message and a new chat carry a key made on the watch, so one sent again
     the other way lands once.
+  - *Between the two* (`WatchLink.reach`). Only Polyth's own words count as an
+    answer: JSON, and a refusal that names itself (`WatchAnswer.fromServer`). A
+    page of a tunnel, proxy or firewall is no answer. A page that has waited 3 s
+    for the direct way is asked of a reachable iPhone as well, and the first
+    answer counts. After a silence the iPhone goes first for 45 s, twice as long
+    with each further silence and at most 10 min; when it cannot help, the
+    direct way has its turn after all. The iPhone replies within 20 s, so a
+    server that is gone is not taken for an iPhone that is.
 - **How the route gets there.** The iPhone does not wait to be asked: when the
   watch app is installed, a server is connected or changed, the app comes to
   the front or the watch comes near, it asks the server for a token and queues
@@ -984,7 +992,10 @@ microphone on every page.
   the phone says which server it uses (an opaque key), whether that server has
   no public origin (`relayOnly`) and the language Polyth speaks; the watch says
   for which server it holds a route and whether that route was refused. The
-  watch asks too (`op: "direct"`, or `direct-wanted` when the phone is away).
+  watch asks too (`op: "direct"`, or `direct-wanted` when the phone is away),
+  also when its route is silent while the iPhone's way works, once an hour at
+  most: the server may have a new address. Only a server that answers 403 or
+  404, or names no origin, is `relayOnly`; one in trouble is asked again.
   It waits for the iPhone to become reachable (up to 4 s after launch or a
   raised wrist) and listens for that change instead of reading
   `isReachable` once, and it shows "Connecting…" for the first 6 s.
@@ -1053,7 +1064,10 @@ microphone on every page.
   `native:ios` after the Live Activity patch). They compile every Swift file
   and string catalog of `ios/App/PolythWatch/`, `PolythWatchWidgets/` and
   `PolythWatchShared/` (compiled into both), embed the app in `Watch/`, and add
-  `PolythWatchBridge.swift` to the iOS app. `POLYTH_IOS_WATCH=0` builds without
+  `PolythWatchBridge.swift` to the iOS app. Both bundles carry
+  `PolythWatchShared/PrivacyInfo.xcprivacy`: a new use of an API that needs a
+  reason (`iosWatch.test.ts` knows them) has to be named there.
+  `POLYTH_IOS_WATCH=0` builds without
   all of it, `POLYTH_IOS_WATCH_WIDGETS=0` without the widgets. In
   `scripts/ci/remote-build.mjs` they are the last entries of `IOS_EXTENSIONS`,
   widgets last: their signing files are fetched best effort and the last one is

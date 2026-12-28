@@ -102,7 +102,11 @@ final class Voice {
     func cancel() {
         wanted = false
         stop()
+        forget()
     }
+
+    /// The recording is written down, or nobody wants it: nothing of it stays.
+    func forget() { try? FileManager.default.removeItem(at: file) }
 
     private func measure() {
         guard recording, let recorder, !ended else { return }

@@ -159,11 +159,11 @@ test("the watch target, configurations, embed phase and dependency are wired", a
     const dependencies = /dependencies = \(\n((?:\t+[0-9A-F]{24}.*\n)*)/.exec(app)![1];
     assert.ok([...dependencies.matchAll(/([0-9A-F]{24})/g)].some((match) => all.get(match[1])!.includes(`target = ${targetId}`)), "App does not depend on PolythWatch");
 
-    // Frameworks are empty; resources hold the asset and string catalogs.
+    // Frameworks are empty; resources hold the catalogs and the privacy manifest.
     const phases = /buildPhases = \(\n((?:\t+[0-9A-F]{24}.*\n)*)/.exec(target)![1];
     const [sourcesId, frameworksId, resourcesId] = [...phases.matchAll(/([0-9A-F]{24})/g)].map((match) => match[1]);
     assert.equal(idsIn(all.get(frameworksId)!).length, 0);
-    assert.deepEqual(phaseFiles(all, target, "Resources"), ["Assets.xcassets", ...await bothFolders(iosApp, ".xcstrings")]);
+    assert.deepEqual(phaseFiles(all, target, "Resources"), ["Assets.xcassets", ...await bothFolders(iosApp, ".xcstrings"), "PrivacyInfo.xcprivacy"]);
     assert.ok(resourcesId);
     assert.doesNotMatch(text, /(Info\.plist|\.entitlements) in (Sources|Resources)/);
     assert.ok(sourcesId);
@@ -218,7 +218,7 @@ test("source enumeration comes from the given directory and refuses an unusable 
   }
 });
 
-test("the shared folder and string catalogs join the watch target, and a name in both folders is refused", async () => {
+test("the shared folder and its resources join the watch target, and a name in both folders is refused", async () => {
   const dir = await mkdtemp(join(tmpdir(), "polyth-watch-shared-"));
   try {
     for (const folder of ["PolythWatch", "App"]) await mkdir(join(dir, folder));
@@ -238,18 +238,20 @@ test("the shared folder and string catalogs join the watch target, and a name in
     await writeFile(join(dir, "PolythWatch", "Localizable.xcstrings"), "{}\n");
     await writeFile(join(dir, "PolythWatchShared", "Model.swift"), "// shared\n");
     await writeFile(join(dir, "PolythWatchShared", "Shared.xcstrings"), "{}\n");
+    await writeFile(join(dir, "PolythWatchShared", "PrivacyInfo.xcprivacy"), "<plist/>\n");
     await withProject(async (path) => {
       await configure(watch, path, {}, dir);
       const text = await readFile(path, "utf8");
       const all = assertClosedGraph(text);
       const target = targetOf(all, "PolythWatch")!;
       assert.deepEqual(phaseFiles(all, target, "Sources"), ["PolythWatchApp.swift", "Model.swift"]);
-      assert.deepEqual(phaseFiles(all, target, "Resources"), ["Assets.xcassets", "Localizable.xcstrings", "Shared.xcstrings"]);
+      assert.deepEqual(phaseFiles(all, target, "Resources"), ["Assets.xcassets", "Localizable.xcstrings", "Shared.xcstrings", "PrivacyInfo.xcprivacy"]);
       assert.equal((text.match(/lastKnownFileType = text\.json\.xcstrings;/g) ?? []).length, 2);
+      assert.match(text, /lastKnownFileType = text\.xml; path = PrivacyInfo\.xcprivacy;/);
       const group = [...all.values()].find((body) => body.includes("isa = PBXGroup;") && body.includes("path = PolythWatchShared;"))!;
       assert.ok(group, "no PolythWatchShared group");
       const groupId = /^\t\t([0-9A-F]{24})/.exec(group)![1];
-      assert.deepEqual(idsIn(group).map((key) => /path = ([^;]+);/.exec(all.get(key)!)![1]), ["Model.swift", "Shared.xcstrings"]);
+      assert.deepEqual(idsIn(group).map((key) => /path = ([^;]+);/.exec(all.get(key)!)![1]), ["Model.swift", "Shared.xcstrings", "PrivacyInfo.xcprivacy"]);
       const main = [...all.values()].find((body) => body.includes("isa = PBXGroup;") && body.includes("/* PolythWatch */,"))!;
       assert.ok(idsIn(main).includes(groupId), "the shared group is not beside PolythWatch");
       await configure(watch, path, {}, dir);
@@ -312,6 +314,24 @@ test("a project of an unknown shape is refused, not guessed", async () => {
     await writeFile(path, (await readFile(realProject, "utf8")).replace("/* End PBXGroup section */", "/* End PBXGroup section changed */"));
     await assert.rejects(configure(watch, path), /Xcode project shape changed/);
   });
+});
+
+test("the privacy manifest gives a reason for every API of the watch code that needs one", async () => {
+  const manifest = await readFile(join(iosApp, "PolythWatchShared/PrivacyInfo.xcprivacy"), "utf8");
+  const named = [...manifest.matchAll(/NSPrivacyAccessedAPICategory(\w+)/g)].map((match) => match[1]);
+  assert.match(manifest, /<string>CA92\.1<\/string>/);
+  const needs: Record<string, RegExp> = {
+    UserDefaults: /UserDefaults|@AppStorage/,
+    FileTimestamp: /creationDate|modificationDate|attributesOfItem|contentModificationDateKey|\bf?stat\(/,
+    SystemBootTime: /systemUptime|mach_absolute_time/,
+    DiskSpace: /volumeAvailableCapacity|systemFreeSize|systemSize|statfs/,
+    ActiveKeyboards: /activeInputModes/,
+  };
+  const code = (await Promise.all(["PolythWatch", "PolythWatchShared", "PolythWatchWidgets"].map(async (folder) => {
+    const names = (await readdir(join(iosApp, folder))).filter((name) => name.endsWith(".swift"));
+    return Promise.all(names.map((name) => readFile(join(iosApp, folder, name), "utf8")));
+  }))).flat().join("\n");
+  assert.deepEqual(named, Object.keys(needs).filter((name) => needs[name].test(code)));
 });
 
 test("the asset catalog carries a single watchOS icon and an accent colour", async () => {

@@ -101,6 +101,7 @@ async function withSources<T>(body: (dir: string) => Promise<T>): Promise<T> {
     await writeFile(join(dir, "PolythWatchShared", "Model.swift"), "// shared\n");
     await writeFile(join(dir, "PolythWatchShared", "Store.swift"), "// shared\n");
     await writeFile(join(dir, "PolythWatchShared", "Shared.xcstrings"), "{}\n");
+    await writeFile(join(dir, "PolythWatchShared", "PrivacyInfo.xcprivacy"), "<plist/>\n");
     await writeFile(join(dir, "PolythWatchWidgets", "Widgets.swift"), "// widget\n");
     await writeFile(join(dir, "PolythWatchWidgets", "Widgets.xcstrings"), "{}\n");
     await mkdir(join(dir, "PolythWatchWidgets", "Assets.xcassets"));
@@ -179,7 +180,7 @@ test("shared files compile exactly once in each watch target, through one file r
       const target = targetNamed(all, "PolythWatchWidgets");
       assert.deepEqual(pathsIn(all, phase(all, host, "PBXSourcesBuildPhase")), ["PolythWatchApp.swift", "Model.swift", "Store.swift"]);
       assert.deepEqual(pathsIn(all, phase(all, target, "PBXSourcesBuildPhase")), ["Widgets.swift", "Model.swift", "Store.swift"]);
-      assert.deepEqual(pathsIn(all, phase(all, target, "PBXResourcesBuildPhase")), ["Assets.xcassets", "Widgets.xcstrings", "Shared.xcstrings"]);
+      assert.deepEqual(pathsIn(all, phase(all, target, "PBXResourcesBuildPhase")), ["Assets.xcassets", "Widgets.xcstrings", "Shared.xcstrings", "PrivacyInfo.xcprivacy"]);
       assert.equal(list(phase(all, target, "PBXFrameworksBuildPhase"), "files").length, 0);
       for (const isa of ["PBXSourcesBuildPhase", "PBXResourcesBuildPhase"]) {
         const mine = refsIn(all, phase(all, target, isa)).slice(isa === "PBXSourcesBuildPhase" ? 1 : 2);

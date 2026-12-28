@@ -38,6 +38,9 @@ struct WatchAnswer {
     var ok: Bool { (200..<300).contains(status) }
     /// The server's own word for a refusal (`{"error": "conflict"}`).
     var refusal: String? { (try? JSONDecoder().decode(Refusal.self, from: body))?.error }
+    /// Polyth said this itself: it answers in JSON and names every refusal. A
+    /// tunnel, proxy or firewall in front of it answers with a page of its own.
+    var fromServer: Bool { ok ? body.first == UInt8(ascii: "{") : refusal != nil }
 }
 
 /// The server did not answer: no network, a wrong address, or something in

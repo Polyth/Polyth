@@ -43,7 +43,7 @@ export const IDS = {
 const SOURCE_BASE = 0x100;
 const RESOURCE_BASE = 0x200;
 const SHARED_SOURCE_BASE = 0x400;
-const SHARED_CATALOG_BASE = 0x600;
+const SHARED_RESOURCE_BASE = 0x600;
 
 const PROJECT = "504EC2FC1FED79650016851F";
 const APP_TARGET = "504EC3031FED79650016851F";
@@ -156,7 +156,7 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
 
   const own = widgetFiles(iosAppDir);
   const shared = sharedFiles(iosAppDir);
-  for (const file of [...shared.sources, ...shared.catalogs]) {
+  for (const file of [...shared.sources, ...shared.resources]) {
     once(project, `\t\t${file.ref} /* ${file.name} */ = {isa = PBXFileReference;`, `shared file ${file.name}`);
     if ([...own.sources, ...own.resources].some((candidate) => candidate.name === file.name)) {
       throw new Error(`${NAME}: ${file.name} is in both ${NAME}/ and PolythWatchShared/; rename one of them.`);
@@ -164,7 +164,7 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
   }
   const again = (files, base) => files.map((file, i) => ({ ...file, build: id(base + i) }));
   const sources = [...own.sources, ...again(shared.sources, SHARED_SOURCE_BASE)];
-  const resources = [...own.resources, ...again(shared.catalogs, SHARED_CATALOG_BASE)];
+  const resources = [...own.resources, ...again(shared.resources, SHARED_RESOURCE_BASE)];
 
   let p = project;
   p = before(p, "/* End PBXBuildFile section */\n",

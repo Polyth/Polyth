@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Adds the PolythWatch watchOS app (the companion Apple Watch app) to the Xcode
-// project: target, file references for every Swift file and string catalog in
+// project: target, file references for every Swift file and resource in
 // ios/App/PolythWatch and ios/App/PolythWatchShared (compiled into the widgets
 // too, see configure-ios-watch-widgets.mjs), the asset catalog, build phases, configurations, the App dependency and its
 // own "Embed Watch Content" phase (Watch/ inside the iOS app). It also adds
@@ -16,7 +16,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PROJECT = resolve(here, "../ios/App/App.xcodeproj/project.pbxproj");
@@ -49,10 +49,12 @@ export const IDS = {
 export const SHARED_GROUP_ID = id(20);
 /** Per-file ids start here: file ref 0x100 + 2i, build file 0x100 + 2i + 1. */
 const FILE_BASE = 0x100;
-// The same ref/build pairs for shared Swift files and for string catalogs.
+// The same ref/build pairs for shared Swift files and for resources: string
+// catalogs and the privacy manifest App Store Connect asks for.
 const SHARED_BASE = 0x400;
-const CATALOG_BASE = 0x500;
-const SHARED_CATALOG_BASE = 0x600;
+const RESOURCE_BASE = 0x500;
+const SHARED_RESOURCE_BASE = 0x600;
+const RESOURCE_TYPES = { ".xcstrings": "text.json.xcstrings", ".xcprivacy": "text.xml" };
 
 // Existing objects of the Capacitor project this patch attaches to.
 const APP_TARGET = "504EC3031FED79650016851F";
@@ -113,6 +115,9 @@ function filesIn(iosAppDir, folder, extension) {
     : [];
 }
 
+const resourcesIn = (iosAppDir, folder) =>
+  Object.keys(RESOURCE_TYPES).flatMap((extension) => filesIn(iosAppDir, folder, extension));
+
 const numbered = (names, base) => names.map((name, i) => ({ name, ref: id(base + 2 * i), build: id(base + 2 * i + 1) }));
 
 /** Every Swift file directly inside PolythWatch/, sorted; the app entry must be there. */
@@ -129,7 +134,7 @@ export function watchSources(iosAppDir = DEFAULT_IOS_APP) {
 export function sharedFiles(iosAppDir = DEFAULT_IOS_APP) {
   return {
     sources: numbered(filesIn(iosAppDir, SHARED, ".swift"), SHARED_BASE),
-    catalogs: numbered(filesIn(iosAppDir, SHARED, ".xcstrings"), SHARED_CATALOG_BASE),
+    resources: numbered(resourcesIn(iosAppDir, SHARED), SHARED_RESOURCE_BASE),
   };
 }
 
@@ -186,15 +191,15 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
     throw new Error(`Xcode project is partially patched for ${NAME}; restore project.pbxproj and retry.`);
   }
   const sources = numbered(watchSources(iosAppDir), FILE_BASE);
-  const catalogs = numbered(filesIn(iosAppDir, NAME, ".xcstrings"), CATALOG_BASE);
+  const resources = numbered(resourcesIn(iosAppDir, NAME), RESOURCE_BASE);
   const shared = sharedFiles(iosAppDir);
-  for (const [own, other] of [[sources, shared.sources], [catalogs, shared.catalogs]]) {
+  for (const [own, other] of [[sources, shared.sources], [resources, shared.resources]]) {
     const twice = own.find((file) => other.some((candidate) => candidate.name === file.name));
     if (twice) throw new Error(`${NAME}: ${twice.name} is in both ${NAME}/ and ${SHARED}/; rename one of them.`);
   }
   const allSources = [...sources, ...shared.sources];
-  const allCatalogs = [...catalogs, ...shared.catalogs];
-  const hasShared = shared.sources.length + shared.catalogs.length > 0;
+  const allResources = [...resources, ...shared.resources];
+  const hasShared = shared.sources.length + shared.resources.length > 0;
   if (!existsSync(join(iosAppDir, "App", BRIDGE))) {
     throw new Error(`${NAME}: App/${BRIDGE} is missing; cannot install the watch app.`);
   }
@@ -202,7 +207,7 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
   let p = project;
   p = before(p, "/* End PBXBuildFile section */\n",
     allSources.map((file) => buildFile(file, "Sources")).join("")
-    + allCatalogs.map((file) => buildFile(file, "Resources")).join("")
+    + allResources.map((file) => buildFile(file, "Resources")).join("")
     + `\t\t${IDS.assetsBuild} /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ${IDS.assetsRef} /* Assets.xcassets */; };\n`
     + `\t\t${IDS.bridgeBuild} /* ${BRIDGE} in Sources */ = {isa = PBXBuildFile; fileRef = ${IDS.bridgeRef} /* ${BRIDGE} */; };\n`
     + `\t\t${IDS.embedBuild} /* ${NAME}.app in ${EMBED} */ = {isa = PBXBuildFile; fileRef = ${IDS.productRef} /* ${NAME}.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };\n`,
@@ -232,7 +237,7 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
 
   p = before(p, "/* End PBXFileReference section */\n",
     allSources.map((file) => fileReference(file, "sourcecode.swift")).join("")
-    + allCatalogs.map((file) => fileReference(file, "text.json.xcstrings")).join("")
+    + allResources.map((file) => fileReference(file, RESOURCE_TYPES[extname(file.name)])).join("")
     + fileReference({ ref: IDS.plistRef, name: "Info.plist" }, "text.plist.xml")
     + fileReference({ ref: IDS.entitlementsRef, name: `${NAME}.entitlements` }, "text.plist.entitlements")
     + `\t\t${IDS.assetsRef} /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };\n`
@@ -261,7 +266,7 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
     `\t\t${IDS.group} /* ${NAME} */ = {
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-${[...sources, ...catalogs].map(listed).join("")}\t\t\t\t${IDS.assetsRef} /* Assets.xcassets */,
+${[...sources, ...resources].map(listed).join("")}\t\t\t\t${IDS.assetsRef} /* Assets.xcassets */,
 \t\t\t\t${IDS.plistRef} /* Info.plist */,
 \t\t\t\t${IDS.entitlementsRef} /* ${NAME}.entitlements */,
 \t\t\t);
@@ -271,7 +276,7 @@ ${[...sources, ...catalogs].map(listed).join("")}\t\t\t\t${IDS.assetsRef} /* Ass
 ` + (hasShared ? `\t\t${SHARED_GROUP_ID} /* ${SHARED} */ = {
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-${[...shared.sources, ...shared.catalogs].map(listed).join("")}\t\t\t);
+${[...shared.sources, ...shared.resources].map(listed).join("")}\t\t\t);
 \t\t\tpath = ${SHARED};
 \t\t\tsourceTree = "<group>";
 \t\t};
@@ -316,7 +321,7 @@ ${[...shared.sources, ...shared.catalogs].map(listed).join("")}\t\t\t);
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
 \t\t\t\t${IDS.assetsBuild} /* Assets.xcassets in Resources */,
-${allCatalogs.map(built("Resources")).join("")}\t\t\t);
+${allResources.map(built("Resources")).join("")}\t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t};
 `, "PBXResourcesBuildPhase section");

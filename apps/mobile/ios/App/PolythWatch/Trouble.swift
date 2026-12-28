@@ -51,10 +51,6 @@ enum Trouble: String, Error, Equatable, Codable {
         case 404: self = .missing
         case 409: self = .conflict
         case 503 where refusal == "dictation-unavailable": self = .noDictation
-        // Polyth's own refusal names itself; anything else is a proxy in
-        // front of a server that does not run.
-        case 503 where refusal != nil: self = .unavailable
-        case 502, 503, 504, 520...530: self = .offline
         default: self = .unavailable
         }
     }

@@ -126,16 +126,23 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
     /// `{op: "request", method, path, body?}` answers `{status, body}` or
     /// `{error}`; `{op: "direct", have?, refresh}` answers the watch's direct
     /// route. The watch is waiting on this reply with the app in front.
+    /// Anything else (`wake`, before a recording comes) only gets this app
+    /// running.
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        let reply = Reply(replyHandler)
         if message["op"] as? String == "direct" {
             let have = message["have"] as? String
             let refresh = message["refresh"] as? Bool ?? false
             let background = Self.beginBackground()
             offering.async {
+                defer { Self.endBackground(background) }
+                // It waited behind another question for too long: the watch has
+                // been told and asks again if the answer to that one is no help.
+                guard reply.awaited else { return }
                 let answer = Self.directRoute(have: have, refresh: refresh)
-                replyHandler(answer)
+                let inTime = reply.give(answer)
                 self.settle(answer, session)
-                Self.endBackground(background)
+                if !inTime { Self.post(answer, to: session) }
             }
             return
         }
@@ -143,7 +150,7 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
               let method = message["method"] as? String, method == "GET" || method == "POST",
               let path = message["path"] as? String,
               Self.relayed(path) || (method == "GET" && Self.notificationRead(path)) else {
-            replyHandler(["error": "request-denied"])
+            reply.give(["error": "request-denied"])
             return
         }
         let body = message["body"] as? Data
@@ -155,7 +162,7 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
                 contentType: body == nil ? nil : "application/json",
                 body: body
             )
-            replyHandler(answer)
+            reply.give(answer)
             Self.endBackground(background)
         }
     }
@@ -213,12 +220,8 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
         defer { Self.endBackground(background) }
         let answer = Self.directRoute(have: nil, refresh: true)
         settle(answer, session)
-        if let token = answer["token"] {
-            session.transferUserInfo([
-                "op": "route", "server": answer["server"] ?? "", "origin": answer["origin"] ?? "",
-                "token": token, "issuedAt": answer["issuedAt"] ?? 0,
-            ])
-        } else if answer["error"] != nil {
+        Self.post(answer, to: session)
+        if answer["error"] != nil {
             // The link is still connecting, or the phone is offline.
             let pauses: [TimeInterval] = [5, 15, 45, 120]
             guard failures < pauses.count else { return }
@@ -248,15 +251,27 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
         asked = false
         if let issuedAt = answer["issuedAt"] as? Double {
             relayOnly[server] = nil
-            // Only the newest token counts; an older one still queued is moot.
-            for transfer in session.outstandingUserInfoTransfers where transfer.userInfo["op"] as? String == "route" {
-                transfer.cancel()
-            }
+            // Only the newest token counts.
+            Self.cancelRoutes(session)
             Self.keepOffer(Offer(server: server, at: issuedAt), session)
         } else if answer["keep"] == nil {
             relayOnly[server] = Date()
         }
         publish(to: session)
+    }
+
+    /// Queues a new route: it arrives even when the watch is away now.
+    private static func post(_ answer: [String: Any], to session: WCSession) {
+        guard answer["token"] != nil else { return }
+        session.transferUserInfo(answer.merging(["op": "route"]) { $1 })
+    }
+
+    /// Takes back routes the watch has not got yet, all or those of any other
+    /// server than `kept`: one that comes late would lead it to the wrong place.
+    private static func cancelRoutes(_ session: WCSession, besides kept: String? = nil) {
+        for transfer in session.outstandingUserInfoTransfers where transfer.userInfo["op"] as? String == "route" {
+            if kept == nil || transfer.userInfo["server"] as? String != kept { transfer.cancel() }
+        }
     }
 
     /// The phone's side of the application context; nothing secret in it.
@@ -268,12 +283,15 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
             state["paired"] = true
             state["server"] = server
             if relayOnly[server] != nil { state["relayOnly"] = true }
+            Self.cancelRoutes(session, besides: relayOnly[server] == nil ? server : nil)
             if !defaults.bool(forKey: Self.hadServerKey) { defaults.set(true, forKey: Self.hadServerKey) }
         } else if !defaults.bool(forKey: Self.hadServerKey) {
             // After a restart nothing can be read until the first unlock. That
             // is not "no server", which would take the watch's own route away.
             // A phone that never had one says so when the watch asks.
             return
+        } else {
+            Self.cancelRoutes(session)
         }
         if let language = defaults.string(forKey: Self.languageKey) { state["language"] = language }
         guard session.isWatchAppInstalled, !NSDictionary(dictionary: session.applicationContext).isEqual(to: state) else { return }
@@ -345,12 +363,15 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
             let answer = try PolythLinkRuntime.shared.request(
                 method: "POST", path: "/api/tunnel/companion", contentType: "application/json", body: Data("{}".utf8)
             )
-            // An older server has no such route; one without public origin or
-            // a phone without chat access gets no token: relay only.
+            // An older server has no such route, and a phone without chat
+            // access gets no token: relay only. A server that is starting or
+            // in trouble has said nothing about it yet.
+            if answer.status == 403 || answer.status == 404 { return ["server": server] }
             guard answer.status == 200,
                   let object = try JSONSerialization.jsonObject(with: answer.body) as? [String: Any] else {
-                return ["server": server]
+                return ["error": "server-unavailable"]
             }
+            // Without a public origin there is nothing to reach directly.
             guard let origin = object["origin"] as? String, let url = URL(string: origin), url.scheme == "https",
                   let token = object["token"] as? String, token.hasPrefix("pwc_"), token.count <= 128 else {
                 return ["server": server]
@@ -417,7 +438,38 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
         }
     }
 
-    // MARK: Background time
+    // MARK: Replies and background time
+
+    /// One reply to the watch, in time: it waits 25 s and then takes this
+    /// phone for silent, although only the server is slow or gone.
+    private final class Reply: @unchecked Sendable {
+        private let lock = NSLock()
+        private var handler: (([String: Any]) -> Void)?
+
+        var awaited: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return handler != nil
+        }
+
+        init(_ handler: @escaping ([String: Any]) -> Void) {
+            self.handler = handler
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 20) { [weak self] in
+                self?.give(["error": "connect-timeout"])
+            }
+        }
+
+        /// False when the watch has had its reply already.
+        @discardableResult
+        func give(_ answer: [String: Any]) -> Bool {
+            lock.lock()
+            let waiting = handler
+            handler = nil
+            lock.unlock()
+            waiting?(answer)
+            return waiting != nil
+        }
+    }
 
     /// The watch may wake this app in the background; keep it running until
     /// the server answered instead of being suspended mid-request.

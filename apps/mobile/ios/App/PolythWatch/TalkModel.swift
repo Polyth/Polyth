@@ -71,6 +71,8 @@ final class TalkModel {
             do {
                 let words = try await transcript(of: recording)
                 guard !Task.isCancelled else { return }
+                self.recording = nil
+                voice.forget()
                 if words.isEmpty {
                     stage = text.isEmpty ? .silent : .draft
                 } else {

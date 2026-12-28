@@ -48,10 +48,17 @@ final class WatchPhone: NSObject, PhoneLine {
         guard let session, ready else { throw NoAnswer() }
         let id = UUID().uuidString
         let answer = OneAnswer()
+        var transfer: WCSessionFileTransfer?
         recordings[id] = answer
-        defer { recordings[id] = nil }
+        defer {
+            recordings[id] = nil
+            if transfer?.isTransferring == true { transfer?.cancel() }
+        }
         return try await answer.wait(seconds) {
-            session.transferFile(recording, metadata: ["op": "transcribe", "id": id, "contentType": "audio/wav"])
+            // The system hands a file over when it suits it. A message has the
+            // app on the iPhone running by then; what it says does not matter.
+            if session.isReachable { session.sendMessage(["op": "wake"], replyHandler: { _ in }, errorHandler: { _ in }) }
+            transfer = session.transferFile(recording, metadata: ["op": "transcribe", "id": id, "contentType": "audio/wav"])
         }
     }
 
@@ -125,20 +132,29 @@ extension WatchPhone: WCSessionDelegate {
 private final class OneAnswer: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: CheckedContinuation<[String: Any], Error>?
+    private var over = false
 
-    /// Starts the work and waits; `NoAnswer` after `seconds`.
+    /// Starts the work and waits; `NoAnswer` after `seconds`, or as soon as
+    /// nobody wants the reply any more.
     func wait(_ seconds: Double, _ start: () -> Void) async throws -> [String: Any] {
-        try await withCheckedThrowingContinuation { continuation in
-            lock.lock()
-            waiting = continuation
-            lock.unlock()
-            start()
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in self?.give(nil) }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                let late = over
+                if !late { waiting = continuation }
+                lock.unlock()
+                guard !late else { return continuation.resume(throwing: NoAnswer()) }
+                start()
+                DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in self?.give(nil) }
+            }
+        } onCancel: {
+            give(nil)
         }
     }
 
     func give(_ answer: [String: Any]?) {
         lock.lock()
+        over = true
         let continuation = waiting
         waiting = nil
         lock.unlock()
