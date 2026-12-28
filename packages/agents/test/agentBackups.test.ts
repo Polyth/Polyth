@@ -102,7 +102,7 @@ test("a turn stopped by its route continues on the next backup; other failures s
       return true;
     },
   });
-  assert.deepEqual(await settled, { status: "ok", backup: 1, summary: "done" });
+  assert.deepEqual(await settled, { status: "ok", throughSeq: 16, backup: 1, summary: "done" });
   assert.deepEqual(moves, [1]);
 
   let asked = 0;
@@ -112,7 +112,7 @@ test("a turn stopped by its route continues on the next backup; other failures s
     events: async () => [ev(11, "turn/started"), ev(12, "turn/stopped", { reason: "error", error: "tool exploded" })],
     onRouteFailure: async () => { asked += 1; return true; },
   });
-  assert.deepEqual(plain, { status: "failed", cause: "error", error: "tool exploded" });
+  assert.deepEqual(plain, { status: "failed", throughSeq: 12, cause: "error", error: "tool exploded" });
   assert.equal(asked, 0, "a failure of the work itself is not the route's");
 
   const exhausted = await settleScheduledRun({ sessionId: "s1", markerSeq: 10, startedAt: Date.now() }, {
@@ -121,7 +121,7 @@ test("a turn stopped by its route continues on the next backup; other failures s
     events: async () => [ev(11, "turn/started"), ev(12, "turn/stopped", { reason: "error", code: "model-unavailable", error: "refused" })],
     onRouteFailure: async () => false,
   });
-  assert.deepEqual(exhausted, { status: "failed", cause: "route", error: "refused" });
+  assert.deepEqual(exhausted, { status: "failed", throughSeq: 12, cause: "route", error: "refused" });
 });
 
 test("the approval level reaches the session; raising it needs an owner, and a chosen chat changes only when set", async () => {

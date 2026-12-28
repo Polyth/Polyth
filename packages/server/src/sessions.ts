@@ -1258,6 +1258,8 @@ export function createSessionService(deps: {
    *  permissions never notify. */
   notify?: {
     attention(sessionId: string, kind: "permission" | "question", requestId?: string, questions?: JsonObject[]): void;
+    /** A turn began (`turn/started` is durable). Not called for a keep-alive. */
+    turnStarted?(sessionId: string, turnId: string): void;
     turnStopped(sessionId: string, reason: "completed" | "aborted" | "error"): void;
     /** A pause ended (`session/pause-ended`): the session was continued or
      *  stopped for good. Wakes held for it, and waits on it, can move on. */
@@ -6519,6 +6521,7 @@ export function createSessionService(deps: {
             // stop of that chain may drop the budget.
             await clearResume(sessionId, "resumed", { keepBudget: true });
             beginAutomaticTitleResolution(sessionId, sessionRuntime.get(sessionId));
+            if (!keepAlive) deps.notify?.turnStarted?.(sessionId, ev.turnId);
           }
         }
         break;

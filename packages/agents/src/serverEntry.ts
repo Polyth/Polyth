@@ -11,6 +11,7 @@ import {
   type HarnessRegistry,
   type JsonObject,
   type RouteHandler,
+  type SessionEvent,
   type SessionProjection,
   type SessionService,
   type SpaceContext,
@@ -25,6 +26,7 @@ import {
   serverServiceKey,
   SERVER_ACCOUNT_ACCESS,
   SERVER_ACCOUNT_REMOVAL_BUS,
+  SERVER_TURN_STARTED_BUS,
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
   SERVER_PERSON_NAME,
@@ -73,6 +75,8 @@ import {
   composeAgentPrompt,
   composeResumePrompt,
   RUN_RESUMED_EVENT,
+  findOutsideTurn,
+  OUTSIDE_TURN_EVENTS,
   createScheduleService,
   DEFAULT_ROTATE_AT,
   DEFAULT_PACE,
@@ -1403,6 +1407,8 @@ const COMPACT_QUIET_MS = 3 * 60_000;
 /** A conversation this full is compacted at once all the same: the harness
  *  would soon do it itself, in the middle of a turn. */
 const COMPACT_NOW_FRACTION = 0.85;
+/** The most events of chosen types the store reads at once. */
+const OUTSIDE_PAGE = 500;
 
 export default function registerPackage(
   host: ServerPackageHost,
@@ -2119,6 +2125,23 @@ export default function registerPackage(
         ...(sent?.turnId ? { turnId: sent.turnId } : {}),
       };
     },
+    outsideTurn: async (_task, sessionId, afterSeq, query) => {
+      if ("open" in query) {
+        const status = (await host.store.projection(sessionId))?.status;
+        if (status !== "working" && status !== "waiting") return undefined;
+      }
+      const through = await host.store.latestSeq(sessionId);
+      const events: SessionEvent[] = [];
+      for (let after = afterSeq; ;) {
+        const page = host.store.eventsOfTypes
+          ? await host.store.eventsOfTypes(sessionId, OUTSIDE_TURN_EVENTS, after, through, OUTSIDE_PAGE)
+          : (await host.store.events(sessionId, after)).filter(({ type }) => OUTSIDE_TURN_EVENTS.includes(type));
+        events.push(...page);
+        if (!host.store.eventsOfTypes || page.length < OUTSIDE_PAGE) break;
+        after = page.at(-1)!.seq;
+      }
+      return findOutsideTurn(events, query, (text) => text === KEEP_ALIVE_PROMPT);
+    },
     lateReport: async (_task, run) => scanLateReport(await host.store.events(run.sessionId!, run.markerSeq), run.queueId),
     settle: async (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery, onLetters) => {
       const settlement = await settleScheduledRun(run, {
@@ -2145,7 +2168,8 @@ export default function registerPackage(
           // restart cut from one that outlived it.
           sessionStatus: async () => (await host.store.projection(run.sessionId!))?.status,
         } : {}),
-        ...(run.sessionId ? {
+        // A turn begun in the session itself is the session's to continue.
+        ...(run.sessionId && !run.outside ? {
           // The turn was cut under the agent (a restart, an overlong tool
           // call, a failed request) and nothing continued it: the run sends
           // its own continuation into the same session, on the route it was
@@ -2169,7 +2193,7 @@ export default function registerPackage(
             return true;
           },
         } : {}),
-        ...(run.sessionId && routesOf(task, run.light).length > 1 ? {
+        ...(run.sessionId && !run.outside && routesOf(task, run.light).length > 1 ? {
           backup: run.backup ?? 0,
           // The provider refused or ran out mid-run: continue the same turn on
           // the next backup through the session's own resume path, which
@@ -2554,6 +2578,7 @@ export default function registerPackage(
   let purposeRegistration: Disposable | null = null;
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
+  let startSubscription: { dispose(): void } | null = null;
   let stopSubscription: { dispose(): void } | null = null;
   let accountListeners: Disposable[] = [];
   let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
@@ -2691,6 +2716,9 @@ export default function registerPackage(
           eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
             (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))),
       ].filter((listener) => listener !== undefined);
+      startSubscription?.dispose();
+      startSubscription = host.services.get(SERVER_TURN_STARTED_BUS)?.subscribe(({ sessionId, turnId }) =>
+        schedule?.turnStarted(sessionId, turnId).catch((error) => console.error("[schedule] turn start failed", error))) ?? null;
       stopSubscription?.dispose();
       stopSubscription = host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe((event) =>
         onTurnStopped(event).catch((error) => console.error("[schedule] session event failed", error))) ?? null;
@@ -2744,6 +2772,8 @@ export default function registerPackage(
       guideRegistration = null;
       if (warmTimer) clearInterval(warmTimer);
       warmTimer = null;
+      startSubscription?.dispose();
+      startSubscription = null;
       stopSubscription?.dispose();
       stopSubscription = null;
       notificationClaim?.dispose();

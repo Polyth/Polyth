@@ -243,6 +243,21 @@ export interface ServerTurnCompletionBus {
 export const SERVER_TURN_COMPLETION_BUS =
   serverServiceKey<ServerTurnCompletionBus>("session.turn-completed");
 
+/** A turn began in a session, whoever sent its prompt. Published after its
+ *  `turn/started` is durable; never for a keep-alive turn or a replayed
+ *  event. Observation only. Optional: older hosts do not provide it. */
+export interface ServerTurnStartedEvent {
+  sessionId: string;
+  turnId: string;
+}
+
+export interface ServerTurnStartedBus {
+  subscribe(listener: (event: ServerTurnStartedEvent) => void | Promise<void>): Disposable;
+}
+
+export const SERVER_TURN_STARTED_BUS =
+  serverServiceKey<ServerTurnStartedBus>("session.turn-started");
+
 /** Every terminal turn stop, whatever its reason. Published after the stop
  *  is durable; a stop with a pending provider-limit resume is still
  *  published (listeners check `projection.resume`). Observation only. */

@@ -57,6 +57,7 @@ import {
 } from "./agentEvents.ts";
 import { AGENT_INPUT_LIMIT, type AgentContinuation, type AgentConversations, type AgentFreshReason, type ThreadTarget } from "./agentThread.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
+import type { OutsideOrigin, OutsideTurn, OutsideTurnQuery } from "./outsideTurn.ts";
 import type { AgentRunLetter } from "./runLetters.ts";
 
 export * from "./agentDuties.ts";
@@ -88,6 +89,7 @@ export type { AgentSpend, AgentTrigger, AgentWake } from "./agentPrompt.ts";
 export { describeCron, nextRun, nextRuns, validateCron } from "./cron.ts";
 export { parseLoopFile, scanLoopsDir } from "./loops.ts";
 export type { LoopFileResult, LoopSpec } from "./loops.ts";
+export { findOutsideTurn, OUTSIDE_TURN_EVENTS, type OutsideOrigin, type OutsideTurn, type OutsideTurnQuery } from "./outsideTurn.ts";
 export { DEFAULT_MAX_RESUMES, RUN_RESUMED_EVENT, scanLateReport, settleScheduledRun } from "./runSettlement.ts";
 export type { LateReportScan, RunSettlementOptions } from "./runSettlement.ts";
 import type { LateReportScan } from "./runSettlement.ts";
@@ -247,6 +249,11 @@ export interface ScheduleRunRecord {
   /** The run went on in a session an earlier run already used: the rolling
    *  conversation, or the exchange the person's message follows up. */
   continued?: boolean;
+  /** Nobody started this run here: its turn began in the agent's session
+   *  itself, by the person's words, another chat's or its background work. It
+   *  is followed like any other, but only watched: the session, not the run,
+   *  continues a turn that was cut. */
+  outside?: OutsideOrigin;
   /** The run carried the person's words (or rotated a rolling agent) yet
    *  started a new session: why. */
   fresh?: AgentFreshReason;
@@ -1031,6 +1038,9 @@ export interface ScheduleRunSettlement {
   resumed?: number;
   steered?: boolean;
   stopped?: boolean;
+  /** The newest event of the session the settlement read. What began at or
+   *  after it is not this run's. */
+  throughSeq?: number;
 }
 
 export interface ScheduleRunner {
@@ -1065,6 +1075,10 @@ export interface ScheduleRunner {
    *  report it wrote later, if any (`scanLateReport`). Without it, a run's
    *  report is only what its settlement saw. */
   lateReport?(task: ScheduleTask, run: ScheduleRunRecord): Promise<LateReportScan>;
+  /** A turn of the agent's session `sessionId` that no run started, read from
+   *  its events after `afterSeq` (`findOutsideTurn`). Without it such turns
+   *  stay out of the agent's journal. */
+  outsideTurn?(task: ScheduleTask, sessionId: string, afterSeq: number, query: OutsideTurnQuery): Promise<OutsideTurn | undefined>;
   /** Where a message from the person would go at `at` (the decision the
    *  owner's `followUp` preview shows). Fixes a waiting message's
    *  conversation when it queues; without it the run decides when it starts. */
@@ -1200,6 +1214,10 @@ export interface ScheduleService {
     trigger?: AgentTrigger;
     scheduledMessage?: boolean;
   } | undefined;
+  /** A turn began in `sessionId`. When it is an agent's own session and no
+   *  run of the agent started the turn, it becomes one: followed on the
+   *  agent's page with what it asks, and reported when it ends. */
+  turnStarted(sessionId: string, turnId: string): Promise<void>;
   /** Wake event-paced agents whose quiet period ended. Timer + tests use this. */
   flushEvents(): Promise<number>;
   /** An anonymous webhook call; the token is the only authority. */
@@ -1904,6 +1922,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const paused = (): boolean => phase === "stopped" || phase === "starting";
   // run id -> cancels its admission
   const admitting = new Map<string, AbortController>();
+  // run id -> its admission, until it is accepted or refused
+  const admissions = new Map<string, Promise<unknown>>();
   // run id -> the observe() in progress for it, with the signal it follows
   // (aborted: a stop released it and it is letting go of the run).
   const watching = new Map<string, { signal: AbortSignal; watched: Promise<void> }>();
@@ -2112,12 +2132,16 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     }
   };
 
+  /** The run answers the person's own words, not what another chat wrote. */
+  const withPerson = (rec: ScheduleRunRecord): boolean =>
+    rec.outside !== "chat" && Boolean(rec.input || rec.attachments?.length);
+
   /** `Next wake:` lines of a conversation with the person: only a run that
    *  carries the person's words relays what they asked for later (a
    *  scheduled run's lines are ignored). A report read again replaces what
    *  the same run set aside before. */
   const setAside = (task: ScheduleTask, rec: ScheduleRunRecord, lines: string[]): void => {
-    if (!rec.input && !rec.attachments?.length) return;
+    if (!withPerson(rec)) return;
     const others = (task.nextWake ?? []).filter((note) => note.runId !== rec.runId);
     const added: AgentWakeNote[] = [];
     for (const text of lines) {
@@ -2136,7 +2160,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   /** `Look after:` and `Let go:` lines, under the same rule: only a
    *  conversation with the person changes what the agent always looks after. */
   const relay = (task: ScheduleTask, rec: ScheduleRunRecord, said: { lookAfter: string[]; letGo: string[] }): void => {
-    if (!rec.input && !rec.attachments?.length) return;
+    if (!withPerson(rec)) return;
     writeDuties(task, relayDuties(task.duties ?? [], said, { runId: rec.runId, at: now(), newId: randomUUID }));
     rerest(task);
   };
@@ -2386,7 +2410,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         inFlight.delete(rec.runId);
         return;
       }
+      // Read first: a light check that settled may name no session any more.
+      const { sessionId, markerSeq = 1 } = rec;
       finish(task, rec, result);
+      const { throughSeq } = result;
+      if (sessionId && throughSeq !== undefined) {
+        covered.set(sessionId, Math.max(throughSeq, covered.get(sessionId) ?? 0));
+        // What was written meanwhile may have begun its own turn already.
+        void followOutside(sessionId, { from: throughSeq }, markerSeq - 1).catch(() => {});
+      }
     } catch (e) {
       if (signal.aborted) {
         inFlight.delete(rec.runId);
@@ -2395,6 +2427,68 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       const message = e instanceof Error ? e.message : String(e);
       finish(task, rec, { status: "unknown", error: `Could not confirm the run's result: ${message}` });
     }
+  };
+
+  /** Session id -> how far its settled runs read it, in this process. */
+  const covered = new Map<string, number>();
+  const runsIn = (task: ScheduleTask, sessionId: string): ScheduleRunRecord[] =>
+    (task.history ?? []).filter((run) => run.sessionId === sessionId);
+
+  /** The turn `query` names in an agent's own session becomes a run of the
+   *  agent when none started it, so the page shows it at work, what it asks
+   *  and what came of it. The turn itself is left alone. */
+  const followOutside = async (sessionId: string, query: OutsideTurnQuery, afterSeq?: number): Promise<void> => {
+    const read = opts.runner.outsideTurn;
+    if (!read || !opts.runner.settle || paused()) return;
+    // A chosen session is the person's chat; the task only posts into it.
+    const task = tasks.find((one) => targetModeOf(one) !== "existing-session"
+      && (one.lastSessionId === sessionId || runsIn(one, sessionId).length > 0));
+    if (!task) return;
+    // A run on its way in has yet to say which session it is in.
+    await Promise.allSettled((task.history ?? []).flatMap(({ runId }) => admissions.get(runId) ?? []));
+    // A run at work there follows its session itself, and looks again when it ends.
+    const taken = (): boolean => paused() || !tasks.includes(task)
+      || runsIn(task, sessionId).some(({ status }) => status === "running");
+    if (taken()) return;
+    const from = afterSeq ?? Math.max(0, ...runsIn(task, sessionId).map(({ markerSeq = 0 }) => markerSeq - 1));
+    const turn = await read(task, sessionId, from, query);
+    if (!turn || taken() || turn.startedSeq < (covered.get(sessionId) ?? 0)) return;
+    const [prior] = runsIn(task, sessionId);
+    if (runsIn(task, sessionId).some((run) => run.outside && run.markerSeq === turn.afterSeq)) return;
+    const wake = turn.origin === "wake";
+    if (wake && prior?.lateReport) {
+      // A light check's session may be put away once it is read; it stays as it was.
+      if (prior.light) return;
+      // Its report comes with this run, not as a change of the one before.
+      delete prior.lateReport;
+      if (prior.trigger === "heartbeat") countQuiet(task, prior);
+    }
+    const sender = turn.sentBySessionId ? agentForSession(turn.sentBySessionId) : undefined;
+    const chainDepth = wake ? prior?.chainDepth : sender && sender.chainDepth + 1;
+    const start: RunStart = {
+      trigger: wake ? "event" : "manual",
+      ...(turn.text ? { input: turn.text.slice(0, INPUT_LIMIT) } : {}),
+      ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
+    };
+    if (turn.origin === "person") endQuiet(task);
+    const rec: ScheduleRunRecord = {
+      runId: randomUUID(),
+      startedAt: turn.at,
+      status: "running",
+      trigger: start.trigger,
+      outside: turn.origin,
+      ...said(start, turn.at),
+      ...(chainDepth ? { chainDepth } : {}),
+      sessionId,
+      markerSeq: turn.afterSeq,
+      continued: true,
+      ...(prior?.key ? { key: prior.key } : {}),
+    };
+    pushHistory(task, rec);
+    save();
+    const before = running.get(task.id);
+    const followed = observe(task, rec);
+    track(task.id, before ? Promise.all([before, followed]).then(() => {}) : followed);
   };
 
   /** Hands the run to its session. A session whose runtime is still being
@@ -2559,8 +2653,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         return false;
       } finally {
         admitting.delete(runId);
+        admissions.delete(runId);
       }
     })();
+    if (admitting.has(runId)) admissions.set(runId, admission);
     return {
       admitted: admission.then(() => {}),
       settled: admission.then((pending) => pending ? observe(task, rec) : undefined),
@@ -3232,6 +3328,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   return {
     dispatchEvent,
     agentForSession,
+    turnStarted: (sessionId, turnId) => followOutside(sessionId, { turnId }),
     flushEvents,
     receiveWebhook,
     takeIssuedWebhookTokens(id) {
@@ -4013,6 +4110,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         // stopped: they wait for the resumed run, or start now. Never
         // dispatched yet, so this sends them once; it replays nothing.
         for (const t of tasks) resumeWaiting(t);
+        // A turn already open in an agent's newest conversations (started
+        // while nothing listened) is followed from here.
+        for (const t of tasks) {
+          const recent = new Set([t.lastSessionId, ...(t.history ?? []).slice(0, 10).map((run) => run.sessionId)]);
+          for (const sessionId of recent) if (sessionId) void followOutside(sessionId, { open: true }).catch(() => {});
+        }
         for (const t of tasks) for (const rec of [...(t.history ?? [])]) void keepNotes(t, rec);
         armEvents();
         timer = setInterval(() => {
