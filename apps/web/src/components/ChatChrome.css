@@ -154,6 +154,11 @@
   line-height: var(--font-response-meta-lh);
 }
 
+/* The footer as a turn's own last row stands where it would under the answer. */
+.timeline > .response-footer-row { margin-block-start: calc(var(--space-3) - var(--timeline-gap)); }
+.timeline > .activity-group + .response-footer-row { margin-block-start: calc(var(--space-3) - var(--timeline-gap) - var(--activity-row-band)); }
+.response-footer-row > .chat-response-footer { margin-block-start: 0; }
+
 .chat-response-identity {
   display: flex;
   align-items: center;

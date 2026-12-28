@@ -6047,12 +6047,14 @@ and `online`; a 4xx is final. On the server the read uses the indexed newest
 `turn/stopped` fact instead of loading the session's whole log, and runs its
 independent Git reads together; the latency contract is
 `packages/git/test/isolationCardLatency.test.ts`. An idle read keeps only the
-held tail position described above. Only a turn's last answer
-carries the response footer (model identity and quick actions), also while the
-turn still works: hiding it until the turn ended made the model line and actions
-vanish during every run. An interim answer that tools, a question or more prose
-of the same turn follow shows none; a row per interim answer was noise and set
-the activity rows apart from the prose. The streaming answer has none yet.
+held tail position described above. A completed, stopped or
+failed turn has one response footer (model identity and quick actions) and it is
+the turn's last line: under its last answer, or a row of its own
+(`TurnFooterRow`) when activity or other rows of the turn follow that answer, so
+it never parts prose from the work under it. Only an open question stays below
+it. The working turn has none; earlier turns keep theirs while a new turn works.
+An answer a stop cut short gets the footer without Pin, which needs the
+answer's final row.
 A bare file name in an answer resolves against the files its turn's edit tools
 changed (`ToolMsg.changedFiles`, deduplicated and normalised against the
 session's workspace roots); the changed files themselves are listed only above

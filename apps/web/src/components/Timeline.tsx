@@ -325,7 +325,7 @@ function measureAsk(timeline: HTMLElement, geometry: TimelineGeometry, passed: s
   }
   if (card === null || card.dataset.msgId === passed) return null;
   let above = card.previousElementSibling;
-  while (above?.matches(".activity-group")) above = above.previousElementSibling;
+  while (above?.matches(".activity-group, .response-footer-row")) above = above.previousElementSibling;
   const start = above instanceof HTMLElement && above.matches(".msg.assistant:not(.reasoning-row, .question-record)") ? above : card;
   const place = { inset: geometry.inset, gap: geometry.gap, lead: 0 };
   let top = start.offsetTop;
@@ -642,7 +642,9 @@ function AssistantView({
   plan?: NonNullable<RenderModel["tasks"]>;
   regeneratePrompt?: { eventSeq: number; text: string; attachments?: UserMsg["attachments"] };
   turn?: RenderModel["turn"];
-  /** The last answer of its turn so far: the only one with a footer. */
+  /** The answer closes its finished or stopped turn, so the turn's footer sits
+   *  under it. When other rows follow it, the footer is a row of its own
+   *  after them (TurnFooterRow). */
   terminal?: boolean;
   segmentStartedAt?: number;
   /** True while this row is the latest assistant row of a working turn: its
@@ -683,15 +685,13 @@ function AssistantView({
           {showsStreamingCaret(m, live) && <span className="caret" />}
         </div>
       )}
-      {/* Only a turn's last answer carries the footer (model identity and
-          quick actions), also while the turn still works; an answer that more
-          of its turn follows shows none. */}
-      {m.finalized && hasAnswer && terminal && (
+      {/* Only a finished turn has the footer (model identity and quick
+          actions), as its last line. */}
+      {hasAnswer && terminal && (
         <ChatResponseFooter
           m={m}
           announce={announce}
           turn={turn}
-          inFlight={live}
           segmentStartedAt={segmentStartedAt}
           regeneratePrompt={regeneratePrompt}
           turnFrom={turnFrom}
@@ -702,6 +702,26 @@ function AssistantView({
     </div>
   );
 }
+
+/** The footer of a turn whose last answer other rows follow (a stopped run's
+ *  activity): the turn's last line, never between the answer and that work. */
+const TurnFooterRow = memo(function TurnFooterRow({ rev: _rev, leaving, ...footer }: Parameters<typeof ChatResponseFooter>[0] & { rev: number; leaving: boolean }) {
+  return (
+    <div className={`msg response-footer-row${leaving ? " rewind-leaving" : ""}`}>
+      <ChatResponseFooter {...footer} />
+    </div>
+  );
+}, (prev, next) =>
+  // model.turn mutates in place, as in MessageRow
+  prev.turn === undefined && next.turn === undefined
+  && prev.rev === next.rev
+  && prev.m === next.m
+  && prev.leaving === next.leaving
+  && prev.announce === next.announce
+  && prev.segmentStartedAt === next.segmentStartedAt
+  && prev.regeneratePrompt === next.regeneratePrompt
+  && prev.turnFrom === next.turnFrom
+  && prev.turnUntil === next.turnUntil);
 
 function shellCommandText(input: ToolMsg["input"]): string {
   return typeof input.command === "string" ? input.command : JSON.stringify(input, null, 2);
@@ -3925,15 +3945,15 @@ export default function Timeline({
   }, [renderedMessages, fileRoots, derived.epoch, model.version]);
 
   // Each answer's turn-opening time, keyed by the turn's terminal answer (the
-  // last assistant message before the next prompt or the log tail), so its
+  // last one with text before the next prompt or the log tail), so its
   // footer's duration covers the whole turn.
   const terminalAnswers = useMemo(() => {
-    const terminal = new Map<number, { openAt: number; from: number; until: number }>();
+    const terminal = new Map<number, { answer: AssistantMsg; openAt: number; from: number; until: number }>();
     let openAt = 0;
     let from = renderedMessages[0]?.eventSeq ?? 0;
     let lastAssistant: AssistantMsg | null = null;
     const close = (until: number) => {
-      if (lastAssistant !== null) terminal.set(lastAssistant.eventSeq, { openAt, from, until });
+      if (lastAssistant !== null) terminal.set(lastAssistant.eventSeq, { answer: lastAssistant, openAt, from, until });
       from = until;
     };
     for (const message of renderedMessages) {
@@ -3947,7 +3967,8 @@ export default function Timeline({
           close(message.eventSeq);
           openAt = message.hiddenPromptAt;
         }
-        lastAssistant = message;
+        // A thought the turn was stopped in is no answer.
+        if (message.text.trim() !== "") lastAssistant = message;
       }
     }
     close(Infinity);
@@ -4200,6 +4221,32 @@ export default function Timeline({
   const turnStartSeq = turn?.beforeWindow
     ? 0
     : sessionEvents.findLast((event) => event.type === "turn/started")?.seq;
+  // Earlier turns' answers keep their footers while a new turn works.
+  const inWorkingTurn = (eventSeq: number) => turnWorking && eventSeq > (turnStartSeq ?? Infinity);
+  // A finished turn's footer is its last line: under its last answer, or a row
+  // of its own when other rows of the turn follow. An open question keeps the
+  // tail, and a package fact logged after the turn's stop is not part of it.
+  const inlineFooters = new Set<number>();
+  const footerAfter = new Map<string, number>();
+  const turnStops = sessionEvents.filter((event) => event.type === "turn/stopped").map((event) => event.seq);
+  let footerScan = chronologicalRows.length - 1;
+  let stopScan = turnStops.length - 1;
+  for (const [seq, { from, until: segmentEnd }] of [...terminalAnswers].reverse()) {
+    if (inWorkingTurn(seq)) continue;
+    // A turn that began without a prompt works below this one's footer.
+    const until = turnWorking ? Math.min(segmentEnd, turnStartSeq ?? segmentEnd) : segmentEnd;
+    while (stopScan >= 0 && turnStops[stopScan]! >= until) stopScan -= 1;
+    const stoppedAt = (turnStops[stopScan] ?? -1) > seq ? turnStops[stopScan]! : until;
+    for (; footerScan >= 0; footerScan -= 1) {
+      const entry = chronologicalRows[footerScan]!;
+      if (entry.kind === "timeline-event" ? entry.seq < stoppedAt : entry.seq < until && !(entry.row.kind !== "activity" && openQuestion(entry.row))) break;
+    }
+    const last = chronologicalRows[footerScan];
+    if (last === undefined) break;
+    if (last.seq < from) continue;
+    if (last.kind === "timeline-row" && last.row.kind === "assistant" && last.row.eventSeq === seq) inlineFooters.add(seq);
+    else footerAfter.set(last.id, seq);
+  }
   // A new turn must not reactivate the previous turn's last block. Use event
   // order, not wall-clock timestamps, which can tie or move backwards.
   const currentActivityId = latestActivity?.kind === "activity"
@@ -4999,18 +5046,35 @@ export default function Timeline({
         {draftSeed && (
           <SessionSeedPreview key="draft-seed" role={draftSeed.role} text={draftSeed.text} id="draft-seed" />
         )}
-        {chronologicalRows.map((entry, index) => {
+        {chronologicalRows.flatMap((entry, index) => {
+          const footerSeq = footerAfter.get(entry.id);
+          const closed = footerSeq === undefined ? undefined : terminalAnswers.get(footerSeq);
+          const footer = closed && (
+            <TurnFooterRow
+              key={`turn-footer-${closed.answer.id}`}
+              rev={closed.answer.rev ?? 0}
+              m={closed.answer}
+              leaving={leavingAtSeq !== null && entry.seq >= leavingAtSeq}
+              announce={announce}
+              turn={closed.until === Infinity && turn?.status !== "working" ? turn : undefined}
+              segmentStartedAt={closed.openAt}
+              regeneratePrompt={regenerateSources.get(closed.answer.eventSeq)}
+              turnFrom={closed.from}
+              turnUntil={closed.until}
+            />
+          );
+          const withFooter = (row: ReactNode) => footer ? [row, footer] : [row];
           if (entry.kind === "timeline-event") {
-            return <SlotHost
+            return withFooter(<SlotHost
               key={entry.id}
               slot="session.timeline.event"
               context={{ ...slotSummary, event: entry.event }}
-            />;
+            />);
           }
           const r = entry.row;
           // A confirmed revert's cut fades out in place: same key, same DOM.
           const leaving = leavingAtSeq !== null && entry.seq >= leavingAtSeq;
-          return r.kind === "activity"
+          return withFooter(r.kind === "activity"
             ? <ActivityRow
                 key={r.id}
                 rev={activityRev(r)}
@@ -5043,7 +5107,7 @@ export default function Timeline({
                 live={r.kind === "assistant" && turnWorking && r.id === latestAssistantId
                   && (r.finalized || r.eventSeq > (turnStartSeq ?? -1))}
                 entering={r.id === latestRowId}
-                terminal={r.kind === "assistant" && terminalAnswers.has(r.eventSeq)}
+                terminal={r.kind === "assistant" && inlineFooters.has(r.eventSeq)}
                 progress={r.kind === "assistant" && !askedTexts.has(r.id) && nextRowIsActivity(chronologicalRows, index)}
                  segmentStartedAt={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.openAt : undefined}
                 turnFrom={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.from : undefined}
@@ -5060,7 +5124,7 @@ export default function Timeline({
                 resourceContext={resourceContext}
                 turnFiles={r.kind === "assistant" ? turnFilesBySeq.get(r.eventSeq) : undefined}
               />
-            );
+            ));
         })}
         {/* The cut point of an active rewind sits at the end of the retained
             prefix. The confirmed exit/glide owns marker timing; a replacement
