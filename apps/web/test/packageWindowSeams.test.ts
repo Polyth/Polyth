@@ -34,7 +34,7 @@ const store = await import("../src/store.ts");
 const { hasPackageWindow, registerSurface } = await import("../src/surfaces.ts");
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { WindowBackContext, useWindowBack } = await import("../src/components/ui/windowBack.ts");
+const { WindowBackContext, useLentBack, useWindowBack } = await import("../src/components/ui/windowBack.ts");
 
 const PROJECT = "package-window-seams";
 store.applyProjectUpsert({ id: PROJECT, path: "/work/package-window-seams", name: "Seams", createdAt: 1 });
@@ -127,5 +127,37 @@ test("useWindowBack lends the step only to a window that draws its own Back", as
 
   await act(async () => { root.render(createElement(Content, { inItem: true })); });
   assert.equal(lent, false, "outside a window nothing is lent");
+  await act(async () => { root.unmount(); });
+});
+
+test("a page under a page lends the same Back: the last one opened is left first", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const went: string[] = [];
+  let back!: ReturnType<typeof useLentBack>;
+  function Level({ name, open }: { name: string; open: boolean }) {
+    useWindowBack(open ? () => { went.push(name); } : null);
+    return null;
+  }
+  function Frame({ page, inner }: { page: boolean; inner: boolean }) {
+    back = useLentBack(true);
+    return createElement(WindowBackContext.Provider, { value: back.seam },
+      createElement(Level, { name: "page", open: page }), createElement(Level, { name: "inner", open: inner }));
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host as unknown as Element);
+  const show = (page: boolean, inner: boolean) => act(async () => { root.render(createElement(Frame, { page, inner })); });
+
+  await show(true, false);
+  await show(true, true);
+  assert.equal(back.step(), true);
+  await show(true, false);
+  assert.equal(back.lent, true, "the page under it holds the Back again");
+  assert.equal(back.step(), true);
+  assert.deepEqual(went, ["inner", "page"]);
+
+  await show(false, false);
+  assert.equal(back.lent, false);
+  assert.equal(back.step(), false, "nothing is left inside, so the window itself is");
   await act(async () => { root.unmount(); });
 });

@@ -9,6 +9,7 @@ import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { setUiError } from "../../../apps/web/src/store.ts";
 import { deletePlannerTask } from "./plannerTaskActions.ts";
 import { draftFromTask, draftToInput, routeOfTask, sameRoute, type AgentRoute } from "./agentModel.ts";
+import { failureDetail, failureTitle } from "./agentFailure.ts";
 import { agentSessionIds, isScheduledMessage, newestReportAt } from "./agentLive.ts";
 import { agentsSnapshot, dropAgent, optimistic, putAgent, refreshAgents, requestAgentPage, type AgentTab } from "./agentsStore.ts";
 
@@ -100,6 +101,22 @@ export async function runAgent(
   }
 }
 
+/** The same from the list of its tasks, where its runs are out of sight: one
+ *  that could not even begin is said at once. False: nothing was taken up, so
+ *  what was asked stays where it is. */
+export async function runTask(agent: ScheduleTaskDto, input?: string): Promise<boolean> {
+  const known = new Set(agent.history?.map(({ runId }) => runId));
+  try {
+    const task = await api.scheduleRun(agent.id, input);
+    putAgent(task);
+    void refreshAgents();
+    const run = task.history?.find(({ runId, trigger, status }) => trigger === "manual" && status === "failed" && !known.has(runId));
+    return !run || fail(new Error([failureTitle(run), failureDetail(run)].filter(Boolean).join(": ")));
+  } catch (cause) {
+    return fail(runRefusal(cause));
+  }
+}
+
 /** Deliver the person's words from the standing stream: throw on refusal so
  *  the stream keeps the words with their way to try again, and report that
  *  the server queued them behind the run at work. */
@@ -149,6 +166,17 @@ export async function sendQueuedMessages(agent: ScheduleTaskDto): Promise<boolea
 export async function setAsideForNextWake(agent: ScheduleTaskDto, text: string): Promise<boolean> {
   try {
     putAgent(await api.scheduleNextWake(agent.id, text));
+    return true;
+  } catch (cause) {
+    return fail(cause);
+  }
+}
+
+/** Put a request waiting for the next wake in other words. */
+export async function changeWakeNote(agent: ScheduleTaskDto, noteId: string, text: string): Promise<boolean> {
+  const nextWake = (agent.nextWake ?? []).map((note) => (note.id === noteId ? { ...note, text } : note));
+  try {
+    await optimistic(agent.id, { nextWake }, () => api.scheduleNextWakeChange(agent.id, noteId, text));
     return true;
   } catch (cause) {
     return fail(cause);

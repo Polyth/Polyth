@@ -167,6 +167,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "sessionRequests.ts",
   "settings.ts",
   "sessionStatusPopover.ts",
+  // The drag that puts a sheet away, for a package surface the host's `Sheet`
+  // cannot be: an agent's cards stand in a row that a finger also swipes.
+  "sheetDrag.ts",
   "store.ts",
   "trackForm.ts",
   "uiPrefs.ts",

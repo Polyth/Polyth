@@ -6,7 +6,7 @@ import { api } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { dayOf } from "@polyth/standing-chat";
 import {
-  Standing, StandingReplies, StandingSaid, useStanding, type StandingAction, type StandingField, type StandingKinds, type StandingProps,
+  Standing, StandingReplies, StandingSaid, useBackStep, useStanding, type StandingAction, type StandingField, type StandingKinds, type StandingProps,
   type StandingReturn, type StandingTarget,
 } from "@polyth/standing-chat/widgets";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
@@ -35,7 +35,9 @@ import AgentComposerRoute from "./AgentComposerRoute.tsx";
 import { routeOfTask } from "./agentModel.ts";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
 import AgentMemoryTab from "./AgentMemoryTab.tsx";
-import AgentPlan from "./AgentPlan.tsx";
+import { AgentAsks } from "./AgentAsks.tsx";
+import { AgentTaskCard, type OpenedTask } from "./AgentTaskCard.tsx";
+import AgentTasks from "./AgentTasks.tsx";
 import { NavigatorButton } from "./PageBar.tsx";
 import { AgentActions, AgentEnd, AgentPlaces, AgentTalkLook } from "./AgentControl.tsx";
 import type { EditorSlots } from "./AgentEditor.tsx";
@@ -173,11 +175,13 @@ export default function AgentScreen({
       setEditing(null);
       setTarget(null);
       setMaterialsOpen(false);
+      setCard(null);
       setWay(null);
       setAim(null);
     }
     const off = onAgentPageRequest(() => {
       const request = takeAgentPageRequest(agent.id);
+      if (request) setCard(null);
       if (request?.tab) setTab(request.tab);
       if (request?.matter) { setMaterialsOpen(false); setWanted(request.matter); }
       if (request?.latest) { setMaterialsOpen(false); setLatest({}); }
@@ -226,6 +230,16 @@ export default function AgentScreen({
     if (beside) { hideArtifacts(false); return; }
     setMaterialsOpen(true);
   };
+
+  // ---- over and under the tasks ----------------------------------------------
+  /** What waits for the person, or one task: cards over the page. */
+  const [card, setCard] = useState<"asks" | OpenedTask | null>(null);
+  /** The schedule, a page under the tasks: each Back leads to them first. */
+  const [schedule, setSchedule] = useState(false);
+  const scheduled = schedule && tab === "plan";
+  const toTasks = () => setSchedule(false);
+  useBackStep(scheduled, toTasks);
+  const lent = host?.ui.useWindowBack?.(scheduled ? toTasks : null) ?? false;
 
   // ---- page state -----------------------------------------------------------
   const [busy, setBusy] = useState(false);
@@ -451,9 +465,10 @@ export default function AgentScreen({
     render: (id: string, column: boolean) => {
       if (id === "plan") {
         return (
-          <AgentPlan
+          <AgentTasks
             key={agent.id} agent={agent} {...(host ? { host } : {})} sources={eventSources} blocked={blocked} settingsDirty={settingsDirty}
-            onSettings={() => setTab("settings")} onRun={jumpTo}
+            schedule={schedule} lent={lent} onSchedule={setSchedule}
+            onSettings={() => setTab("settings")} onRun={jumpTo} onTalk={() => setTab("conversation")} onAsks={() => setCard("asks")} onTask={setCard}
           />
         );
       }
@@ -755,7 +770,19 @@ export default function AgentScreen({
               <AgentArtifacts agent={agent} onJump={jumpTo} />
             </div>
           ) : null}
-          surfaces={file && <AgentFile key={`${file.run.runId}:${file.artifact.ref}`} file={file} onClose={() => setFile(null)} />}
+          surfaces={(
+            <>
+              {file && <AgentFile key={`${file.run.runId}:${file.artifact.ref}`} file={file} onClose={() => setFile(null)} />}
+              {card === "asks" ? <AgentAsks onRun={jumpTo} onTalk={() => setTab("conversation")} onClose={() => setCard(null)} />
+                : card && (
+                  <AgentTaskCard
+                    key={`${card.id}:${card.again ?? 0}`} agent={agent} opened={card} onClose={() => setCard(null)}
+                    // Another card may be open by now: that one is not taken from under the hand.
+                    onAgain={(again) => setCard((now) => (now && now !== card ? now : again))}
+                  />
+                )}
+            </>
+          )}
         />
       </AgentPageProvider>
     </div>

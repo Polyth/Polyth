@@ -9,6 +9,7 @@ export {
   StandingAct, StandingEdit, StandingFold, StandingFolds, StandingGo, StandingIcon, StandingLine, StandingLines, StandingLink, StandingMishap,
   StandingOffer, StandingRecord, StandingReplies, StandingTopic, StandingUnder, StandingWait, type StandingAnswer,
 } from "./pieces.tsx";
+export { useBackStep } from "./backStep.ts";
 export { useEntryPress } from "./press.ts";
 export { StandingWhole } from "./Peek.tsx";
 export { StandingLong, StandingTurn } from "./turn.tsx";

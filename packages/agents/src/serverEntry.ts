@@ -1183,17 +1183,16 @@ export function scheduleRoutes(deps: {
 
     // Requests set aside for the agent's next wake: the owner's, like a message.
     const wakeMatch = path.match(/^\/api\/schedule\/([^/]+)\/next-wake(?:\/([^/]+))?$/);
-    if (wakeMatch && ((method === "POST" && !wakeMatch[2]) || (method === "DELETE" && wakeMatch[2]))) {
+    if (wakeMatch && (wakeMatch[2] ? method === "PATCH" || method === "DELETE" : method === "POST")) {
       const task = await allowedTask(wakeMatch[1]!);
       if (task === null) return true;
       if (!task) { json(404, { error: "not-found" }); return true; }
       try {
-        if (method === "POST") {
-          const input = await body().catch(() => ({} as Record<string, unknown>));
-          json(200, await view(deps.schedule.setAsideForNextWake(task.id, typeof input.text === "string" ? input.text : "")));
-        } else {
-          json(200, await view(deps.schedule.dropWakeNote(task.id, wakeMatch[2]!)));
-        }
+        const words = method === "DELETE" ? "" : (await body().catch(() => ({} as Record<string, unknown>))).text;
+        const text = typeof words === "string" ? words : "";
+        json(200, await view(method === "POST" ? deps.schedule.setAsideForNextWake(task.id, text)
+          : method === "PATCH" ? deps.schedule.changeWakeNote(task.id, wakeMatch[2]!, text)
+            : deps.schedule.dropWakeNote(task.id, wakeMatch[2]!)));
       } catch (error) {
         const code = (error as { code?: unknown })?.code;
         const status = code === "invalid-input" ? 400 : code === "not-found" ? 404 : undefined;

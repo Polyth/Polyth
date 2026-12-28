@@ -1,26 +1,25 @@
-// The agent's planner, beside its conversation: when it wakes next and what it
-// is to do then, the week ahead, and one day at a time with what has been done
-// and what is still to come. The same page for this agent or for all of them.
-import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
+// The agent's schedule, a page under its tasks: when it wakes next, the week
+// ahead, and one day at a time with what has been done and what is still to
+// come. The same page for this agent or for all of them.
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import type { AgentEventSourceDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { api } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { setUiError } from "../../../apps/web/src/store.ts";
 import {
-  AddIcon, Button, CloseIcon, EditIcon, HeartbeatIcon, Icon, IconButton, PauseIcon, PlayIcon, ScheduleIcon, SendIcon, StopIcon, SuccessIcon, Tabs, WarningIcon, ZapIcon,
+  Button, EditIcon, HeartbeatIcon, Icon, IconButton, PauseIcon, PlayIcon, ScheduleIcon, StopIcon, SuccessIcon, Tabs, WarningIcon, ZapIcon,
   type LucideIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { cadenceToView, defaultWeeklyView, validateCadenceView, viewToCadence } from "../src/cadenceView.ts";
 import { cadenceOfTask } from "../src/plannerTask.ts";
-import { agentName, dropWakeNote, openAgent, pauseAgent, runAgent, setAsideForNextWake, stopAgent } from "./agentActions.ts";
+import { agentName, openAgent, pauseAgent, runAgent, stopAgent } from "./agentActions.ts";
 import { agentLive, isScheduledMessage } from "./agentLive.ts";
 import { agentState, heartbeatRests, triggerSentence } from "./agentModel.ts";
 import { dayPast, dayWakes, firstSentence, planDays, planTask, waited, type PlanPast, type PlanWake } from "./agentPlan.ts";
 import { putAgent, useAgents } from "./agentsStore.ts";
 import { formatWake, trippedLine } from "./agentTime.ts";
-import AgentDuties from "./AgentDuties.tsx";
-import { AGENT_ICONS } from "./AgentGlyph.tsx";
+import { agentGlyph } from "./AgentGlyph.tsx";
 import PlannerScheduleFields, { type EditableCadenceView } from "./PlannerScheduleFields.tsx";
 import { dailyClock, recurrenceSummary } from "./plannerShared.ts";
 
@@ -112,7 +111,7 @@ function Dial({ agent, share, working }: { agent: ScheduleTaskDto; share: number
         <circle cx="24" cy="24" r="22" pathLength="1" />
         {(share !== null || working) && <circle cx="24" cy="24" r="22" pathLength="1" data-share="" style={{ strokeDasharray: `${working ? .25 : Math.max(.02, share!)} 1` }} />}
       </svg>
-      <Icon icon={AGENT_ICONS[agent.icon as keyof typeof AGENT_ICONS] ?? AGENT_ICONS.bot} size="lg" />
+      <Icon icon={agentGlyph(agent.icon)} size="lg" />
     </span>
   );
 }
@@ -133,9 +132,7 @@ function NextWake({ agent, named, now, blocked, inSettings, onSettings }: {
   const { nextWake: next, running } = live;
   const [draft, setDraft] = useState<EditableCadenceView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [text, setText] = useState("");
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => { setDraft(null); setText(""); }, [agent.id]);
+  useEffect(() => { setDraft(null); }, [agent.id]);
 
   const cadence = agent.manualOnly ? null : cadenceOfTask(agent);
   const how = next?.kind === "heartbeat" && agent.heartbeat
@@ -167,16 +164,6 @@ function NextWake({ agent, named, now, blocked, inSettings, onSettings }: {
       setBusy(false);
     }
   };
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
-    const words = text.trim();
-    if (!words || busy) return;
-    setBusy(true);
-    const kept = await setAsideForNextWake(agent, words);
-    setBusy(false);
-    // What could not be kept stays in the field.
-    if (kept) { setText(""); field.current?.focus(); }
-  };
 
   return (
     <section className="agent-plan-next" aria-label={tr("agents.plan.next")}>
@@ -203,29 +190,6 @@ function NextWake({ agent, named, now, blocked, inSettings, onSettings }: {
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>{tr("common.cancel")}</Button>
             <Button size="sm" variant="primary" busy={busy} disabled={busy || !validateCadenceView(draft).ok} onClick={() => void save()}>{tr("common.save")}</Button>
           </div>
-        </div>
-      )}
-      {!blocked && (
-        <div className="agent-plan-tasks">
-          {!!agent.nextWake?.length && (
-            <ul aria-label={tr("agents.plan.tasks")}>
-              {agent.nextWake.map((note) => (
-                <li key={note.id}>
-                  <span dir="auto">{note.text}{note.by === "agent" && <small>{tr("agents.plan.byAgent")}</small>}</span>
-                  <IconButton icon={CloseIcon} size="md" label={tr("agents.plan.removeValue", { task: note.text })} onClick={() => void dropWakeNote(agent, note.id)} />
-                </li>
-              ))}
-            </ul>
-          )}
-          <form onSubmit={(event) => void add(event)}>
-            <Icon icon={AddIcon} size="md" />
-            <input
-              ref={field} type="text" value={text} dir={text ? "auto" : undefined} enterKeyHint="done" autoComplete="off" maxLength={2_000}
-              placeholder={tr("agents.plan.addTask")} aria-label={tr("agents.plan.addTaskLabel")}
-              onChange={(event) => setText(event.target.value)}
-            />
-            {text.trim() && <IconButton icon={SendIcon} type="submit" size="md" label={tr("agents.plan.addTask")} busy={busy} disabled={busy} />}
-          </form>
         </div>
       )}
     </section>
@@ -260,9 +224,9 @@ function Row({ time, icon, color, tone, title, under, onOpen, end }: {
   );
 }
 
-const iconOf = (agent: ScheduleTaskDto): LucideIcon => AGENT_ICONS[agent.icon as keyof typeof AGENT_ICONS] ?? AGENT_ICONS.bot;
+const iconOf = (agent: ScheduleTaskDto): LucideIcon => agentGlyph(agent.icon);
 
-export default function AgentPlan({ agent, host, sources, blocked, settingsDirty, onSettings, onRun }: {
+export default function AgentPlan({ agent, host, sources, blocked, settingsDirty, onSettings, onRun, onTasks }: {
   agent: ScheduleTaskDto;
   host?: WebPackageHost;
   sources: readonly AgentEventSourceDto[];
@@ -271,6 +235,8 @@ export default function AgentPlan({ agent, host, sources, blocked, settingsDirty
   onSettings(): void;
   /** Show this run's report in the conversation. */
   onRun(runId: string): void;
+  /** Back to this agent's own tasks. */
+  onTasks(): void;
 }) {
   const now = useTick();
   const listed = useAgents().agents;
@@ -352,14 +318,14 @@ export default function AgentPlan({ agent, host, sources, blocked, settingsDirty
         onSettings={first.id === agent.id || !host ? onSettings : () => { openAgent(host, first, "settings"); }}
       />
 
-      {all ? keepers.length > 0 && (
+      {keepers.length > 0 && (
         <section className="agent-plan-more" aria-label={tr("agents.plan.always")}>
           <h3>{tr("agents.plan.always")}</h3>
           <ul>
             {keepers.map((who) => (
               <li key={who.id}>
                 <span className="agent-plan-node" data-color={who.color}><Icon icon={iconOf(who)} size="sm" /></span>
-                <button type="button" className="agent-plan-what" onClick={goTo(who, "plan") ?? (() => setScope("this"))}>
+                <button type="button" className="agent-plan-what" onClick={goTo(who, "plan") ?? onTasks}>
                   <strong dir="auto">{agentName(who)}</strong>
                   <span dir="auto">{who.duties!.map((duty) => duty.text).join(" · ")}</span>
                 </button>
@@ -367,7 +333,7 @@ export default function AgentPlan({ agent, host, sources, blocked, settingsDirty
             ))}
           </ul>
         </section>
-      ) : !blocked && <AgentDuties agent={agent} key={agent.id} />}
+      )}
 
       <div className="agent-plan-week" role="group" aria-label={tr("agents.plan.week")} aria-busy={week.loading || undefined}>
         {days.map((item, index) => {

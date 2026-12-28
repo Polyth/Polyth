@@ -2267,6 +2267,9 @@ export const api = {
   /** Set something aside for the agent's next wake; no run starts now. */
   scheduleNextWake: (id: string, text: string) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/next-wake`, json("POST", { text })),
+  /** The same request in other words; 404 once a run has taken it. */
+  scheduleNextWakeChange: (id: string, noteId: string, text: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/next-wake/${encodeURIComponent(noteId)}`, json("PATCH", { text })),
   scheduleNextWakeDrop: (id: string, noteId: string) =>
     jfetch<ScheduleTaskDto>(
       `/api/schedule/${encodeURIComponent(id)}/next-wake/${encodeURIComponent(noteId)}`,

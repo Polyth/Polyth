@@ -43,13 +43,15 @@ export const AGENT_ICONS: Record<AgentIconId, typeof AssistIcon> = {
   chat: ChatIcon,
 };
 
+export const agentGlyph = (icon: string | undefined): typeof AssistIcon => AGENT_ICONS[icon as AgentIconId] ?? BotIcon;
+
 /** The agent's identity mark: its glyph on a tile washed in its colour. */
 export default function AgentGlyph({ icon, color, size = "md" }: {
   icon?: string;
   color?: AgentColorDto;
   size?: "sm" | "md" | "lg";
 }) {
-  const glyph = AGENT_ICONS[icon as AgentIconId] ?? BotIcon;
+  const glyph = agentGlyph(icon);
   return (
     <span className="agent-glyph" data-color={color ?? "neutral"} data-size={size} aria-hidden="true">
       <Icon icon={glyph} size={size === "lg" ? "lg" : size === "sm" ? "sm" : "md"} />
@@ -64,7 +66,7 @@ export function AgentStandingMark({ icon, working, small }: {
   working: boolean;
   small?: boolean | undefined;
 }) {
-  const glyph = AGENT_ICONS[icon as AgentIconId] ?? BotIcon;
+  const glyph = agentGlyph(icon);
   return (
     <span className="standing-mark" data-small={small || undefined} data-working={working || undefined} aria-hidden="true">
       <Icon icon={glyph} size="sm" />
@@ -81,7 +83,7 @@ export function AgentMark({ icon, color, working, size = "md" }: {
   working: boolean;
   size?: "sm" | "md";
 }) {
-  const glyph = AGENT_ICONS[icon as AgentIconId] ?? BotIcon;
+  const glyph = agentGlyph(icon);
   return (
     <span className="agent-mark" data-color={color ?? "neutral"} data-working={working || undefined} data-size={size} aria-hidden="true">
       <Icon icon={glyph} size="sm" />

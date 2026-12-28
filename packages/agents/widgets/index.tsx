@@ -5,6 +5,7 @@ import "./standing-agent.css";
 import "./agent-file.css";
 import "./agent-letter.css";
 import "./agent-plan.css";
+import "./agent-tasks.css";
 import "./agent-control.css";
 import { createElement } from "react";
 import { defineWebPackage, type NavigatorSectionSlotMeta } from "@polyth/web-sdk";

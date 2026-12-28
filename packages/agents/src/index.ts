@@ -1245,6 +1245,8 @@ export interface ScheduleService {
   /** The person sets something aside for the agent's next wake (no run
    *  starts now). Refuses empty text and a full list (invalid-input). */
   setAsideForNextWake(id: string, text: string): ScheduleTask;
+  /** The person puts a request waiting for the next wake in other words. */
+  changeWakeNote(id: string, noteId: string, text: string): ScheduleTask;
   /** The person takes back a request waiting for the next wake. */
   dropWakeNote(id: string, noteId: string): ScheduleTask;
   /** The person gives the agent something to look after all the time, puts it
@@ -1343,6 +1345,13 @@ export function reportNotifies(
 
 const err = (message: string, code = "invalid-input"): Error =>
   Object.assign(new Error(message), { code });
+
+/** One request for the next wake from untrusted text, never empty. */
+function wakeNoteText(raw: unknown): string {
+  const words = typeof raw === "string" ? raw.trim().slice(0, NEXT_WAKE_TEXT_LIMIT).trimEnd() : "";
+  if (!words) throw err("say what to do at the next wake");
+  return words;
+}
 
 /** Input → canonical cadence, accepting legacy kind/at/everyMinutes. */
 function cadenceOf(input: ScheduleTaskInput, minCronMinutes: number): ScheduleCadence {
@@ -3447,14 +3456,25 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     },
     setAsideForNextWake(id, text) {
       const t = mustGet(id);
-      const words = typeof text === "string" ? text.trim().slice(0, NEXT_WAKE_TEXT_LIMIT).trimEnd() : "";
-      if (!words) throw err("say what to do at the next wake");
+      const words = wakeNoteText(text);
       const notes = t.nextWake ?? [];
       if (notes.length >= NEXT_WAKE_LIMIT) {
         throw err(`at most ${NEXT_WAKE_LIMIT} requests can wait for the next wake`);
       }
       t.nextWake = [...notes, { id: randomUUID(), text: words, at: now(), by: "user" }];
       rerest(t);
+      t.updatedAt = now();
+      save();
+      return t;
+    },
+    changeWakeNote(id, noteId, text) {
+      const t = mustGet(id);
+      const words = wakeNoteText(text);
+      const note = t.nextWake?.find((one) => one.id === noteId);
+      if (!note) throw err("request not found", "not-found");
+      if (words === note.text) return t;
+      // New words make it the person's, so the report that set it aside, read again, leaves it alone.
+      t.nextWake = t.nextWake!.map((one) => (one === note ? { id: one.id, text: words, at: one.at, by: "user" } : one));
       t.updatedAt = now();
       save();
       return t;
