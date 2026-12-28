@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject } from "@polyth/contracts";
@@ -186,6 +187,34 @@ test("a script is one expression or statements, and is checked against the page'
   assert.throws(() => pageScriptExpression("const = 1", origin), /does not parse/);
   assert.ok(pageScriptExpression("1", origin).startsWith(`if (location.origin !== "${origin}") throw`));
 });
+
+test("a long run of semicolons in a script does not stall the server", () => {
+  const started = performance.now();
+  assert.throws(() => pageScriptExpression(`${";".repeat(49_999)}(`, "http://project-x.localhost:1"), /does not parse/);
+  assert.ok(performance.now() - started < 1_000);
+  assert.match(pageScriptExpression("document.title;;;", "http://project-x.localhost:1"), /return \(document\.title\n\);/);
+});
+
+test("the app bridge goes inside the head, and a page of unclosed tags does not stall the server", () => withRig(async ({ cwd, call }) => {
+  const served = async (html: string): Promise<string> => {
+    await writeFile(join(cwd, "app", "bridge.html"), html);
+    const { url } = await call("browser.open", { file: "app/bridge.html" });
+    const { port, host, pathname } = new URL(url);
+    return new Promise((resolve, reject) => {
+      get({ host: "127.0.0.1", port, path: pathname, headers: { host } }, (response) => {
+        let body = "";
+        response.setEncoding("utf8").on("data", (chunk) => { body += chunk; }).on("end", () => resolve(body)).on("error", reject);
+      }).on("error", reject);
+    });
+  };
+  const use = "<script>polyth.storage.keys()</script>";
+  assert.match(await served(`<!doctype html><html lang="en"><head data-a="b">${use}`), /<head data-a="b"><script>\(\(\)=>/);
+  const started = performance.now();
+  for (const tag of ["<head ", "<html ", "<!doctype "]) {
+    assert.ok((await served(`${tag.repeat(200_000 / tag.length)}${use}`)).startsWith("<script>(()=>"));
+  }
+  assert.ok(performance.now() - started < 3_000);
+}));
 
 test("a browser that vanished while the server runs is looked for again, and named when there is none", async () => {
   let looked = 0;
