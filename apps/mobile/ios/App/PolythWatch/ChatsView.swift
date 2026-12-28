@@ -1,150 +1,112 @@
 import SwiftUI
 
-/// The first screen: start a chat by voice, then the chats that wait for the
-/// person, the ones an agent is working on, and the recent rest.
+/// Every chat, newest first, with those that wait or work on top.
 struct ChatsView: View {
-    @EnvironmentObject private var store: WatchStore
+    @Environment(AppModel.self) private var app
 
     var body: some View {
+        let home = app.home
+        let waiting = home.chats.filter { $0.state == .attention }
         List {
-            Section {
-                NavigationLink(value: Route.newChat) {
-                    Label("New chat", systemImage: "mic.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                }
-                .listRowBackground(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.accentColor.gradient)
-                )
+            if waiting.isEmpty && home.workingChats.isEmpty && home.recentChats.isEmpty {
+                EmptyNote(symbol: "bubble.left.and.bubble.right", title: tr("No chats yet"), detail: tr("Say something to start one."))
+                    .listRowBackground(Color.clear)
             }
-
-            if store.overview == nil {
-                Section {
-                    if let problem = store.problem {
-                        ProblemView(problem: problem) { await store.refresh() }
-                    } else {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                .listRowBackground(Color.clear)
-            } else if store.chats.isEmpty {
-                Section {
-                    Text("No chats yet. Hold the microphone and say what you need.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .listRowBackground(Color.clear)
-            }
-
-            group("Needs you", store.waiting)
-            group("Working", store.working)
-            group("Recent", store.recent)
+            section(tr("Waiting for you"), waiting)
+            section(tr("Working"), home.workingChats)
+            section(waiting.isEmpty && home.workingChats.isEmpty ? nil : tr("Recent"), home.recentChats)
         }
-        .navigationTitle(store.overview?.server ?? "Polyth")
-        .refreshable { await store.refresh() }
-        .task { await store.keepFresh() }
+        .listSectionSpacing(.compact)
+        .backdrop(Theme.accent)
+        .navigationTitle(tr("Chats"))
+        .safeAreaInset(edge: .bottom) {
+            if home.can.create, !home.projects.isEmpty {
+                HStack {
+                    Spacer()
+                    Button { app.navigator.show(.newChat) } label: { BarIcon(symbol: "square.and.pencil") }
+                        .buttonStyle(.touch)
+                        .accessibilityLabel(tr("New chat"))
+                }
+                .padding(.horizontal, 10)
+            }
+        }
     }
 
     @ViewBuilder
-    private func group(_ title: String, _ chats: [ChatSummary]) -> some View {
+    private func section(_ title: String?, _ chats: [ChatRow]) -> some View {
         if !chats.isEmpty {
-            Section(title) {
+            Section {
                 ForEach(chats) { chat in
-                    NavigationLink(value: Route.chat(chat.id)) {
-                        ChatRow(chat: chat)
-                    }
+                    NavigationLink(value: Route.chat(chat.id)) { ChatLine(chat: chat) }
+                        .listRowBackground(
+                            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(.white.opacity(0.10))
+                        )
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if app.home.can.control {
+                                Button { app.home.archive(chat) } label: {
+                                    Label(tr("Archive"), systemImage: "archivebox.fill")
+                                }
+                                .tint(Theme.accent)
+                            }
+                        }
                 }
+            } header: {
+                if let title { Text(title) }
             }
         }
     }
 }
 
-private struct ChatRow: View {
-    let chat: ChatSummary
+/// One chat in a list: its name, what was said last and what is going on.
+struct ChatLine: View {
+    let chat: ChatRow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                StateMark(state: chat.state)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if let mark {
+                    Image(systemName: mark.symbol)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(mark.color)
+                        .accessibilityLabel(mark.words)
+                }
                 Text(chat.title)
-                    .font(.headline)
+                    .font(.system(.callout, design: .rounded, weight: .semibold))
                     .lineLimit(2)
+                Spacer(minLength: 0)
             }
-            if let preview = chat.preview, !preview.isEmpty {
-                Text(preview)
+            if let preview = chat.preview {
+                Text(chat.mine ? tr("You: %@", preview) : preview)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            Text(footer)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var footer: String {
-        var parts: [String] = []
-        if let project = chat.projectName, !project.isEmpty { parts.append(project) }
-        if let updated = chat.updated {
-            parts.append(updated.formatted(.relative(presentation: .named)))
-        }
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// The one glyph that says what a chat is doing. A resting chat has none.
-struct StateMark: View {
-    let state: ChatState
-
-    var body: some View {
-        switch state {
-        case .working:
-            Image(systemName: "circle.dotted")
-                .symbolEffect(.variableColor.iterative, options: .repeating)
-                .foregroundStyle(Color.accentColor)
-                .font(.footnote)
-                .accessibilityLabel("Working")
-        case .attention:
-            Image(systemName: "hand.raised.fill")
-                .foregroundStyle(.orange)
-                .font(.footnote)
-                .accessibilityLabel("Needs you")
-        case .error:
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(.red)
-                .font(.footnote)
-                .accessibilityLabel("Stopped with an error")
-        case .idle:
-            EmptyView()
-        }
-    }
-}
-
-/// What went wrong, in one sentence, with a way to try again.
-struct ProblemView: View {
-    let problem: WatchProblem
-    let retry: () async -> Void
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: problem.symbol)
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            Text(problem.title)
-                .font(.headline)
-            Text(problem.hint)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Try again") {
-                Task { await retry() }
+            HStack(spacing: 6) {
+                if chat.state == .working {
+                    WorkingDot()
+                    Text(tr("Working")).foregroundStyle(Theme.cyan)
+                    Elapsed(since: chat.since)
+                } else {
+                    Ago(at: chat.updatedAt)
+                    if let project = chat.projectName { Text(project).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+                CountBadge(count: chat.unread)
             }
-            .padding(.top, 4)
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+
+    private var mark: (symbol: String, color: Color, words: String)? {
+        switch chat.state {
+        case .attention: return ("hand.raised.fill", Theme.amber, tr("Waits for you"))
+        case .error: return ("exclamationmark.triangle.fill", Theme.red, tr("Stopped after an error"))
+        case .working: return nil
+        case .idle:
+            if chat.paused { return ("pause.fill", .secondary, tr("Paused")) }
+            return chat.pinned ? ("pin.fill", Theme.sky, tr("Pinned")) : nil
+        }
     }
 }

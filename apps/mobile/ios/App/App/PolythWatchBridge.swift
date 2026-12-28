@@ -2,22 +2,32 @@ import CryptoKit
 import Foundation
 import UIKit
 import WatchConnectivity
+import WebKit
 
 /// Connects the Apple Watch app to the Polyth server this phone is paired with.
 ///
 /// watchOS allows neither the link's QUIC transport nor a second device
 /// identity on the watch. So the phone does two things for it:
 ///
-/// - `direct`: when the server has a public HTTPS origin, the phone asks it
-///   over the link for a token of the watch's own (`POST /api/tunnel/companion`)
-///   and hands the watch that origin and token. The watch then talks to the
-///   server itself; the token speaks for this phone, reaches only
-///   `/api/watch/*` and one notification read, and dies with this phone's
-///   pairing. The phone's own identity never leaves it.
-/// - `request` / `transcribe`: otherwise, or when the direct route does not
-///   answer, the phone relays through `PolythLinkRuntime`, as the paired device
-///   it already is. Only `/api/watch/*` is relayed, plus the read of one
-///   notification (to open the chat a tapped notification is about).
+/// - It hands over a route. When the server has a public HTTPS origin, the
+///   phone asks it over the link for a token of the watch's own
+///   (`POST /api/tunnel/companion`) and gives the watch that origin and token.
+///   From then on the watch talks to the server itself, with or without this
+///   phone; the token speaks for this phone, reaches only `/api/watch/*` and
+///   one notification read, and dies with this phone's pairing. The phone's
+///   own identity never leaves it. The phone does not wait to be asked: it
+///   sends the route once the watch app is installed and a server is connected
+///   (`offer`), as a queued transfer that arrives even when the watch is out of
+///   reach at that moment. The watch may ask too (`direct`, `direct-wanted`).
+/// - It relays (`request`, `transcribe`) while the watch has no route of its
+///   own or that route does not answer, through `PolythLinkRuntime`, as the
+///   paired device it already is. Only `/api/watch/*` is relayed, plus the read
+///   of one notification (to open what a tapped notification is about).
+///
+/// Without secrets, each side keeps the other informed by application context:
+/// the phone names its server (an opaque key), whether it has one and the
+/// person's language; the watch names the server it holds a route for, whether
+/// that route was refused and whether it was connected with a code instead.
 ///
 /// This file is compiled into the app only together with the watch app
 /// (`scripts/configure-ios-watch.mjs`); `AppDelegate` finds it by name.
@@ -31,25 +41,84 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
     /// One short recording: 60 s of 16 kHz mono PCM is 1.9 MB.
     private static let maximumAudioBytes = 2 * 1024 * 1024
     private static let audioTypes: Set<String> = ["audio/wav", "audio/mp4"]
+    /// The languages Polyth speaks (`LOCALES` of `@polyth/contracts`).
+    private static let languages: Set<String> = ["uk", "en", "de", "fr", "pl", "pt-BR", "it", "es", "zh-CN", "bg", "ar", "pt"]
+    private static let languageKey = "polyth-watch.language"
 
     private let queue = DispatchQueue(label: "com.polyth.mobile.watch-relay", qos: .userInitiated, attributes: .concurrent)
+    /// Routes are asked for one at a time: each new token replaces the last.
+    /// Everything below up to `failures` is touched only on this queue.
+    private let offering = DispatchQueue(label: "com.polyth.mobile.watch-offer", qos: .userInitiated)
+    private var nextOffer: DispatchWorkItem?
+    /// The watch asked for a route and has no answer yet.
+    private var asked = false
+    /// Servers without a public origin (or an older version): relay only.
+    private var relayOnly: [String: Date] = [:]
+    private var failures = 0
+    private var observers: [NSObjectProtocol] = []
+    private var lastConnection: String?
 
     @objc static func start() {
         guard WCSession.isSupported() else { return }
+        shared.observe()
         let session = WCSession.default
         session.delegate = shared
         session.activate()
     }
 
+    /// A new server, a watch app installed a minute ago or a language changed
+    /// in Settings all show up while this app is in front.
+    private func observe() {
+        guard observers.isEmpty else { return }
+        lastConnection = PolythLinkRuntime.shared.currentConnectionID
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.offer(after: 2)
+                // The page has set its language by then.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self?.noteLanguage() }
+            },
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.noteLanguage()
+            },
+            center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                let connection = PolythLinkRuntime.shared.currentConnectionID
+                guard connection != self.lastConnection else { return }
+                self.lastConnection = connection
+                self.offer(after: 1)
+            },
+        ]
+    }
+
     // MARK: WCSessionDelegate
 
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        // When the watch itself woke this app, its own question goes first.
+        if activationState == .activated { offer(after: 2) }
+    }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
 
     func sessionDidDeactivate(_ session: WCSession) {
         // The person switched to another watch: listen to that one.
         session.activate()
+    }
+
+    /// The watch app was installed or removed, or another watch was paired.
+    func sessionWatchStateDidChange(_ session: WCSession) { offer() }
+
+    /// The watch app came to the front near this phone.
+    func sessionReachabilityDidChange(_ session: WCSession) {
+        if session.isReachable { offer() }
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) { offer() }
+
+    /// `{op: "direct-wanted"}`: the watch could not reach the phone and left
+    /// word that it needs a route.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if userInfo["op"] as? String == "direct-wanted" { offer(asked: true) }
     }
 
     /// `{op: "request", method, path, body?}` answers `{status, body}` or
@@ -60,8 +129,10 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
             let have = message["have"] as? String
             let refresh = message["refresh"] as? Bool ?? false
             let background = Self.beginBackground()
-            queue.async {
-                replyHandler(Self.directRoute(have: have, refresh: refresh))
+            offering.async {
+                let answer = Self.directRoute(have: have, refresh: refresh)
+                replyHandler(answer)
+                self.settle(answer, session)
                 Self.endBackground(background)
             }
             return
@@ -115,14 +186,148 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
         }
     }
 
-    // MARK: Direct route
+    // MARK: Handing over the route
+
+    /// Gives the watch its route without being asked, when it needs one. Every
+    /// trigger may call this: the work runs once, a moment after the last.
+    private func offer(after delay: TimeInterval = 0, asked: Bool = false, again: Bool = false) {
+        offering.async {
+            self.nextOffer?.cancel()
+            if asked { self.asked = true }
+            if !again { self.failures = 0 }
+            let work = DispatchWorkItem { [weak self] in self?.offerNow() }
+            self.nextOffer = work
+            self.offering.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    private func offerNow() {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        publish(to: session)
+        guard let connection = PolythLinkRuntime.shared.currentConnectionID,
+              asked || wantsRoute(Self.serverKey(connection), session) else { return }
+        let background = Self.beginBackground()
+        defer { Self.endBackground(background) }
+        let answer = Self.directRoute(have: nil, refresh: true)
+        settle(answer, session)
+        if let token = answer["token"] {
+            session.transferUserInfo([
+                "op": "route", "server": answer["server"] ?? "", "origin": answer["origin"] ?? "",
+                "token": token, "issuedAt": answer["issuedAt"] ?? 0,
+            ])
+        } else if answer["error"] != nil {
+            // The link is still connecting, or the phone is offline.
+            let pauses: [TimeInterval] = [5, 15, 45, 120]
+            guard failures < pauses.count else { return }
+            failures += 1
+            offer(after: pauses[failures - 1], again: true)
+        }
+    }
+
+    /// Whether the watch needs a route for `server`. It says itself which
+    /// server it holds one for and whether that one was refused; a route sent
+    /// after the watch last spoke is still on its way or not looked at yet.
+    private func wantsRoute(_ server: String, _ session: WCSession) -> Bool {
+        let said = session.receivedApplicationContext
+        if said["code"] as? Bool == true { return false }
+        if said["have"] as? String == server && said["refused"] as? Bool != true { return false }
+        if let since = relayOnly[server], Date().timeIntervalSince(since) < 3600 { return false }
+        guard let last = Self.lastOffer(session), last.server == server else { return true }
+        let age = Self.now() - last.at
+        let spoken = (said["at"] as? Double ?? 0) > last.at
+        return age > (spoken ? 60_000 : 3 * 86_400_000)
+    }
+
+    /// Keeps what an answer about the route means for the next offer.
+    private func settle(_ answer: [String: Any], _ session: WCSession) {
+        guard answer["error"] == nil, let server = answer["server"] as? String else { return }
+        failures = 0
+        asked = false
+        if let issuedAt = answer["issuedAt"] as? Double {
+            relayOnly[server] = nil
+            // Only the newest token counts; an older one still queued is moot.
+            for transfer in session.outstandingUserInfoTransfers where transfer.userInfo["op"] as? String == "route" {
+                transfer.cancel()
+            }
+            Self.keepOffer(Offer(server: server, at: issuedAt), session)
+        } else if answer["keep"] == nil {
+            relayOnly[server] = Date()
+        }
+        publish(to: session)
+    }
+
+    /// The phone's side of the application context; nothing secret in it.
+    private func publish(to session: WCSession) {
+        var state: [String: Any] = ["v": 2, "paired": false]
+        if let connection = PolythLinkRuntime.shared.currentConnectionID {
+            let server = Self.serverKey(connection)
+            state["paired"] = true
+            state["server"] = server
+            if relayOnly[server] != nil { state["relayOnly"] = true }
+        }
+        if let language = UserDefaults.standard.string(forKey: Self.languageKey) { state["language"] = language }
+        guard session.isWatchAppInstalled, !NSDictionary(dictionary: session.applicationContext).isEqual(to: state) else { return }
+        try? session.updateApplicationContext(state)
+    }
+
+    /// When the last route for which server was sent to the watch paired now.
+    /// It lives in that watch's own directory, which the system removes with
+    /// the watch app, so a reinstalled app is offered a route again.
+    private struct Offer: Codable {
+        let server: String
+        let at: Double
+    }
+
+    private static func lastOffer(_ session: WCSession) -> Offer? {
+        guard let file = session.watchDirectoryURL?.appendingPathComponent("route-offer.json"),
+              let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(Offer.self, from: data)
+    }
+
+    private static func keepOffer(_ offer: Offer, _ session: WCSession) {
+        guard let directory = session.watchDirectoryURL, let data = try? JSONEncoder().encode(offer) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: directory.appendingPathComponent("route-offer.json"), options: .atomic)
+    }
+
+    private static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+    /// The page names the language the person chose in Polyth on its root
+    /// element. It is kept, so a background launch without a page knows it.
+    private func noteLanguage() {
+        guard let page = Self.page() else { return }
+        page.evaluateJavaScript("document.documentElement.lang") { [weak self] value, _ in
+            guard let language = value as? String, Self.languages.contains(language),
+                  language != UserDefaults.standard.string(forKey: Self.languageKey) else { return }
+            UserDefaults.standard.set(language, forKey: Self.languageKey)
+            self?.offer()
+        }
+    }
+
+    private static func page() -> WKWebView? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        for window in windows.filter(\.isKeyWindow) + windows {
+            if let found = webView(in: window) { return found }
+        }
+        return nil
+    }
+
+    private static func webView(in view: UIView) -> WKWebView? {
+        if let found = view as? WKWebView { return found }
+        for child in view.subviews {
+            if let found = webView(in: child) { return found }
+        }
+        return nil
+    }
 
     /// `{server, keep: true}` while the watch already holds the token of the
-    /// phone's current server; `{server, origin, token}` with a new one when
-    /// it does not (or the old one was refused); `{server}` alone when that
-    /// server has no public origin; `{error}` when the phone cannot ask.
-    /// A new token replaces the previous one on the server, so one is issued
-    /// only when needed.
+    /// phone's current server; `{server, origin, token, issuedAt}` with a new
+    /// one when it does not (or the old one was refused); `{server}` alone when
+    /// that server has no public origin; `{error}` when the phone cannot ask.
+    /// A new token replaces the previous one on the server (which stays good
+    /// until the new one is used), so one is issued only when needed. The watch
+    /// keeps the newest `issuedAt`, whichever way it came.
     private static func directRoute(have: String?, refresh: Bool) -> [String: Any] {
         guard let connection = PolythLinkRuntime.shared.currentConnectionID else { return ["error": "needs-pairing"] }
         let server = serverKey(connection)
@@ -141,7 +346,7 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
                   let token = object["token"] as? String, token.hasPrefix("pwc_"), token.count <= 128 else {
                 return ["server": server]
             }
-            return ["server": server, "origin": origin, "token": token]
+            return ["server": server, "origin": origin, "token": token, "issuedAt": now()]
         } catch let failure as PolythLinkRequestError {
             return ["error": failure.code]
         } catch {
@@ -207,16 +412,27 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
 
     /// The watch may wake this app in the background; keep it running until
     /// the server answered instead of being suspended mid-request.
-    private static func beginBackground() -> UIBackgroundTaskIdentifier {
-        var identifier = UIBackgroundTaskIdentifier.invalid
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "polyth-watch-relay") {
-            UIApplication.shared.endBackgroundTask(identifier)
+    private final class BackgroundTime {
+        private let lock = NSLock()
+        private var identifier = UIBackgroundTaskIdentifier.invalid
+
+        init() {
+            let given = UIApplication.shared.beginBackgroundTask(withName: "polyth-watch-relay") { [weak self] in self?.end() }
+            lock.lock()
+            identifier = given
+            lock.unlock()
         }
-        return identifier
+
+        func end() {
+            lock.lock()
+            let given = identifier
+            identifier = .invalid
+            lock.unlock()
+            if given != .invalid { UIApplication.shared.endBackgroundTask(given) }
+        }
     }
 
-    private static func endBackground(_ identifier: UIBackgroundTaskIdentifier) {
-        guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
-    }
+    private static func beginBackground() -> BackgroundTime { BackgroundTime() }
+
+    private static func endBackground(_ time: BackgroundTime) { time.end() }
 }

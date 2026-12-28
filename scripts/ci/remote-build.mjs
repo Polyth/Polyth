@@ -457,14 +457,22 @@ const IOS_EXTENSIONS = [
     script: "apps/mobile/scripts/configure-ios-live-activity.mjs",
     without: "no Dynamic Island / Lock Screen Live Activity",
   },
-  // Last, so it is the first one dropped. A watchOS app, not an appex: it has
-  // its own App ID and the same App Store profile type, embedded in Watch/.
+  // A watchOS app, not an appex: it has its own App ID and the same App Store
+  // profile type, embedded in Watch/.
   {
     name: "Apple Watch app",
     bundleId: `${IOS_BUNDLE_ID}.watchkitapp`,
     env: "POLYTH_IOS_WATCH",
     script: "apps/mobile/scripts/configure-ios-watch.mjs",
     without: "no Apple Watch app",
+  },
+  // Last, so it is the first one dropped. The appex inside the watch app.
+  {
+    name: "Apple Watch widgets",
+    bundleId: `${IOS_BUNDLE_ID}.watchkitapp.widgets`,
+    env: "POLYTH_IOS_WATCH_WIDGETS",
+    script: "apps/mobile/scripts/configure-ios-watch-widgets.mjs",
+    without: "no watch face complications",
   },
 ];
 
@@ -578,6 +586,11 @@ function buildSignedIpa() {
       echo "remote-build ios: Watch/PolythWatch.app is embedded (Apple Watch app on)"
     else
       echo "remote-build ios: no Watch/PolythWatch.app in this build (no Apple Watch app)"
+    fi
+    if [ -d "$app/Watch/PolythWatch.app/PlugIns/PolythWatchWidgets.appex" ]; then
+      echo "remote-build ios: Watch/PolythWatch.app/PlugIns/PolythWatchWidgets.appex is embedded (watch face complications on)"
+    else
+      echo "remote-build ios: no Watch/PolythWatch.app/PlugIns/PolythWatchWidgets.appex in this build (no watch face complications)"
     fi
     # Read the whole output first; 'codesign | grep -q' fails under pipefail
     # when codesign dies of SIGPIPE after the first match (see buildMac).

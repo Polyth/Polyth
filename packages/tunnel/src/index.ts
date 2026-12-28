@@ -57,6 +57,16 @@ export interface TunnelInvitationRecord {
   locale: string | null;
 }
 
+/** An Apple Watch connected with a code: no phone stands behind it, so it is
+ *  a credential of the person's own and not one of `tunnel_device`'s peers. */
+export interface TunnelWatchRecord {
+  id: string;
+  ownerUserId: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 export function grantsForProfile(profile: GrantProfileId): string[] {
   const grants = [...GRANT_PROFILE_PRESETS[profile]];
   // Voice input is an interactive capability: it belongs with session
@@ -143,9 +153,18 @@ export class TunnelStore {
       CREATE TABLE IF NOT EXISTS tunnel_companion (
         device_id TEXT PRIMARY KEY,
         token_hash TEXT NOT NULL UNIQUE,
+        previous_hash TEXT,
         created_at INTEGER NOT NULL,
         last_used_at INTEGER,
         FOREIGN KEY (device_id) REFERENCES tunnel_device(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS tunnel_watch (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER
       );
     `);
     this.db.exec("INSERT OR IGNORE INTO tunnel_meta(key, value) VALUES ('schema', 1)");
@@ -162,12 +181,16 @@ export class TunnelStore {
     if (!invitationColumns.has("space_id")) this.db.exec("ALTER TABLE tunnel_invitation ADD COLUMN space_id TEXT");
     if (!invitationColumns.has("for_name")) this.db.exec("ALTER TABLE tunnel_invitation ADD COLUMN for_name TEXT");
     if (!invitationColumns.has("locale")) this.db.exec("ALTER TABLE tunnel_invitation ADD COLUMN locale TEXT");
+    const companionColumns = new Set((this.db.prepare("PRAGMA table_info(tunnel_companion)").all() as Array<{ name: string }>).map((row) => row.name));
+    if (!companionColumns.has("previous_hash")) this.db.exec("ALTER TABLE tunnel_companion ADD COLUMN previous_hash TEXT");
     this.db.prepare("UPDATE tunnel_device SET owner_user_id = ? WHERE owner_user_id IS NULL OR owner_user_id = ''").run(LEGACY_OWNER_USER_ID);
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS tunnel_device_pairing_id ON tunnel_device(pairing_id) WHERE pairing_id IS NOT NULL");
     this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_device_owner ON tunnel_device(owner_user_id)");
     this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_device_issuer ON tunnel_device(issued_by) WHERE issued_by IS NOT NULL");
     this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_invitation_issuer ON tunnel_invitation(issued_by, state)");
-    this.db.exec("UPDATE tunnel_meta SET value = 4 WHERE key = 'schema'");
+    this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_companion_previous ON tunnel_companion(previous_hash) WHERE previous_hash IS NOT NULL");
+    this.db.exec("CREATE INDEX IF NOT EXISTS tunnel_watch_owner ON tunnel_watch(owner_user_id)");
+    this.db.exec("UPDATE tunnel_meta SET value = 5 WHERE key = 'schema'");
   }
 
   close(): void {
@@ -611,17 +634,22 @@ export class TunnelStore {
   }
 
   /** Issues the device's companion token (its watch's credential) and
-   *  returns its text, the only time it exists outside the caller. A new one
-   *  replaces the old, so each device holds at most one. */
+   *  returns its text, the only time it exists outside the caller. A device
+   *  has one token; the one before it stays good until the new one is first
+   *  used, because a token on its way to a watch that is out of reach must
+   *  not take away the one that watch still holds. */
   issueCompanion(deviceId: string): string {
     const device = this.device(deviceId);
     if (!device || device.pairingState !== "active" || device.revokedAt) {
       throw Object.assign(new Error("device is not active"), { code: "forbidden" });
     }
-    const token = `${COMPANION_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-    this.db.prepare(
-      "INSERT INTO tunnel_companion(device_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, NULL) ON CONFLICT(device_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, last_used_at = NULL",
-    ).run(deviceId, companionHash(token), Date.now());
+    const token = newCompanionToken();
+    this.db.prepare(`
+      INSERT INTO tunnel_companion(device_id, token_hash, previous_hash, created_at, last_used_at) VALUES (?, ?, NULL, ?, NULL)
+      ON CONFLICT(device_id) DO UPDATE SET
+        previous_hash = CASE WHEN last_used_at IS NULL THEN previous_hash ELSE token_hash END,
+        token_hash = excluded.token_hash, created_at = excluded.created_at, last_used_at = NULL
+    `).run(deviceId, companionHash(token), Date.now());
     this.audit("companion-issued", { deviceId });
     return token;
   }
@@ -632,31 +660,94 @@ export class TunnelStore {
   companionByToken(token: string): { device: TunnelDeviceRecord; tag: string } | undefined {
     if (!validCompanionToken(token)) return undefined;
     const hash = companionHash(token);
-    const row = this.db.prepare("SELECT device_id FROM tunnel_companion WHERE token_hash = ?").get(hash) as
+    const row = this.db.prepare("SELECT device_id FROM tunnel_companion WHERE token_hash = ? OR previous_hash = ?").get(hash, hash) as
       | { device_id: string }
       | undefined;
     const device = row ? this.device(row.device_id) : undefined;
     return device && device.pairingState === "active" && !device.revokedAt
-      ? { device, tag: hash.slice(0, 16) }
+      ? { device, tag: hash.slice(0, COMPANION_TAG_LENGTH) }
       : undefined;
   }
 
-  /** The active device whose current companion token has this tag. */
+  /** The active device one of whose good companion tokens has this tag. */
   companionByTag(deviceId: string, tag: string): TunnelDeviceRecord | undefined {
-    const row = this.db.prepare("SELECT token_hash FROM tunnel_companion WHERE device_id = ?").get(deviceId) as
-      | { token_hash: string }
+    const row = this.db.prepare("SELECT token_hash, previous_hash FROM tunnel_companion WHERE device_id = ?").get(deviceId) as
+      | { token_hash: string; previous_hash: string | null }
       | undefined;
-    if (!row || row.token_hash.slice(0, 16) !== tag) return undefined;
+    if (!row || ![row.token_hash, row.previous_hash].some((hash) => hash?.slice(0, COMPANION_TAG_LENGTH) === tag)) return undefined;
     const device = this.device(deviceId);
     return device && device.pairingState === "active" && !device.revokedAt ? device : undefined;
   }
 
-  touchCompanion(deviceId: string): void {
-    this.db.prepare("UPDATE tunnel_companion SET last_used_at = ? WHERE device_id = ?").run(Date.now(), deviceId);
+  /** A use of the device's token. The first use of its newest one ends the
+   *  token before it. */
+  touchCompanion(deviceId: string, tag: string): void {
+    this.db.prepare(
+      "UPDATE tunnel_companion SET last_used_at = ?, previous_hash = NULL WHERE device_id = ? AND substr(token_hash, 1, ?) = ?",
+    ).run(Date.now(), deviceId, COMPANION_TAG_LENGTH, tag);
   }
 
   dropCompanion(deviceId: string): void {
     this.db.prepare("DELETE FROM tunnel_companion WHERE device_id = ?").run(deviceId);
+  }
+
+  /** The person's phones whose watch has used its own token, newest use first. */
+  companionsOf(ownerUserId: string): Array<{ device: TunnelDeviceRecord; createdAt: number; lastUsedAt: number }> {
+    const rows = this.db.prepare(`
+      SELECT c.device_id, c.created_at, c.last_used_at FROM tunnel_companion c JOIN tunnel_device d ON d.id = c.device_id
+      WHERE d.owner_user_id = ? AND d.revoked_at IS NULL AND d.pairing_state = 'active' AND c.last_used_at IS NOT NULL
+      ORDER BY c.last_used_at DESC
+    `).all(ownerUserId) as Array<{ device_id: string; created_at: number; last_used_at: number }>;
+    return rows.flatMap((row) => {
+      const device = this.device(row.device_id);
+      return device ? [{ device, createdAt: Number(row.created_at), lastUsedAt: Number(row.last_used_at) }] : [];
+    });
+  }
+
+  /** A watch connected with a code, without a phone: it speaks for the person
+   *  themselves. Returns its token's text, the only time it exists here. */
+  addWatch(ownerUserId: string, label: string): { watch: TunnelWatchRecord; token: string } {
+    const token = newCompanionToken();
+    const id = randomBytes(16).toString("hex");
+    this.db.prepare("INSERT INTO tunnel_watch(id, owner_user_id, label, token_hash, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, NULL)")
+      .run(id, ownerUserId, watchLabel(label), companionHash(token), Date.now());
+    this.audit("watch-connected", { metadata: { watchId: id } });
+    return { watch: this.watch(id)!, token };
+  }
+
+  watch(id: string): TunnelWatchRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM tunnel_watch WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    return row ? hydrateWatch(row) : undefined;
+  }
+
+  watches(ownerUserId?: string): TunnelWatchRecord[] {
+    const rows = (ownerUserId === undefined
+      ? this.db.prepare("SELECT * FROM tunnel_watch ORDER BY created_at DESC, id").all()
+      : this.db.prepare("SELECT * FROM tunnel_watch WHERE owner_user_id = ? ORDER BY created_at DESC, id").all(ownerUserId)) as Array<Record<string, unknown>>;
+    return rows.map(hydrateWatch);
+  }
+
+  /** The watch a token belongs to, with the token's tag. */
+  watchByToken(token: string): { watch: TunnelWatchRecord; tag: string } | undefined {
+    if (!validCompanionToken(token)) return undefined;
+    const hash = companionHash(token);
+    const row = this.db.prepare("SELECT * FROM tunnel_watch WHERE token_hash = ?").get(hash) as Record<string, unknown> | undefined;
+    return row ? { watch: hydrateWatch(row), tag: hash.slice(0, COMPANION_TAG_LENGTH) } : undefined;
+  }
+
+  watchByTag(id: string, tag: string): TunnelWatchRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM tunnel_watch WHERE id = ?").get(id) as (Record<string, unknown> & { token_hash: string }) | undefined;
+    return row && row.token_hash.slice(0, COMPANION_TAG_LENGTH) === tag ? hydrateWatch(row) : undefined;
+  }
+
+  touchWatch(id: string): void {
+    this.db.prepare("UPDATE tunnel_watch SET last_used_at = ? WHERE id = ?").run(Date.now(), id);
+  }
+
+  removeWatch(id: string): boolean {
+    const removed = this.db.prepare("DELETE FROM tunnel_watch WHERE id = ?").run(id).changes > 0;
+    if (removed) this.audit("watch-removed", { metadata: { watchId: id } });
+    return removed;
   }
 
   revoke(id: string): TunnelDeviceRecord | undefined {
@@ -746,8 +837,22 @@ export class TunnelStore {
 }
 
 const COMPANION_TOKEN = new RegExp(`^${COMPANION_TOKEN_PREFIX}[A-Za-z0-9_-]{43}$`);
+const COMPANION_TAG_LENGTH = 16;
+const newCompanionToken = (): string => `${COMPANION_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
 const validCompanionToken = (value: string): boolean => COMPANION_TOKEN.test(value);
 const companionHash = (token: string): string => createHash("sha256").update(`polyth-companion\0${token}`).digest("hex");
+
+/** The name a watch gives itself, on one line and of a sane length. */
+const watchLabel = (value: string): string =>
+  [...value.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()].slice(0, 60).join("") || "Apple Watch";
+
+const hydrateWatch = (row: Record<string, unknown>): TunnelWatchRecord => ({
+  id: String(row.id),
+  ownerUserId: String(row.owner_user_id),
+  label: String(row.label),
+  createdAt: Number(row.created_at),
+  lastUsedAt: row.last_used_at == null ? null : Number(row.last_used_at),
+});
 
 function hydrateInvitation(row: Record<string, unknown>): TunnelInvitationRecord {
   const state = row.state === "used" || row.state === "cancelled" || row.state === "expired" ? row.state : "pending";

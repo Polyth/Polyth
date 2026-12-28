@@ -485,7 +485,8 @@ GitHub Actions separates smoke artifacts from real releases.
 - `windows-exe`: x64 NSIS installer plus packaged-server startup smoke;
 - `linux-appimage`: x64 AppImage with full packaged-app smoke;
 - `mac-dmg`: native x64 DMG and arm64 DMG as separate artifacts, plus packaged-server startup smoke on the runner-native architecture. With complete Apple secrets they are Developer ID signed/notarized; without those secrets the manual workflow falls back to explicit ad-hoc signing for smoke/testing only. No updater ZIP is produced by this workflow;
-- platform mobile targets and public npm SDK tarballs are available from the same manual chooser.
+- platform mobile targets and public npm SDK tarballs are available from the same manual chooser;
+- `watch_simulator`: unsigned Apple Watch simulator build with a screenshot of every screen ([the Apple Watch app](../mobile/platform-behavior.md#apple-watch-app)).
 
 `.github/workflows/release.yml` is also manual but may run only from `master`. It builds signed Windows x64/arm64 installers, Linux x64/arm64 AppImages, and signed/notarized native macOS x64 + arm64 DMG/ZIP pairs. Before artifact handoff it launches the packaged Windows x64 app and one runner-native macOS app through the startup-smoke path, which must boot the bundled server using only packaged OpenCode/Chromium resources. The final job gathers the generated electron-builder updater metadata, creates or refreshes a draft GitHub Release, and publishes that release only after all required artifacts (and optional external publication) succeed.
 

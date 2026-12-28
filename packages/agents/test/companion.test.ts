@@ -1,0 +1,280 @@
+// The companion service: the watch's view of agents holds to the HTTP routes'
+// access rules and says what the web page says.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SpaceContext } from "@polyth/contracts";
+import { createAgentsCompanion } from "../src/companion.ts";
+import {
+  createScheduleService, type AgentWaitingRequest, type AgentWake, type ScheduleRunner, type ScheduleRunSettlement,
+  type ScheduleTask, type ScheduleTaskInput,
+} from "../src/index.ts";
+import { agentTaskAccess } from "../src/serverEntry.ts";
+
+const flush = async () => { for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+const code = (expected: string) => (error: unknown) => (error as { code?: string }).code === expected;
+const person = (userId: string, role = "member", spaceId = "sp") => ({ userId, role, spaceId }) as unknown as SpaceContext;
+const me = person("me");
+
+function setup(t: { after(fn: () => void): void }) {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-companion-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = 1_000_000;
+  const wakes: AgentWake[] = [];
+  const runs = new Map<string, { finish(result: ScheduleRunSettlement): void; wait(waiting: AgentWaitingRequest[]): void; act(text: string): void }>();
+  let sessions = 0;
+  const runner: ScheduleRunner = {
+    async run(_task, _runId, wake) { wakes.push(wake); return { sessionId: `s${++sessions}`, markerSeq: 1 }; },
+    settle: (task, _run, signal, onWaiting, onActivity) => new Promise((resolve, reject) => {
+      runs.set(task.id, {
+        finish: resolve,
+        wait: (waiting) => onWaiting!(waiting),
+        act: (text) => onActivity!({ kind: "text", at: clock, text }, 1),
+      });
+      signal.addEventListener("abort", () => reject(Object.assign(new Error("detached"), { name: "AbortError" })), { once: true });
+    }),
+  };
+  const schedule = createScheduleService({ file: join(dir, "schedule.json"), runner, now: () => (clock += 1) });
+  t.after(() => schedule.stop());
+  const stopped: string[] = [];
+  // Each Space sees its own projects; "hidden" is shown to nobody here.
+  const visible = (space: SpaceContext) => space.spaceId === "sp" ? ["p"] : ["elsewhere"];
+  const companion = createAgentsCompanion({
+    schedule,
+    projects: (space) => ({
+      list: async () => visible(space).map((id) => ({ id })),
+      get: async (id) => visible(space).includes(id) ? { id } : undefined,
+    }),
+    access: agentTaskAccess,
+    stop: async (task) => { stopped.push(task.id); return schedule.requestStop(task.id).length; },
+    now: () => clock,
+  });
+  const create = (title: string, extra: Partial<ScheduleTaskInput> = {}): ScheduleTask => schedule.create({
+    projectId: "p", spaceId: "sp", ownerUserId: "me", title, prompt: "secret charter", kind: "every", everyMinutes: 60, ...extra,
+  });
+  const run = async (agent: ScheduleTask, result: ScheduleRunSettlement, input?: string) => {
+    await schedule.runNow(agent.id, input ? { input } : {});
+    await flush();
+    runs.get(agent.id)!.finish(result);
+    await flush();
+  };
+  const ok = (summary: string): ScheduleRunSettlement => ({ status: "ok", summary });
+  return { schedule, companion, create, run, ok, runs, wakes, stopped };
+}
+
+test("only the caller's own agents of visible projects exist; scheduled messages are not agents", async (t) => {
+  const { companion, create } = setup(t);
+  const mine = create("Mine");
+  const theirs = create("Theirs", { ownerUserId: "other" });
+  const ownerless = create("Ownerless", { ownerUserId: undefined });
+  const hidden = create("Hidden", { projectId: "hidden" });
+  const message = create("Message", { target: { mode: "existing-session", sessionId: "chat" } });
+
+  assert.deepEqual((await companion.list(me)).map((agent) => agent.id), [mine.id]);
+  assert.deepEqual(await companion.list(person("me", "member", "other-space")), []);
+  // An admin may govern someone else's agent in the web, never read it here.
+  assert.deepEqual((await companion.list(person("boss", "admin"))).map((agent) => agent.name), ["Ownerless"]);
+
+  const refused: Array<[SpaceContext, string]> = [
+    [me, theirs.id], [person("boss", "admin"), mine.id], [me, ownerless.id], [me, hidden.id], [me, message.id],
+    [me, "nope"], [person("me", "member", "other-space"), mine.id],
+  ];
+  for (const [space, id] of refused) {
+    assert.equal(await companion.page(space, id), undefined);
+    for (const call of [
+      companion.say(space, id, { text: "hi", clientId: "c" }),
+      companion.stop(space, id),
+      companion.setEnabled(space, id, false),
+      companion.settle(space, id, { runId: "r", index: 0, clientId: "c" }),
+      companion.seen(space, id),
+    ]) await assert.rejects(call, (error: Error) => code("not-found")(error) && error.message === "agent not found");
+  }
+});
+
+test("the list says the navigator's word, most urgent first, with waiting requests and open needs", async (t) => {
+  const { companion, create, run, ok, runs, schedule } = setup(t);
+  const idle = create("Idle");
+  const unread = create("Unread");
+  const working = create("Working");
+  const alert = create("Alert");
+  const asking = create("Asking");
+  await run(unread, ok("Two new mails.\n\nNeeds your OK: Send the reply\nReport: update — Two new mails"));
+  await run(alert, ok("Report: alert — Disk is full"));
+  await schedule.runNow(working.id);
+  await schedule.runNow(asking.id);
+  await flush();
+  runs.get(working.id)!.act("first\nReading the logs");
+  runs.get(asking.id)!.wait([{ requestId: "q1", kind: "permission", title: "Run\u0007 command", since: 5 }]);
+  await flush();
+
+  const list = await companion.list(me);
+  assert.deepEqual(list.map((agent) => [agent.id, agent.phase]), [
+    [asking.id, "needs-you"], [alert.id, "alert"], [working.id, "working"], [unread.id, "unread"], [idle.id, "idle"],
+  ]);
+  const [first, second, third, fourth, fifth] = list;
+  assert.deepEqual(first!.waiting.map(({ kind, requestId, title, since }) => [kind, requestId, title, since]), [["permission", "q1", "Run command", 5]]);
+  assert.ok(first!.waiting[0]!.sessionId);
+  assert.equal(second!.headline, "Disk is full");
+  assert.equal(second!.unread, 1);
+  assert.equal(third!.activity, "Reading the logs");
+  assert.ok(third!.since);
+  assert.deepEqual(fourth!.needs.map(({ text, kind, index }) => [text, kind, index]), [["Send the reply", "decision", 0]]);
+  assert.ok(fifth!.nextWake);
+  assert.ok(!JSON.stringify(list).includes("secret charter"));
+});
+
+test("the page: the person's words, reports, cut text, quiet runs left out, paging and queued messages", async (t) => {
+  const { companion, create, run, ok, schedule, runs } = setup(t);
+  const agent = create("Writer");
+  await run(agent, ok("Report: update — First"), "Start it");
+  await run(agent, ok("Report: quiet — nothing"));
+  await run(agent, ok("Report: quiet — nothing"), "Anything?");
+  await run(agent, { status: "failed", error: `boom ${"x".repeat(400)}` });
+  await run(agent, ok(`${"long ".repeat(2_000)}\nReport: update — Long one`));
+
+  const page = (await companion.page(me, agent.id))!;
+  assert.deepEqual(page.feed.map((item) => item.said), [[], [], ["Anything?"], ["Start it"]]);
+  const [long, failed, , first] = page.feed;
+  assert.equal(long!.headline, "Long one");
+  assert.equal(long!.text!.length, 6_000);
+  assert.equal(long!.cut, true);
+  assert.equal(long!.unread, true);
+  assert.equal(failed!.status, "failed");
+  assert.equal(failed!.headline, "The run failed");
+  assert.equal(failed!.problem!.length, 200);
+  assert.equal(first!.headline, "First");
+  assert.equal(page.older, false);
+
+  const newest = (await companion.page(me, agent.id, { limit: 2 }))!;
+  assert.equal(newest.older, true);
+  const rest = (await companion.page(me, agent.id, { before: newest.feed[1]!.runId }))!;
+  assert.deepEqual(rest.feed.map((item) => item.runId), page.feed.slice(2).map((item) => item.runId));
+  assert.equal(rest.older, false);
+  assert.deepEqual((await companion.page(me, agent.id, { before: "gone" }))!.feed, []);
+
+  await schedule.runNow(agent.id);
+  await flush();
+  await companion.say(me, agent.id, { text: "Also this", clientId: "c1" });
+  const busy = (await companion.page(me, agent.id))!;
+  assert.equal(busy.feed[0]!.status, "running");
+  assert.deepEqual(busy.queued, [{ id: "c1", text: "Also this" }]);
+  runs.get(agent.id)!.finish(ok("Report: quiet — nothing"));
+});
+
+test("say sends the words once per clientId, or only wakes; bad input is refused", async (t) => {
+  const { companion, create, runs, wakes, ok } = setup(t);
+  const agent = create("Helper", { manualOnly: true });
+  const finish = async () => { await flush(); runs.get(agent.id)!.finish(ok("Report: quiet — done")); await flush(); };
+
+  await companion.say(me, agent.id, { text: "  Look again  ", clientId: "a" });
+  await finish();
+  await companion.say(me, agent.id, { text: "Look again", clientId: "a" });
+  await flush();
+  assert.equal(wakes.length, 1);
+  assert.equal(wakes[0]!.input, "Look again");
+
+  await companion.say(me, agent.id, { clientId: "b" });
+  await finish();
+  await companion.say(me, agent.id, { text: "", clientId: "b" });
+  await flush();
+  assert.equal(wakes.length, 2);
+  assert.equal(wakes[1]!.input, undefined);
+
+  for (const input of [{ text: "x" }, { text: "x", clientId: "no spaces" }, { text: 5, clientId: "c" }, { text: "x".repeat(100_000), clientId: "c" }]) {
+    await assert.rejects(companion.say(me, agent.id, input as never), code("invalid-input"));
+  }
+  assert.equal(wakes.length, 2);
+});
+
+test("settle: a decision and a question reach the agent in the page's words; a plain need is only done", async (t) => {
+  const { companion, create, run, ok, wakes, schedule, runs } = setup(t);
+  const agent = create("Asker", { manualOnly: true });
+  await run(agent, ok([
+    "Needs your OK: Send the invoice",
+    "Asks you (several): Which days? — Monday | Friday",
+    "Needs you: Sign the paper",
+    "Report: update — Three things",
+  ].join("\n")));
+  const runId = schedule.runsOf(agent.id)[0]!.runId;
+  const needs = () => schedule.runsOf(agent.id).find((item) => item.runId === runId)!.needs!;
+  const before = wakes.length;
+  const settle = (index: number, rest: object) => companion.settle(me, agent.id, { runId, index, clientId: `n${index}`, ...rest });
+  const finish = async () => { await flush(); runs.get(agent.id)!.finish(ok("Report: quiet — ok")); await flush(); };
+
+  for (const [index, rest] of [[0, {}], [1, {}], [2, { answer: "yes" }], [0, { answer: "maybe" }], [100, {}], [1.5, {}], [1, { options: Array(13).fill("a") }]] as const) {
+    await assert.rejects(settle(index, rest), code("invalid-input"));
+  }
+  await assert.rejects(settle(9, {}), code("not-found"));
+  assert.ok(needs().every((need) => !need.done));
+
+  await settle(0, { answer: "no" });
+  await finish();
+  assert.equal(wakes.at(-1)!.input, "No, do not do this: Send the invoice. Close the request and find another way if there is one.");
+  assert.equal(needs()[0]!.done!.answer, "no");
+  await settle(0, { answer: "no" });
+
+  await settle(1, { options: ["Friday", "Monday"] });
+  await finish();
+  assert.equal(wakes.at(-1)!.input, "My answer to “Which days?”: Monday, Friday");
+  assert.deepEqual(schedule.runsOf(agent.id).flatMap((item) => item.messages ?? []).map((message) => message.shown).sort(), ["Decline", "Monday, Friday"]);
+
+  await settle(2, {});
+  await flush();
+  assert.equal(wakes.length, before + 2);
+  assert.ok(needs().every((need) => need.done));
+  const page = (await companion.page(me, agent.id))!;
+  assert.deepEqual(page.agent.needs, []);
+  assert.ok(page.feed.at(-1)!.needs!.every((need) => need.done === true));
+});
+
+test("what the package says itself is in the language asked for, English otherwise", async (t) => {
+  const { companion, create, run, ok, wakes, schedule } = setup(t);
+  const agent = create("Asker", { manualOnly: true });
+  await run(agent, ok("Needs your OK: Send the invoice\nReport: update — One thing"));
+  await run(agent, { status: "failed", cause: "approval", error: "Stopped: a request waited too long for an answer." });
+  const said = async (language?: string) => {
+    const [row] = await companion.list(me, { ...(language ? { language } : {}) });
+    const page = (await companion.page(me, agent.id, { ...(language ? { language } : {}) }))!;
+    return [row!.headline, page.feed[0]!.headline, page.feed[0]!.problem];
+  };
+  const english = ["Stopped on a request nobody answered", "Stopped on a request nobody answered", "The run stopped when the wait ran out. Settings decide what happens to requests that wait."];
+  assert.deepEqual(await said(), english);
+  assert.deepEqual(await said("constructor"), english);
+  assert.equal((await said("uk"))[0], "Зупинено: на запит ніхто не відповів");
+  const runId = schedule.runsOf(agent.id).at(-1)!.runId;
+  await companion.settle(me, agent.id, { runId, index: 0, answer: "yes", clientId: "yes-1", language: "uk" });
+  await flush();
+  assert.equal(wakes.at(-1)!.input, "Так, роби: Send the invoice");
+});
+
+test("an answer the agent never heard leaves the request open", async (t) => {
+  const { companion, create, run, ok, schedule } = setup(t);
+  const agent = create("Refuser", { manualOnly: true });
+  await run(agent, ok("Needs your OK: Pay the bill\nReport: update — Bill"));
+  const runId = schedule.runsOf(agent.id)[0]!.runId;
+  schedule.runNow = async () => { throw Object.assign(new Error("not now"), { code: "unavailable" }); };
+  await assert.rejects(companion.settle(me, agent.id, { runId, index: 0, answer: "yes", clientId: "y" }), code("unavailable"));
+  assert.equal(schedule.runsOf(agent.id)[0]!.needs![0]!.done, undefined);
+});
+
+test("stop, pause and resume, and mark as read", async (t) => {
+  const { companion, create, run, ok, schedule, stopped } = setup(t);
+  const agent = create("Worker");
+  await run(agent, ok("Report: update — News"));
+  assert.equal((await companion.list(me))[0]!.unread, 1);
+  await companion.seen(me, agent.id);
+  assert.equal((await companion.list(me))[0]!.unread, 0);
+
+  await schedule.runNow(agent.id);
+  await flush();
+  assert.equal(await companion.stop(me, agent.id), 1);
+  assert.deepEqual(stopped, [agent.id]);
+
+  await companion.setEnabled(me, agent.id, false);
+  assert.equal(schedule.get(agent.id)!.enabled, false);
+  await companion.setEnabled(me, agent.id, true);
+  assert.equal(schedule.get(agent.id)!.enabled, true);
+  await assert.rejects(companion.setEnabled(me, agent.id, "no" as never), code("invalid-input"));
+});

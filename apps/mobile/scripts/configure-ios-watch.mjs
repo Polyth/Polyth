@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Adds the PolythWatch watchOS app (the companion Apple Watch app) to the Xcode
-// project: target, file references for every Swift file in ios/App/PolythWatch,
-// the asset catalog, build phases, configurations, the App dependency and its
+// project: target, file references for every Swift file and string catalog in
+// ios/App/PolythWatch and ios/App/PolythWatchShared (compiled into the widgets
+// too, see configure-ios-watch-widgets.mjs), the asset catalog, build phases, configurations, the App dependency and its
 // own "Embed Watch Content" phase (Watch/ inside the iOS app). It also adds
 // App/PolythWatchBridge.swift (the iPhone side of the watch link) to the App
 // target. That bridge is added ONLY here: AppDelegate finds the class by name at
@@ -41,11 +42,17 @@ export const IDS = {
   embedPhase: id(15),
   bridgeRef: id(16),
   bridgeBuild: id(17),
+  plistRef: id(18),
+  entitlementsRef: id(19),
 };
+/** Not in IDS: the group only exists when the shared folder has files. */
+export const SHARED_GROUP_ID = id(20);
 /** Per-file ids start here: file ref 0x100 + 2i, build file 0x100 + 2i + 1. */
 const FILE_BASE = 0x100;
-const sourceRef = (i) => id(FILE_BASE + 2 * i);
-const sourceBuild = (i) => id(FILE_BASE + 2 * i + 1);
+// The same ref/build pairs for shared Swift files and for string catalogs.
+const SHARED_BASE = 0x400;
+const CATALOG_BASE = 0x500;
+const SHARED_CATALOG_BASE = 0x600;
 
 // Existing objects of the Capacitor project this patch attaches to.
 const APP_TARGET = "504EC3031FED79650016851F";
@@ -55,6 +62,7 @@ const APP_RESOURCES_PHASE = "504EC3021FED79650016851F";
 const APP_SOURCES_PHASE = "504EC3001FED79650016851F";
 
 const NAME = "PolythWatch";
+const SHARED = "PolythWatchShared";
 const BRIDGE = "PolythWatchBridge.swift";
 const BUNDLE_ID = "com.polyth.mobile.watchkitapp";
 const COMPANION_ID = "com.polyth.mobile";
@@ -97,16 +105,40 @@ function editObject(source, header, what, edit) {
   return source.slice(0, start) + edit(body) + source.slice(end);
 }
 
+/** Files with this extension directly inside `folder` (none when it is absent), sorted. */
+function filesIn(iosAppDir, folder, extension) {
+  const dir = join(iosAppDir, folder);
+  return existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(extension)).map((entry) => entry.name).sort()
+    : [];
+}
+
+const numbered = (names, base) => names.map((name, i) => ({ name, ref: id(base + 2 * i), build: id(base + 2 * i + 1) }));
+
 /** Every Swift file directly inside PolythWatch/, sorted; the app entry must be there. */
 export function watchSources(iosAppDir = DEFAULT_IOS_APP) {
   const dir = join(iosAppDir, NAME);
-  const files = existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".swift")).map((entry) => entry.name).sort()
-    : [];
+  const files = filesIn(iosAppDir, NAME, ".swift");
   if (files.length === 0) throw new Error(`${NAME}: no Swift file in ${dir}; cannot install the watch app.`);
   if (!files.includes("PolythWatchApp.swift")) throw new Error(`${NAME}: ${dir} has no PolythWatchApp.swift; cannot install the watch app.`);
   return files;
 }
+
+/** The files of PolythWatchShared/ with the file reference ids this patch gives
+ *  them: the watch target and its widgets both compile them. */
+export function sharedFiles(iosAppDir = DEFAULT_IOS_APP) {
+  return {
+    sources: numbered(filesIn(iosAppDir, SHARED, ".swift"), SHARED_BASE),
+    catalogs: numbered(filesIn(iosAppDir, SHARED, ".xcstrings"), SHARED_CATALOG_BASE),
+  };
+}
+
+const fileReference = ({ ref, name }, type) =>
+  `\t\t${ref} /* ${name} */ = {isa = PBXFileReference; lastKnownFileType = ${type}; path = ${name}; sourceTree = "<group>"; };\n`;
+const buildFile = ({ build, ref, name }, phase) =>
+  `\t\t${build} /* ${name} in ${phase} */ = {isa = PBXBuildFile; fileRef = ${ref} /* ${name} */; };\n`;
+const listed = ({ ref, name }) => `\t\t\t\t${ref} /* ${name} */,\n`;
+const built = (phase) => ({ build, name }) => `\t\t\t\t${build} /* ${name} in ${phase} */,\n`;
 
 function configuration(objectId, name) {
   const debug = name === "Debug";
@@ -115,15 +147,18 @@ function configuration(objectId, name) {
 \t\t\tbuildSettings = {
 \t\t\t\tASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 \t\t\t\tASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${NAME}/${NAME}.entitlements;
 \t\t\t\tCODE_SIGN_STYLE = Automatic;
 \t\t\t\tCURRENT_PROJECT_VERSION = 1;
 \t\t\t\tDEBUG_INFORMATION_FORMAT = ${debug ? "dwarf" : '"dwarf-with-dsym"'};
 \t\t\t\tENABLE_PREVIEWS = NO;
 \t\t\t\tGENERATE_INFOPLIST_FILE = YES;
+\t\t\t\tINFOPLIST_FILE = ${NAME}/Info.plist;
 \t\t\t\tINFOPLIST_KEY_CFBundleDisplayName = Polyth;
 \t\t\t\tINFOPLIST_KEY_NSMicrophoneUsageDescription = "Polyth records your voice to dictate a message to your agents.";
 \t\t\t\tINFOPLIST_KEY_WKApplication = YES;
 \t\t\t\tINFOPLIST_KEY_WKCompanionAppBundleIdentifier = ${COMPANION_ID};
+\t\t\t\tINFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 \t\t\t\tLD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 \t\t\t\tMARKETING_VERSION = 1.0;
 \t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE_ID};
@@ -150,15 +185,24 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
   if (present.length > 0) {
     throw new Error(`Xcode project is partially patched for ${NAME}; restore project.pbxproj and retry.`);
   }
-  const files = watchSources(iosAppDir);
+  const sources = numbered(watchSources(iosAppDir), FILE_BASE);
+  const catalogs = numbered(filesIn(iosAppDir, NAME, ".xcstrings"), CATALOG_BASE);
+  const shared = sharedFiles(iosAppDir);
+  for (const [own, other] of [[sources, shared.sources], [catalogs, shared.catalogs]]) {
+    const twice = own.find((file) => other.some((candidate) => candidate.name === file.name));
+    if (twice) throw new Error(`${NAME}: ${twice.name} is in both ${NAME}/ and ${SHARED}/; rename one of them.`);
+  }
+  const allSources = [...sources, ...shared.sources];
+  const allCatalogs = [...catalogs, ...shared.catalogs];
+  const hasShared = shared.sources.length + shared.catalogs.length > 0;
   if (!existsSync(join(iosAppDir, "App", BRIDGE))) {
     throw new Error(`${NAME}: App/${BRIDGE} is missing; cannot install the watch app.`);
   }
 
   let p = project;
-  const sourceBuilds = files.map((file, i) => `\t\t${sourceBuild(i)} /* ${file} in Sources */ = {isa = PBXBuildFile; fileRef = ${sourceRef(i)} /* ${file} */; };\n`).join("");
   p = before(p, "/* End PBXBuildFile section */\n",
-    sourceBuilds
+    allSources.map((file) => buildFile(file, "Sources")).join("")
+    + allCatalogs.map((file) => buildFile(file, "Resources")).join("")
     + `\t\t${IDS.assetsBuild} /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ${IDS.assetsRef} /* Assets.xcassets */; };\n`
     + `\t\t${IDS.bridgeBuild} /* ${BRIDGE} in Sources */ = {isa = PBXBuildFile; fileRef = ${IDS.bridgeRef} /* ${BRIDGE} */; };\n`
     + `\t\t${IDS.embedBuild} /* ${NAME}.app in ${EMBED} */ = {isa = PBXBuildFile; fileRef = ${IDS.productRef} /* ${NAME}.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };\n`,
@@ -187,7 +231,10 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
 `, "PBXContainerItemProxy");
 
   p = before(p, "/* End PBXFileReference section */\n",
-    files.map((file, i) => `\t\t${sourceRef(i)} /* ${file} */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ${file}; sourceTree = "<group>"; };\n`).join("")
+    allSources.map((file) => fileReference(file, "sourcecode.swift")).join("")
+    + allCatalogs.map((file) => fileReference(file, "text.json.xcstrings")).join("")
+    + fileReference({ ref: IDS.plistRef, name: "Info.plist" }, "text.plist.xml")
+    + fileReference({ ref: IDS.entitlementsRef, name: `${NAME}.entitlements` }, "text.plist.entitlements")
     + `\t\t${IDS.assetsRef} /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };\n`
     + `\t\t${IDS.bridgeRef} /* ${BRIDGE} */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ${BRIDGE}; sourceTree = "<group>"; };\n`
     + `\t\t${IDS.productRef} /* ${NAME}.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ${NAME}.app; sourceTree = BUILT_PRODUCTS_DIR; };\n`,
@@ -205,7 +252,8 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
 
   // Groups: the watch folder beside App, its product beside App.app, the
   // bridge inside the App group.
-  p = after(p, `\t\t\t\t${MAIN_GROUP_APP} /* App */,\n`, `\t\t\t\t${IDS.group} /* ${NAME} */,\n`, "main group children");
+  p = after(p, `\t\t\t\t${MAIN_GROUP_APP} /* App */,\n`, `\t\t\t\t${IDS.group} /* ${NAME} */,\n`
+    + (hasShared ? `\t\t\t\t${SHARED_GROUP_ID} /* ${SHARED} */,\n` : ""), "main group children");
   p = after(p, `\t\t\t\t504EC3041FED79650016851F /* App.app */,\n`, `\t\t\t\t${IDS.productRef} /* ${NAME}.app */,\n`, "Products group children");
   p = editObject(p, `\t\t${MAIN_GROUP_APP} /* App */ = {\n\t\t\tisa = PBXGroup;\n`, "App PBXGroup", (body) =>
     before(body, "\t\t\t);\n", `\t\t\t\t${IDS.bridgeRef} /* ${BRIDGE} */,\n`, "App group children end"));
@@ -213,12 +261,21 @@ export function patchProject(project, { iosAppDir = DEFAULT_IOS_APP } = {}) {
     `\t\t${IDS.group} /* ${NAME} */ = {
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-${files.map((file, i) => `\t\t\t\t${sourceRef(i)} /* ${file} */,\n`).join("")}\t\t\t\t${IDS.assetsRef} /* Assets.xcassets */,
+${[...sources, ...catalogs].map(listed).join("")}\t\t\t\t${IDS.assetsRef} /* Assets.xcassets */,
+\t\t\t\t${IDS.plistRef} /* Info.plist */,
+\t\t\t\t${IDS.entitlementsRef} /* ${NAME}.entitlements */,
 \t\t\t);
 \t\t\tpath = ${NAME};
 \t\t\tsourceTree = "<group>";
 \t\t};
-`, "PBXGroup section");
+` + (hasShared ? `\t\t${SHARED_GROUP_ID} /* ${SHARED} */ = {
+\t\t\tisa = PBXGroup;
+\t\t\tchildren = (
+${[...shared.sources, ...shared.catalogs].map(listed).join("")}\t\t\t);
+\t\t\tpath = ${SHARED};
+\t\t\tsourceTree = "<group>";
+\t\t};
+` : ""), "PBXGroup section");
 
   // App target: embed phase before Resources, dependency at the head of the
   // list (the same anchors the other two patches use stay unique).
@@ -259,7 +316,7 @@ ${files.map((file, i) => `\t\t\t\t${sourceRef(i)} /* ${file} */,\n`).join("")}\t
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
 \t\t\t\t${IDS.assetsBuild} /* Assets.xcassets in Resources */,
-\t\t\t);
+${allCatalogs.map(built("Resources")).join("")}\t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t};
 `, "PBXResourcesBuildPhase section");
@@ -271,7 +328,7 @@ ${files.map((file, i) => `\t\t\t\t${sourceRef(i)} /* ${file} */,\n`).join("")}\t
 \t\t\tisa = PBXSourcesBuildPhase;
 \t\t\tbuildActionMask = 2147483647;
 \t\t\tfiles = (
-${files.map((file, i) => `\t\t\t\t${sourceBuild(i)} /* ${file} in Sources */,\n`).join("")}\t\t\t);
+${allSources.map(built("Sources")).join("")}\t\t\t);
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t};
 `, "PBXSourcesBuildPhase section");

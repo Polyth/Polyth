@@ -444,22 +444,36 @@ plain failure. Its one caller is the Apple Watch bridge on the phone
 `PolythWatchBridge.swift`), which forwards only `/api/watch/*` and the read of
 one notification, and asks for the watch's companion token.
 
-**Companion tokens.** A watch cannot run the link, so when the server has a
-public HTTPS origin (`POLYTH_PUBLIC_ORIGIN`) the paired phone asks over its
-link for a token of the watch's own: `POST /api/tunnel/companion` (tunnel
-package, paired-device principal on `polyth-link` ingress only, capability
-`core.sessions.read`) answers `{origin, token}` or `{origin: null}`. The token
-(`pwc_` + 256 random bits, SHA-256 stored in `tunnel_companion` of
-`tunnel.db`, one per device, replaced on each request) resolves through the
+**Companion tokens.** A watch cannot run the link, so a server with a public
+HTTPS origin (`POLYTH_PUBLIC_ORIGIN`) gives it a token of its own: `pwc_` + 256
+random bits, only the SHA-256 stored in `tunnel.db`. It resolves through the
 tunnel's `attachCompanionResolver` into an `access-token` principal with
-`tokenKind: "companion"`, the device's owner and `WATCH_COMPANION_GRANTS`
-narrowed to the device's live grants. It is accepted only over TLS on the
-public listener and only for `companionPathAllowed` paths (checked on the raw
-path in `canonicalAuth.ts`, then by route owner in `httpCore.ts`: the `watch`
-package's rules and `GET /api/notifications/:id`), never on a WebSocket.
-Revoking, failing or forgetting the device, a disabled tunnel package or a
-suspended account ends it; a restored device starts without one. The phone's
-identity and the link itself never reach the watch. See
+`tokenKind: "companion"` and at most `WATCH_COMPANION_GRANTS`. It is accepted
+only over TLS on the public listener and only for `companionPathAllowed` paths
+(checked on the raw path in `canonicalAuth.ts`, then by route owner in
+`httpCore.ts`: the `watch` package's rules and `GET /api/notifications/:id`),
+never on a WebSocket. A disabled tunnel package or a suspended account ends
+every token. There are two kinds:
+
+- *From the paired phone.* The phone asks over its link: `POST
+  /api/tunnel/companion` (paired-device principal on `polyth-link` ingress
+  only, capability `core.sessions.read`) answers `{origin, token}` or
+  `{origin: null}`. One row per device in `tunnel_companion`, with the device's
+  owner and its live grants. A new request makes a new token; the one before it
+  stays good until the new one is first used, so a token still on its way to a
+  watch out of reach does not lock that watch out. Revoking, failing or forgetting the device ends it; a
+  restored device starts without one.
+- *With a one-time code.* The signed-in person makes a code on the Link page
+  (Settings → Polyth Link → Apple Watch): 8 digits, valid once and for ten
+  minutes, one per person, kept only in memory; ten wrong tries end every open
+  code. The watch exchanges it with `POST /api/watch-claim {code, name}` for a
+  token of the person who made it (`tunnel_watch`, listed and removed on the
+  Link page). `DELETE /api/watch-claim {token}` gives that access up from the
+  watch and always answers the same. Both need TLS (or loopback) and refuse a
+  request with `Origin` or `Sec-Fetch-Site`, so a web page cannot send them
+  (`packages/server/src/routes/watchClaim.ts`).
+
+The phone's identity and the link itself never reach the watch. See
 [the Apple Watch app](../mobile/platform-behavior.md#apple-watch-app).
 
 Static mobile assets are served by the local proxy, not tunneled from the host.

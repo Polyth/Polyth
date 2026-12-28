@@ -1,7 +1,7 @@
 import type { RouteHandler } from "@polyth/contracts";
 import type { CoachOutreach, CoachStore } from "./index.ts";
 import { isCoachTimeZone, localDateAt, localDayWindow } from "./home.ts";
-import { createCoachActionHandler, accountOf } from "./outreachActions.ts";
+import { createCoachActionHandler, accountOf, type CoachActionOutcome } from "./outreachActions.ts";
 import { eveningItems, type EveningItem } from "./moments.ts";
 import { outreachContent, type NoticeAction } from "./outreachNotice.ts";
 import { coachProjectIdOf } from "./projectScope.ts";
@@ -47,6 +47,31 @@ export function outreachCards(store: CoachStore, nowMs: number): CoachOutreachCa
     });
 }
 
+/** One press on a card, for the route and the companion service alike: the same handler, and the host notice settled. */
+export async function pressOutreachCard(input: {
+  store: CoachStore;
+  account: { userId: string; spaceId: string };
+  projectId: string;
+  outreachId: string;
+  actionId: string;
+  now: () => number;
+  notices?: (() => ReminderNotices | undefined) | undefined;
+}): Promise<CoachActionOutcome> {
+  const { store, account, projectId, outreachId, actionId, now, notices } = input;
+  const handler = createCoachActionHandler({ storeFor: async () => store, now });
+  const outcome = await handler.handle({ account, projectId, target: { type: "outreach", outreachId }, actionId });
+  // The host notice for this outreach is answered too: its buttons go.
+  if (outcome.status !== "stale") {
+    const decided = outcome.status === "answered" ? outcome.actionId ?? actionId : actionId;
+    try {
+      await notices?.()?.resolve?.(account, `personal-coach:outreach:${projectId}:${outreachId}`, {
+        actionId: decided, ...(outcome.message ? { message: outcome.message } : {}),
+      });
+    } catch { /* the card is answered either way; never log the notice */ }
+  }
+  return outcome;
+}
+
 /**
  * `POST /api/personal-coach/outreach/:id/action` `{ projectId, actionId }`, the
  * Today card's route into the one handler the notification buttons use, and
@@ -78,18 +103,7 @@ export function personalCoachOutreachRoutes(
     // A malformed percent-encoding is an id nobody has: the same answer as an unknown one.
     let outreachId: string;
     try { outreachId = decodeURIComponent(match![1]!); } catch { outreachId = ""; }
-    const handler = createCoachActionHandler({ storeFor: async () => store, now });
-    const account = accountOf(request.space);
-    const outcome = await handler.handle({ account, projectId, target: { type: "outreach", outreachId }, actionId: input.actionId });
-    // The host notice for this outreach is answered too: its buttons go.
-    if (outcome.status !== "stale") {
-      const decided = outcome.status === "answered" ? outcome.actionId ?? input.actionId : input.actionId;
-      try {
-        await notices?.()?.resolve?.(account, `personal-coach:outreach:${projectId}:${outreachId}`, {
-          actionId: decided, ...(outcome.message ? { message: outcome.message } : {}),
-        });
-      } catch { /* the card is answered either way; never log the notice */ }
-    }
+    const outcome = await pressOutreachCard({ store, account: accountOf(request.space), projectId, outreachId, actionId: input.actionId, now, notices });
     const { actionId: _decided, ...rest } = outcome;
     request.json(200, { actionId: input.actionId, ...rest });
     return true;

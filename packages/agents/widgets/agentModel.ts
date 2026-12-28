@@ -29,8 +29,10 @@ import {
 } from "../src/cadenceView.ts";
 import { cadenceOfTask } from "../src/plannerTask.ts";
 
+import { agentState, type AgentState } from "../src/agentLive.ts";
+export { agentState, type AgentState };
+
 export type ContextMode = "fresh" | "rolling" | "session";
-export type AgentState = "active" | "paused" | "tripped" | "draft" | "review";
 export type ExecutionModel = ModelRef & { harnessId?: string };
 /** One backup row. `model` stays empty until the person picks one. */
 export interface BackupModelDraft {
@@ -488,14 +490,6 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     notify: draft.notify,
     enabled,
   };
-}
-
-export function agentState(task: ScheduleTaskDto & { trustState?: string }): AgentState {
-  if (task.source === "loop-file" && task.trustState !== "trusted-current-version") return "review";
-  if (task.tripped) return "tripped";
-  // Heartbeats and event wakes leave `runs` alone; any history means it ran.
-  if (!task.enabled) return task.runs === 0 && !task.lastRunAt && !task.lastBeatAt && !task.history?.length ? "draft" : "paused";
-  return "active";
 }
 
 /** Its check-ins rest: nothing is left to look after, so no beat is due. */

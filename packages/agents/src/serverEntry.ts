@@ -52,6 +52,7 @@ import { createAgentMatters, localeOf } from "./agentMatters.ts";
 import { noticeWords } from "./agentNotice.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
+import { AGENTS_COMPANION, createAgentsCompanion } from "./companion.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { JUDGMENT_SERVICE, type JudgmentService } from "@polyth/judgment/server";
@@ -317,6 +318,22 @@ export function scheduleTaskAccess(space: SpaceContext, task: Pick<ScheduleTask,
   const admin = roleAtLeast(space.role, "admin");
   if (!task.ownerUserId) return admin ? "own" : "none";
   return admin ? "admin" : "none";
+}
+
+/** A task recorded under another Space is foreign even if a project id
+ *  happens to resolve here. */
+const taskInSpace = (space: SpaceContext, task: { spaceId?: string }): boolean => !task.spaceId || task.spaceId === space.spaceId;
+
+/** What the caller may do with a stored task: the one check of every way in
+ *  (HTTP routes, the companion service). `project` answers only for projects
+ *  the Space shows them. */
+export async function agentTaskAccess(
+  space: SpaceContext,
+  task: Pick<ScheduleTask, "ownerUserId" | "source" | "spaceId" | "projectId">,
+  project: (projectId: string) => Promise<unknown>,
+): Promise<ScheduleTaskAccess> {
+  if (!taskInSpace(space, task) || !(await project(task.projectId))) return "none";
+  return scheduleTaskAccess(space, task);
 }
 
 /** Someone else's task as a Space admin sees it: what and when, not what it says or did. */
@@ -684,9 +701,7 @@ export function scheduleRoutes(deps: {
     const json = (code: number, value: unknown) => rawJson(code, scrub(value));
     const scoped = deps.forSpace(rc.space);
     const project = async (projectId: string) => scoped.projects.get(projectId);
-    // A task recorded under another Space is foreign even if a project id
-    // happens to resolve here.
-    const inSpace = (task: { spaceId?: string }) => !task.spaceId || task.spaceId === rc.space.spaceId;
+    const inSpace = (task: { spaceId?: string }) => taskInSpace(rc.space, task);
     const accessOf = (task: ScheduleTask) => scheduleTaskAccess(rc.space, task);
     const sessionOf: ThreadSessionReader = deps.threadSession ?? (async (task, sessionId) => {
       try {
@@ -709,8 +724,8 @@ export function scheduleRoutes(deps: {
     /** A task the caller may see; `own` also demands full access (else 403). */
     const allowedTask = async (id: string, need: ScheduleTaskAccess = "own") => {
       const task = deps.schedule.get(id);
-      if (!task || !inSpace(task) || !(await project(task.projectId))) return undefined;
-      const access = accessOf(task);
+      if (!task) return undefined;
+      const access = await agentTaskAccess(rc.space, task, project);
       if (access === "none") return undefined;
       if (need === "own" && access !== "own") {
         json(403, { error: "forbidden", message: "Only the person who owns this agent can change or read it." });
@@ -2318,6 +2333,12 @@ export default function registerPackage(
     },
   });
   host.services.provide(AGENTS_SERVICE, facade);
+  host.services.provide(AGENTS_COMPANION, createAgentsCompanion({
+    schedule: facade,
+    projects: (space) => host.forSpace(space).projects,
+    access: agentTaskAccess,
+    stop: (task) => stopRuns(task),
+  }));
   // ---- integration event sources --------------------------------------------
   const sources = new Map<string, AgentEventSourceDescriptor>();
   const recentIntegration: AgentEvent[] = [];

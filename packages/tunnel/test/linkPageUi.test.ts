@@ -4,6 +4,7 @@ import { register } from "node:module";
 import { Window } from "happy-dom";
 import { GRANT_PROFILE_PRESETS, REMOTE_CAPABILITY, REMOTE_CAPABILITY_VALUES, type TunnelDeviceDto, type TunnelStatusDto } from "@polyth/contracts";
 import { accessLabel, CAPABILITY_GROUPS, withFullAccess } from "../widgets/permissions.ts";
+import type { TunnelWatchesDto } from "../src/watchesDto.ts";
 
 test("permission groups name every grantable capability exactly once", () => {
   const listed = CAPABILITY_GROUPS.flatMap((group) => group.items.map(([id]) => id));
@@ -56,6 +57,8 @@ let serverName = { name: "", fallback: "studio", editable: true };
 // The instance owner's view of teammates; off for everyone else.
 let instanceOwner = false;
 let issued: Array<TunnelDeviceDto & { accountId: string }> = [];
+// Null: a server that cannot connect a watch by itself.
+let watches: TunnelWatchesDto | null = null;
 // The Space the page has open; a test sets it to a joined one.
 let activeSpaceId = "s1";
 const otherSpace = {
@@ -81,6 +84,13 @@ globalThis.fetch = async (input, init) => {
     return json([{ userId: "owner", name: "Olena" }, { userId: "sam", name: "Sam Rivers" }]);
   }
   if (path === "/api/tunnel/devices/issued") return json(issued);
+  if (path === "/api/tunnel/watches") return watches ? json(watches) : json({ error: "not-found" }, 404);
+  if (path === "/api/tunnel/watches/code" && method === "POST") {
+    return json({ code: "01234567", expiresAt: Date.now() + 600_000, address: watches?.address ?? null });
+  }
+  if (path === "/api/tunnel/watches/w1" && method === "DELETE" && watches) {
+    watches = { ...watches, watches: watches.watches.filter((watch) => watch.id !== "w1") };
+  }
   if (path === "/api/tunnel/devices/dev-2/revoke") {
     issued = issued.map((entry) => entry.id === "dev-2" ? { ...entry, revokedAt: 2 } : entry);
   }
@@ -349,4 +359,59 @@ test("no teammates are read in another server's Space", async () => {
   });
   assert.equal(result, null);
   assert.deepEqual(read, ["/api/auth/accounts", "/api/spaces"]);
+});
+
+test("an Apple Watch connects with a code read off the Link page, and is removed there", async () => {
+  const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
+  const { act } = await import("react");
+  const button = (text: string) => [...document.querySelectorAll("button")].find((el) => el.textContent?.trim() === text) ?? null;
+  const dialog = () => document.querySelector(".pkg-tunnel-dialog")?.textContent ?? "";
+  const codesMade = () => requests.filter((entry) => entry.path === "/api/tunnel/watches/code" && entry.method === "POST").length;
+
+  // A server that knows nothing of watches shows no section for them.
+  const older = await mountLinkPage();
+  assert.doesNotMatch(older.host.textContent ?? "", /Apple Watch/);
+  await older.unmount();
+
+  requests.length = 0;
+  watches = {
+    address: "polyth.example.com", codeExpiresAt: null,
+    watches: [
+      { id: "w1", label: "My watch", createdAt: 3 },
+      { id: "p1", label: "Apple Watch", createdAt: 1, lastUsedAt: 2, phone: "Max's iPhone" },
+    ],
+  };
+  const page = await mountLinkPage();
+  const section = () => page.host.querySelector('[data-settings-item="tunnel.watch"]')?.textContent ?? "";
+  assert.match(section(), /Set up by Max's iPhone/);
+  assert.equal([...page.host.querySelectorAll("button")].filter((el) => el.textContent === "Remove").length, 1, "a phone's watch goes with its phone");
+
+  await page.click(button("Connect with a code"));
+  await page.flush();
+  assert.match(dialog(), /polyth\.example\.com/);
+  assert.match(dialog(), /0123 4567/);
+  assert.match(dialog(), /Works once, for another \d+:\d\d\./);
+  await page.click(button("New code"));
+  await page.flush();
+  assert.equal(codesMade(), 2);
+  await page.click(button("Cancel"));
+  await page.flush();
+  assert.ok(requests.some((entry) => entry.path === "/api/tunnel/watches/code" && entry.method === "DELETE"), "a code nobody used stops working");
+
+  await page.click(button("Remove"));
+  await act(async () => { resolveAlert(true); });
+  await page.flush();
+  assert.ok(requests.some((entry) => entry.path === "/api/tunnel/watches/w1" && entry.method === "DELETE"));
+  assert.doesNotMatch(section(), /My watch/);
+  await page.unmount();
+
+  // Without a public address there is nothing to type: say so instead.
+  watches = { address: null, codeExpiresAt: null, watches: [] };
+  const local = await mountLinkPage();
+  await local.click(button("Connect with a code"));
+  await local.flush();
+  assert.match(dialog(), /this server has none/);
+  assert.equal(codesMade(), 2, "no code is made");
+  await local.unmount();
+  watches = null;
 });

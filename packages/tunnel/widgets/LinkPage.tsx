@@ -10,6 +10,7 @@ import { GRANT_PROFILE_PRESETS } from "@polyth/contracts";
 import { ApiError, createApiTransport, type SettingsNavigationTarget, type WebPackageHost } from "@polyth/web-sdk";
 import type { TunnelMessageKey } from "../src/i18n/en.ts";
 import { SERVER_NAME_MAX_CHARS, type TunnelServerNameDto } from "../src/serverName.ts";
+import type { TunnelWatchesDto } from "../src/watchesDto.ts";
 import {
   CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, Toggle,
   useSettingsDocument, type SettingsDocumentSpec, type SettingsSnapshot,
@@ -20,9 +21,11 @@ import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import { copyText } from "../../../apps/web/src/utils.ts";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
 import { applyTunnelStatusToCapability, setPolythLinkCapabilityAvailable } from "./availability.ts";
+import { clock } from "./clock.ts";
 import { createTranslate, type Translate } from "./i18n.ts";
 import { accessLabel, CAPABILITY_GROUPS, hasFullAccess, matchingPreset, PRESETS, withFullAccess } from "./permissions.ts";
 import { loadTeammates, type Teammate } from "./people.ts";
+import { WatchSection } from "./WatchSection.tsx";
 
 const api = createApiTransport({
   fetch: (url, init) => fetch(url, { credentials: "include", ...init }),
@@ -107,8 +110,6 @@ function secondsUntil(value: string | undefined, now: number): number | null {
   if (!Number.isFinite(expires)) return null;
   return Math.max(0, Math.ceil((expires - now) / 1_000));
 }
-
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** A computer cannot scan its own screen, so it takes the invitation as a link. */
 function CopyPairingLink({ link, t }: { link: string; t: Translate }) {
@@ -465,6 +466,8 @@ export default function LinkPage({ host, settingsTarget }: {
   const locale = host?.ui?.locale?.get?.() ?? "en";
   const [status, setStatus] = useState<TunnelStatusDto | null>(null);
   const [devices, setDevices] = useState<TunnelDeviceDto[]>([]);
+  // Null until read, and on a server that cannot connect a watch by itself.
+  const [watches, setWatches] = useState<TunnelWatchesDto | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -505,7 +508,13 @@ export default function LinkPage({ host, settingsTarget }: {
     }
   }, []);
 
+  const refreshWatches = useCallback(async () => {
+    const next = await api.get<TunnelWatchesDto>("/api/tunnel/watches").catch(() => null);
+    setWatches(Array.isArray(next?.watches) ? next : null);
+  }, []);
+
   const reload = useCallback(async () => {
+    void refreshWatches();
     try {
       const [, nextDevices, nextIssued, nextInvitations] = await Promise.all([
         refreshStatus(),
@@ -520,7 +529,7 @@ export default function LinkPage({ host, settingsTarget }: {
     } catch (cause) {
       setError(errorText(cause));
     }
-  }, [refreshStatus]);
+  }, [refreshStatus, refreshWatches]);
 
   useEffect(() => { void reload(); }, [reload]);
   const refreshTeammates = useCallback(async () => {
@@ -589,6 +598,7 @@ export default function LinkPage({ host, settingsTarget }: {
       if (type.startsWith("tunnel/device") || type.startsWith("tunnel/grants") || type.startsWith("tunnel/invitation") || type === "tunnel/identity-rotated") {
         void reload();
       }
+      if (type.startsWith("tunnel/watch")) void refreshWatches();
       if (type === "tunnel/server-name-changed") refreshServerNameDocument();
     };
     socket.addEventListener("message", onMessage);
@@ -596,7 +606,7 @@ export default function LinkPage({ host, settingsTarget }: {
       socket.removeEventListener("message", onMessage);
       socket.close();
     };
-  }, [reload, refreshStatus, t]);
+  }, [reload, refreshStatus, refreshWatches, t]);
 
   useEffect(() => {
     if (!offer?.pairing.id) return;
@@ -844,6 +854,8 @@ export default function LinkPage({ host, settingsTarget }: {
           </ul>
         )}
       </Section>
+
+      {watches && <WatchSection data={watches} onChange={refreshWatches} t={t} locale={locale} />}
 
       {invitations.length > 0 && (
         <Section title={t("tunnel.invitations.title")} hint={t("tunnel.invitations.hint")}>

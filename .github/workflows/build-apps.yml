@@ -12,6 +12,10 @@ on:
         description: iOS simulator app
         type: boolean
         default: false
+      watch_simulator:
+        description: Apple Watch simulator build and screenshots
+        type: boolean
+        default: false
       macos_x64:
         description: macOS DMG - Intel x64
         type: boolean
@@ -171,6 +175,81 @@ jobs:
           retention-days: 5
           path: ${{ runner.temp }}/Polyth-iOS.app.zip
           if-no-files-found: error
+
+  watch:
+    name: Apple Watch screenshots
+    if: inputs.watch_simulator
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Add the watch targets to the Xcode project
+        run: |
+          set -euo pipefail
+          node apps/mobile/scripts/configure-ios-watch.mjs
+          node apps/mobile/scripts/configure-ios-watch-widgets.mjs
+
+      # Xcode resolves the project's packages even for a target that uses none,
+      # and the iOS app's package needs node_modules and the Rust framework.
+      - name: Stub the iOS app's Swift package
+        run: |
+          cat > apps/mobile/ios/App/CapApp-SPM/Package.swift <<'EOF'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(
+              name: "CapApp-SPM",
+              products: [.library(name: "CapApp-SPM", targets: ["CapApp-SPM"])],
+              targets: [.target(name: "CapApp-SPM")]
+          )
+          EOF
+
+      - name: Ensure a watchOS simulator runtime
+        run: |
+          set -euo pipefail
+          if ! xcrun simctl list runtimes | grep '^watchOS' | grep -v unavailable >/dev/null; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+
+      - name: Build the watch app for the simulator
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/polyth-watch"
+          mkdir -p "$WORK"
+          xcodebuild \
+            -project apps/mobile/ios/App/App.xcodeproj \
+            -target PolythWatch \
+            -configuration Debug \
+            -sdk watchsimulator \
+            CODE_SIGNING_ALLOWED=NO \
+            SYMROOT="$WORK/products" \
+            OBJROOT="$WORK/objects" \
+            build 2>&1 | tee "$WORK/xcodebuild.log"
+
+      - name: Take screenshots
+        run: |
+          bash apps/mobile/scripts/watch-screenshots.sh \
+            "$RUNNER_TEMP/polyth-watch/products/Debug-watchsimulator/PolythWatch.app" \
+            "$RUNNER_TEMP/polyth-watch/screens"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: polyth-watch-screens
+          retention-days: 5
+          path: |
+            ${{ runner.temp }}/polyth-watch/screens/*.png
+            ${{ runner.temp }}/polyth-watch/xcodebuild.log
+          if-no-files-found: warn
 
   macos:
     name: macOS DMG (${{ matrix.arch }})
