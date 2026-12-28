@@ -52,7 +52,7 @@ struct ConnectView: View {
             }
             .padding(.horizontal, 6)
         }
-        .backdrop(Theme.accent)
+        .pageStyle(Theme.accent)
         #if DEBUG
         .onAppear { if WatchDemo.screen == "code" { typing = true } }
         #endif
@@ -103,17 +103,11 @@ struct CodePad: View {
                     keys
                 }
             }
-            .backdrop(Theme.accent)
+            .pageStyle(Theme.accent)
             #if DEBUG
             .onAppear { if WatchDemo.screen == "code" { code = "48213" } }
             #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(action: close) { Image(systemName: "xmark").foregroundStyle(.white) }
-                        .tint(Theme.quiet)
-                        .accessibilityLabel(tr("Close"))
-                }
-            }
+            .toolbar { CloseItem(close: close) }
         }
     }
 

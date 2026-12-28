@@ -33,7 +33,7 @@ struct NewChatView: View {
             }
             .padding(.horizontal, 4)
         }
-        .backdrop(Theme.accent)
+        .pageStyle(Theme.accent)
         .navigationTitle(tr("New chat"))
         .bottomBar {
             if let project = app.project {

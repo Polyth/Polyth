@@ -34,13 +34,9 @@ struct VoiceStage: View {
         NavigationStack {
             page
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .backdrop(Theme.violet)
+                .pageStyle(Theme.violet)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(action: close) { Image(systemName: "xmark").foregroundStyle(.white) }
-                            .tint(Theme.quiet)
-                            .accessibilityLabel(tr("Close"))
-                    }
+                    CloseItem(close: close)
                     if model.stage == .listening {
                         ToolbarItem(placement: .topBarTrailing) {
                             TextFieldLink(prompt: Text(tr("Message"))) {

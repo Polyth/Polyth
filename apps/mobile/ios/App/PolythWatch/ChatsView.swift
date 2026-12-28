@@ -17,7 +17,7 @@ struct ChatsView: View {
             section(waiting.isEmpty && home.workingChats.isEmpty ? nil : tr("Recent"), home.recentChats)
         }
         .listSectionSpacing(.compact)
-        .backdrop(Theme.accent)
+        .pageStyle(Theme.accent)
         .navigationTitle(tr("Chats"))
         .bottomBar {
             if home.can.create, !home.projects.isEmpty {

@@ -75,6 +75,19 @@ struct SectionTitle: View {
     }
 }
 
+/// The way out of a page that lies over another one.
+struct CloseItem: ToolbarContent {
+    let close: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(action: close) { Image(systemName: "xmark").foregroundStyle(.white) }
+                .tint(Theme.quiet)
+                .accessibilityLabel(tr("Close"))
+        }
+    }
+}
+
 /// One numbered step of an instruction.
 struct StepLine: View {
     let number: Int

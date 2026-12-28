@@ -35,7 +35,8 @@ struct RequestPage: View {
                 }
                 .padding(.horizontal, 4)
             }
-            .backdrop(Theme.amber)
+            .pageStyle(Theme.amber)
+            .toolbar { CloseItem { dismiss() } }
             .confirmationDialog(tr("Allow this risky action?"), isPresented: $sure, titleVisibility: .visible) {
                 Button(tr("Allow once"), role: .destructive) {
                     app.desk.allow(request, in: chat)

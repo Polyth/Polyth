@@ -24,7 +24,7 @@ struct WholeView: View {
             }
             .padding(.horizontal, 4)
         }
-        .backdrop(Theme.accent)
+        .pageStyle(Theme.accent)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { app.speaker.toggle("whole", blocks.spoken) } label: {

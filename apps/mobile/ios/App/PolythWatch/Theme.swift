@@ -19,7 +19,7 @@ private struct BottomBar<Bar: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .bottom, spacing: 0) { bar.padding(.bottom, 10 - below) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bar.inAppDirection().padding(.bottom, 10 - below) }
             .background {
                 GeometryReader { place in
                     Color.clear.onChange(of: place.safeAreaInsets.bottom, initial: true) { _, now in below = now }
@@ -72,9 +72,16 @@ extension View {
     /// Two buttons side by side: a long word gets smaller instead of breaking.
     func oneLine() -> some View { lineLimit(1).minimumScaleFactor(0.7) }
 
-    /// A soft light of the page's own colour at the top of the black display.
-    func backdrop(_ tint: Color) -> some View {
-        containerBackground(for: .navigation) {
+    /// Reads in the direction of the app's language. The bar at the top keeps
+    /// the watch's own direction, because the clock is there.
+    func inAppDirection() -> some View {
+        environment(\.layoutDirection, WatchLanguage.readsRightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    /// What every page has: a soft light of its own colour at the top of the
+    /// black display, and the app's reading direction.
+    func pageStyle(_ tint: Color) -> some View {
+        inAppDirection().containerBackground(for: .navigation) {
             ZStack {
                 Color.black
                 RadialGradient(

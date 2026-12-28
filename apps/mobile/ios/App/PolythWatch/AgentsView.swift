@@ -17,7 +17,7 @@ struct AgentsView: View {
                     )
             }
         }
-        .backdrop(Theme.violet)
+        .pageStyle(Theme.violet)
         .navigationTitle(tr("Agents"))
     }
 }

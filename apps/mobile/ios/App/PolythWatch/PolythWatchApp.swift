@@ -38,7 +38,6 @@ struct RootView: View {
         // A new language draws every text again.
         .id(app.language)
         .environment(\.locale, WatchLanguage.locale)
-        .environment(\.layoutDirection, WatchLanguage.readsRightToLeft ? .rightToLeft : .leftToRight)
         .environment(\.openURL, OpenURLAction { url in
             if app.navigator.open(url) { return .handled }
             guard url.scheme == "https" || url.scheme == "http" else { return .systemAction }

@@ -67,7 +67,7 @@ struct ChatView: View {
                 if now > before, placed { rest(proxy, animated: true) }
             }
         }
-        .backdrop(requests.isEmpty ? Theme.accent : Theme.amber)
+        .pageStyle(requests.isEmpty ? Theme.accent : Theme.amber)
         .navigationTitle(model.chat?.title ?? "")
         .bottomBar { if requests.isEmpty { bar(floats: true) } }
         .confirmationDialog(model.chat?.title ?? "", isPresented: $more) { actions }
@@ -91,7 +91,7 @@ struct ChatView: View {
             ForEach(letters) { LetterLine(letter: $0) }
             ForEach(model.queued) { QueuedLine(queued: $0) }
             if model.working, requests.isEmpty { working }
-            ForEach(requests) { request in
+            ForEach(requests, id: \.key) { request in
                 RequestAsk(request: request, chat: model.id).card(Theme.amber).id(request.key)
             }
             if !requests.isEmpty { bar(floats: false) }
@@ -272,7 +272,7 @@ struct SentView: View {
                     }
                     .padding(.horizontal, 4)
                 }
-                .backdrop(Theme.accent)
+                .pageStyle(Theme.accent)
             }
         }
         .onChange(of: app.outbox.letter(id)?.chat, initial: true) { _, found in

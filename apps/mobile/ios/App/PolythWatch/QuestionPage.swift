@@ -36,7 +36,8 @@ struct QuestionPage: View {
                 }
                 .padding(.horizontal, 4)
             }
-            .backdrop(Theme.amber)
+            .pageStyle(Theme.amber)
+            .toolbar { CloseItem { dismiss() } }
         }
         .fullScreenCover(item: $speaking) { question in
             VoiceStage(title: tr("Your answer"), words: words[question.id] ?? "", send: tr("Use"), link: app.link) { text, _ in

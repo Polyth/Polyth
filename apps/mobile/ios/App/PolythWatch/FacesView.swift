@@ -20,7 +20,7 @@ struct FacesView: View {
             }
             .padding(.horizontal, 4)
         }
-        .backdrop(Theme.accent)
+        .pageStyle(Theme.accent)
         .navigationTitle(tr("On the watch face"))
     }
 

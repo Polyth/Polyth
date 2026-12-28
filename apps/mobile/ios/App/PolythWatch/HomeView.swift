@@ -32,7 +32,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 4)
         }
-        .backdrop(asks ? Theme.amber : Theme.accent)
+        .pageStyle(asks ? Theme.amber : Theme.accent)
         .navigationTitle("Polyth")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

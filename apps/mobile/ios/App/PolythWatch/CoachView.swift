@@ -28,7 +28,7 @@ struct CoachView: View {
             }
             .padding(.horizontal, 4)
         }
-        .backdrop(Theme.violet)
+        .pageStyle(Theme.violet)
         .navigationTitle(model.day.map { $0.name.isEmpty ? tr("Coach") : $0.name } ?? app.home.coach?.name ?? tr("Coach"))
         .bottomBar {
             TalkBar(to: app.home.can.message ? app.home.coach.map { .coach(name: $0.name) } : nil) {

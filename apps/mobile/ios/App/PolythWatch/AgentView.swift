@@ -33,7 +33,7 @@ struct AgentView: View {
                 if now > before { withAnimation { proxy.scrollTo("top", anchor: .top) } }
             }
         }
-        .backdrop(requests.isEmpty ? Theme.violet : Theme.amber)
+        .pageStyle(requests.isEmpty ? Theme.violet : Theme.amber)
         .navigationTitle(tr("Agent"))
         .bottomBar { if !asks { bar(floats: true) } }
         .confirmationDialog((model.agent ?? row)?.name ?? "", isPresented: $more) { actions }

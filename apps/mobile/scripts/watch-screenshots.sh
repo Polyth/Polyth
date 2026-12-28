@@ -3,8 +3,8 @@
 #   watch-screenshots.sh <PolythWatch.app> <output dir>
 # Space-separated overrides:
 #   WATCH_SCREENS    demo screens (the app's -PolythDemo argument)
-#   WATCH_LANGUAGES  languages; the first one on every device, the others on
-#                    the first device only
+#   WATCH_LANGUAGES  languages of the app's own setting; the first one on every
+#                    device, the others on the first device only
 #   WATCH_DEVICES    device type identifiers, with or without the
 #                    com.apple.CoreSimulator.SimDeviceType. prefix
 set -euo pipefail
@@ -13,7 +13,7 @@ APP="${1:?usage: watch-screenshots.sh <PolythWatch.app> <output dir>}"
 OUT="${2:?usage: watch-screenshots.sh <PolythWatch.app> <output dir>}"
 BUNDLE_ID=com.polyth.mobile.watchkitapp
 TYPE_PREFIX=com.apple.CoreSimulator.SimDeviceType.
-SCREENS="${WATCH_SCREENS:-home home-end needs needs-end question form risky chat reading agents agent agent-end coach coach-end voice newchat chats settings settings-end faces facesneeds faces-end connect code offline}"
+SCREENS="${WATCH_SCREENS:-home home-end needs needs-end question form form-end risky risky-end chat reading agents agent agent-end coach coach-end voice newchat chats settings faces facesneeds faces-end connect code offline offline-end}"
 LANGUAGES="${WATCH_LANGUAGES:-uk en ar}"
 
 [ -d "$APP" ] || { echo "No app at $APP" >&2; exit 1; }
@@ -69,7 +69,7 @@ for device in $DEVICES; do
       shot="$name-$language-$screen"
       # A simulator app is a host process: a dead pid means it crashed.
       if launched="$(xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" \
-          -PolythDemo "$screen" -AppleLanguages "($language)" -AppleLocale "$language")" \
+          -PolythDemo "$screen" -language.own "$language")" \
         && sleep "$wait_seconds" \
         && kill -0 "${launched##* }" 2>/dev/null \
         && xcrun simctl io "$UDID" screenshot --type=png --mask=black "$OUT/$shot.png"; then

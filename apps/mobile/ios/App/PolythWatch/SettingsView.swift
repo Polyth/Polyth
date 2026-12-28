@@ -51,7 +51,7 @@ struct SettingsView: View {
                 Text("Polyth \(version)")
             }
         }
-        .backdrop(Theme.accent)
+        .pageStyle(Theme.accent)
         .navigationTitle(tr("Settings"))
         .confirmationDialog(tr("Disconnect this watch from the server?"), isPresented: $forgetting, titleVisibility: .visible) {
             Button(tr("Disconnect"), role: .destructive) { Task { await app.link.forgetCode() } }
@@ -94,6 +94,7 @@ private struct LanguagePage: View {
             row(nil)
             ForEach(WatchLanguage.all, id: \.self) { row($0) }
         }
+        .pageStyle(Theme.accent)
         .navigationTitle(tr("Language"))
     }
 
