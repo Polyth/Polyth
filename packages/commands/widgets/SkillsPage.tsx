@@ -166,8 +166,9 @@ export default function SkillsPage({ settingsTarget }: { settingsTarget?: Settin
       harnessId: native.harnessId,
       name: native.nativeName,
       scope,
-      ...(scope === "project" && projectId ? { projectId } : {}),
-    }).then(() => reloadAll()).catch((cause: unknown) => setNotice(message(cause))).finally(() => setBusy(null));
+      // The skill may be only in this project, also when it goes to all of them.
+      ...(projectId ? { projectId } : {}),
+    }).catch((cause: unknown) => setNotice(message(cause))).then(() => reloadAll()).finally(() => setBusy(null));
   };
 
   const newScopes = (): CapabilityInstallationScope[] => [

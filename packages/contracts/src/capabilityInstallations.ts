@@ -351,6 +351,8 @@ export interface SkillAdoptInput {
   /** The name that harness matches. */
   name: string;
   scope: CapabilityInstallationScope;
+  /** The project the skill was seen in, for either scope: a harness may have the
+   * skill only there. Required for project scope. */
   projectId?: string;
   replace?: boolean;
 }

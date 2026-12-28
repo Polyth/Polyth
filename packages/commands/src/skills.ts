@@ -40,6 +40,9 @@ export interface StoredSkill extends SkillInstallationDto {
   /** The chat a copy from a project's folder was taken in, when that chat works
    * in a checkout of its own: its files are the source until they are gone. */
   sourceSessionId?: string;
+  /** The project whose folder a Space-wide copy of a harness's skill was taken
+   * from. Absent when the harness has the skill in every project. */
+  sourceProjectId?: string;
   /** Older files: harnesses the skill was withheld from. Read as `reach`;
    * the next change to the skill stores `reach` instead. */
   offHarnesses?: string[];
@@ -65,6 +68,7 @@ export interface SkillCopyInput {
   disallowedTools?: string[];
   origin: SkillOrigin;
   sourceSessionId?: string;
+  sourceProjectId?: string;
   files: readonly SkillBundleFile[];
   /** Replace a different skill that already holds the name. */
   replace?: boolean;
@@ -191,7 +195,7 @@ const reachField = (reach: SkillReachDto): { reach?: SkillReachDto } =>
   sameReach(reach, EVERY_HARNESS) ? {} : { reach };
 /** A skill record as a client sees it: the storage folder stays on the server. */
 const publicSkill = (skill: StoredSkill): SkillInstallationDto => {
-  const { bundleHash: _bundleHash, sourceSessionId: _source, offHarnesses: _legacy, reach: _reach, ...rest } = skill;
+  const { bundleHash: _bundleHash, sourceSessionId: _source, sourceProjectId: _project, offHarnesses: _legacy, reach: _reach, ...rest } = skill;
   return { ...rest, ...reachField(skillReach(skill)) };
 };
 /** A stored record keeps one form of its reach. */
@@ -386,7 +390,8 @@ export function createSkillService(opts: {
       const index = doc.skills.findIndex((skill) => skill.name === input.name && skill.projectId === owner);
       return { owner, index, current: doc.skills[index] };
     });
-    if (!input.replace && places.some(({ current }) => current && !sameOrigin(current.origin, input.origin))) {
+    if (!input.replace && places.some(({ current }) => current
+      && !(sameOrigin(current.origin, input.origin) && current.sourceProjectId === input.sourceProjectId))) {
       throw Object.assign(error("conflict", `a different skill named ${input.name} is already here`), { reason: "name-taken" });
     }
     const bundleHash = writeBundle(bundleRoot(space), input.files);
@@ -400,6 +405,7 @@ export function createSkillService(opts: {
         revision: (current?.revision ?? 0) + 1,
         origin: input.origin,
         ...(input.sourceSessionId ? { sourceSessionId: input.sourceSessionId } : {}),
+        ...(input.sourceProjectId ? { sourceProjectId: input.sourceProjectId } : {}),
         bundle: { files: input.files.length, bytes: input.files.reduce((sum, item) => sum + item.bytes.length, 0) },
         bundleHash,
         ...(current ? storedReach(current) : reach),
@@ -497,6 +503,7 @@ export function createSkillService(opts: {
         ...(current ? {
           ...(current.origin ? { origin: current.origin } : {}),
           ...(current.sourceSessionId ? { sourceSessionId: current.sourceSessionId } : {}),
+          ...(current.sourceProjectId ? { sourceProjectId: current.sourceProjectId } : {}),
           ...(current.bundle ? { bundle: current.bundle } : {}),
           ...(current.bundleHash ? { bundleHash: current.bundleHash } : {}),
           ...storedReach(current),

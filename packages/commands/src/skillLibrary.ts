@@ -30,7 +30,7 @@ import type {
   SkillReachInput,
 } from "@polyth/contracts/capability-installations";
 import { harnessFamilyOf } from "@polyth/contracts";
-import { parseSkillFile, skillDescription, skillListField, skillTextField } from "@polyth/harness-runtime/native-skills";
+import { parseSkillFile, skillListField, skillTextField } from "@polyth/harness-runtime/native-skills";
 import { humanizeSkillName, type SkillCatalog } from "./skillCatalog.ts";
 import { applyReachPatch, skillReach, type ReachPatch } from "./skillReach.ts";
 import {
@@ -128,6 +128,15 @@ function readInside(dir: string, path: string): SkillFilePreviewDto {
   return previewFile(path, readFileSync(target), executable);
 }
 
+/** What a skill with no description says it is for: its first line of text. */
+const firstLineOf = (body: string): string | undefined =>
+  body.split("\n").map((line) => line.replace(/^[#>*\-\s]+/, "").trim()).find((line) => /[\p{L}\p{N}]/u.test(line));
+
+/** The name a copy goes by. A plugin's namespace means nothing to the other
+ * harnesses, and a folder may be named in a way Polyth's own skills are not. */
+const copyName = (nativeName: string): string =>
+  nativeName.slice(nativeName.lastIndexOf(":") + 1).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 64).replace(/^-+|-+$/g, "");
+
 const withoutInstructions = (skill: SkillInstallationDto): Omit<SkillInstallationDto, "instructions"> => {
   const { instructions: _instructions, ...rest } = skill;
   return rest;
@@ -217,10 +226,27 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
     return byName;
   };
 
-  const harnessOriginChanged = async (skill: StoredSkill, context: HarnessContext): Promise<boolean> => {
+  /** One harness's folder of a skill. `ofProject`: only this project has it. */
+  const locateIn = async (
+    provider: HarnessProvider | undefined,
+    space: SpaceContext,
+    context: HarnessContext,
+    name: string,
+  ): Promise<{ provider: HarnessProvider; dir: string; ofProject: boolean } | undefined> => {
+    const dir = await provider?.skills?.locate?.(context, name);
+    if (!provider || !dir) return undefined;
+    if (context.projectId === "__default__") return { provider, dir, ofProject: false };
+    const everywhere = await provider.skills?.locate?.(await contextOf(space, undefined), name);
+    return { provider, dir, ofProject: everywhere !== dir };
+  };
+
+  /** Looks where the copy was taken, not in the project it is being viewed from. */
+  const harnessOriginChanged = async (space: SpaceContext, skill: StoredSkill): Promise<boolean> => {
     if (skill.origin?.kind !== "harness") return false;
     try {
-      const dir = await deps.registry()?.get(skill.origin.harnessId)?.skills?.locate?.(context, skill.origin.nativeName);
+      const context = await contextOf(space, skill.sourceProjectId ?? skill.projectId);
+      const found = await locateIn(deps.registry()?.get(skill.origin.harnessId), space, context, skill.origin.nativeName);
+      const dir = found && (!skill.sourceProjectId || found.ofProject) ? found.dir : undefined;
       return dir ? bundleContentHash(await readFolderBundle(dir)) !== skill.origin.contentHash : false;
     } catch {
       return false;
@@ -289,20 +315,20 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
       const state = deps.catalog.originState(space, skill);
       if (state.catalogId) entry.catalogId = state.catalogId;
       if (state.avatar) entry.avatar = state.avatar;
-      if (state.updateAvailable || await harnessOriginChanged(skill, context) || await deps.folders.changed(space, skill)) {
+      if (state.updateAvailable || await harnessOriginChanged(space, skill) || await deps.folders.changed(space, skill)) {
         entry.updateAvailable = true;
       }
     }));
 
     // A plugin's skill is `plugin:skill` to its harness and plain `skill` once
-    // copied; those are one skill, and one row.
+    // copied; those are one skill, and one row, in every harness that has it.
     const copiedAs = new Map([...managed.values()].flatMap((skill) =>
-      (skill.origin?.kind === "harness" ? [[`${skill.origin.harnessId}\0${skill.origin.nativeName}`, skill.name]] : []) as Array<[string, string]>));
+      (skill.origin?.kind === "harness" ? [[skill.origin.nativeName, skill.name]] : []) as Array<[string, string]>));
     added.forEach(({ provider }, index) => {
       const list = lists[index];
       if (!list?.supported) return;
       for (const skill of list.skills) {
-        const entry = entryFor(copiedAs.get(`${provider.descriptor.id}\0${skill.name}`) ?? skill.name);
+        const entry = entryFor(copiedAs.get(skill.name) ?? skill.name);
         if (!entry.description && skill.description) entry.description = skill.description;
         const native: SkillLibraryNativeDto = {
           harnessId: provider.descriptor.id,
@@ -397,33 +423,44 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
       const context = await contextOf(space, input.projectId);
       const provider = deps.registry()?.get(input.harnessId);
       if (!provider || !visible(provider)) throw fail("not-found", "harness not found");
-      const dir = await provider.skills?.locate?.(context, input.name);
-      if (!dir) throw fail("not-found", "this skill has no folder Polyth can copy");
+      let found = await locateIn(provider, space, context, input.name);
+      if (!found) {
+        // The list can be older than the folders. Another harness that has the
+        // skill serves as well, and the next list is read anew.
+        const prefix = `${context.spaceId}\0${context.projectId}\0`;
+        for (const key of nativeCache.keys()) if (key.startsWith(prefix)) nativeCache.delete(key);
+        for (const other of await addedHarnesses(context, visible)) {
+          if (other.provider !== provider) found = await locateIn(other.provider, space, context, input.name);
+          if (found) break;
+        }
+      }
+      if (!found) throw fail("not-found", `The files of ${input.name} are no longer on this computer.`);
+      const { dir } = found;
       const files = await readFolderBundle(dir);
       const main = files.find((file) => file.path === "SKILL.md");
       if (!main) throw fail("invalid-input", "this skill has no instructions");
       const text = main.bytes.toString("utf8");
       const parsed = parseSkillFile(text);
-      const description = skillTextField(parsed, "description") ?? skillDescription(text);
-      if (!description) throw fail("invalid-input", "this skill has no description, so an agent could not tell when to use it");
+      const name = copyName(input.name);
+      const description = skillTextField(parsed, "description") ?? firstLineOf(parsed.body) ?? humanizeSkillName(name);
       const disallowedTools = skillListField(parsed, "disallowed-tools");
       return deps.skills.installCopy(space, input.scope, {
-        // A plugin's namespace means nothing to the other harnesses.
-        name: input.name.includes(":") ? input.name.slice(input.name.lastIndexOf(":") + 1) : input.name,
+        name,
         description: description.length > 1024 ? `${description.slice(0, 1023)}…` : description,
         instructions: parsed.body,
         ...(disallowedTools.length ? { disallowedTools } : {}),
         origin: {
           kind: "harness",
-          harnessId: provider.descriptor.id,
-          harnessName: provider.descriptor.name,
+          harnessId: found.provider.descriptor.id,
+          harnessName: found.provider.descriptor.name,
           nativeName: input.name,
           contentHash: bundleContentHash(files),
           installedAt: now(),
         },
+        ...(input.scope === "space" && found.ofProject ? { sourceProjectId: context.projectId } : {}),
         files,
         ...(input.replace ? { replace: true } : {}),
-      }, input.projectId);
+      }, input.scope === "project" ? input.projectId : undefined);
     },
 
     async setReach(space, input, visible) {
@@ -450,7 +487,8 @@ export function createSkillLibrary(deps: SkillLibraryDeps): SkillLibrary {
       if (!stored?.origin) throw fail("not-found", "this skill has no source to update from");
       if (stored.origin.kind === "catalog") return deps.catalog.update(space, scope, name, projectId);
       if (stored.origin.kind === "project") return deps.folders.update(space, stored);
-      return this.adopt(space, { harnessId: stored.origin.harnessId, name: stored.origin.nativeName, scope, ...(projectId ? { projectId } : {}) }, visible);
+      const source = stored.sourceProjectId ?? stored.projectId;
+      return this.adopt(space, { harnessId: stored.origin.harnessId, name: stored.origin.nativeName, scope, ...(source ? { projectId: source } : {}) }, visible);
     },
   };
 }

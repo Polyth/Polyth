@@ -159,7 +159,7 @@ export function createSkillTools(deps: SkillToolDeps): AgentCapabilityContributi
     if (action === "adopt") {
       const harnessId = text(input.harnessId);
       if (!harnessId || !name) throw fail("invalid-input", "harnessId and name are required");
-      const skill = await deps.library.adopt(space, { harnessId, name, scope, ...(owner ? { projectId: owner } : {}) }, visible);
+      const skill = await deps.library.adopt(space, { harnessId, name, scope, ...(projectId ? { projectId } : {}) }, visible);
       return { output: `Copied ${skill.name} into Polyth. New chats in every harness can use it.` };
     }
     if (action === "update") {

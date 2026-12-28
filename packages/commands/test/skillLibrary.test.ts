@@ -379,3 +379,70 @@ test("a person's role limits what a chat can do on their behalf", async () => {
     (error) => code(error) === "forbidden",
   );
 });
+
+test("a skill only one project has can go to all projects, and stays tied to that project's folder", async () => {
+  const rig = makeRig();
+  const dir = writeSkill(join(rig.projectDir, ".cursor", "skills"), "ps5-games", "Install games.");
+  const adopted = await rig.library.adopt(rig.space, { harnessId: "cursor", name: "ps5-games", scope: "space", projectId: "p1" }, rig.visible);
+  assert.equal(adopted.scope, "space");
+  assert.equal(adopted.projectId, undefined);
+  assert.equal("sourceProjectId" in adopted, false, "the source project stays on the server");
+
+  // Seen from outside the project, it still follows the folder it came from.
+  const row = async () => (await rig.library.list(rig.space, undefined, rig.visible, { fresh: true })).skills.find((skill) => skill.name === "ps5-games")!;
+  assert.equal((await row()).updateAvailable, undefined);
+  writeFileSync(join(dir, "SKILL.md"), "---\nname: ps5-games\ndescription: Better.\n---\nNew words.\n");
+  assert.equal((await row()).updateAvailable, true);
+  assert.equal((await rig.library.update(rig.space, "space", "ps5-games", undefined, rig.visible)).description, "Better.");
+  assert.equal((await row()).updateAvailable, undefined);
+
+  // A same-named skill of the person's own is another skill, not an update.
+  rmSync(dir, { recursive: true });
+  writeSkill(rig.cursorHome, "ps5-games", "Something else.");
+  assert.equal((await row()).updateAvailable, undefined);
+  await assert.rejects(
+    rig.library.adopt(rig.space, { harnessId: "cursor", name: "ps5-games", scope: "space" }, rig.visible),
+    (error) => code(error) === "conflict",
+  );
+});
+
+test("a skill every project has is not tied to the project it was copied from", async () => {
+  const rig = makeRig();
+  writeSkill(rig.claudeHome, "pdf", "PDFs.");
+  await rig.library.adopt(rig.space, { harnessId: "claude", name: "pdf", scope: "space", projectId: "p1" }, rig.visible);
+  assert.equal(rig.skills.listManaged(rig.space)[0]!.sourceProjectId, undefined);
+  await assert.rejects(
+    rig.library.adopt(rig.space, { harnessId: "claude", name: "pdf", scope: "space", projectId: "foreign" }, rig.visible),
+    (error) => code(error) === "not-found",
+  );
+});
+
+test("copying finds the skill in another harness when the named one lost it", async () => {
+  const rig = makeRig();
+  const gone = writeSkill(rig.claudeHome, "review", "Review.");
+  writeSkill(rig.cursorHome, "review", "Review.");
+  await rig.library.list(rig.space, undefined, rig.visible);
+  rmSync(gone, { recursive: true });
+  const adopted = await rig.library.adopt(rig.space, { harnessId: "claude", name: "review", scope: "space" }, rig.visible);
+  assert.equal(adopted.origin?.kind === "harness" && adopted.origin.harnessId, "cursor");
+
+  // Held by no one: the copy fails, and the next list no longer offers it.
+  const last = writeSkill(rig.cursorHome, "last", "Last.");
+  await rig.library.list(rig.space, undefined, rig.visible, { fresh: true });
+  rmSync(last, { recursive: true });
+  await assert.rejects(rig.library.adopt(rig.space, { harnessId: "cursor", name: "last", scope: "space" }, rig.visible), (error) => code(error) === "not-found");
+  assert.equal((await rig.library.list(rig.space, undefined, rig.visible)).skills.some((skill) => skill.name === "last"), false);
+});
+
+test("a skill with an unusual name or no description is put right as it is copied", async () => {
+  const rig = makeRig();
+  for (const home of [rig.claudeHome, rig.cursorHome]) {
+    mkdirSync(join(home, "My_Skill"), { recursive: true });
+    writeFileSync(join(home, "My_Skill", "SKILL.md"), "# Tidy the desk\n\nPut things away.\n");
+  }
+  const adopted = await rig.library.adopt(rig.space, { harnessId: "claude", name: "My_Skill", scope: "space" }, rig.visible);
+  assert.equal(adopted.name, "my-skill");
+  assert.equal(adopted.description, "Tidy the desk");
+  const { skills } = await rig.library.list(rig.space, undefined, rig.visible, { fresh: true });
+  assert.deepEqual(skills.map((skill) => [skill.name, skill.natives.length]), [["my-skill", 2]]);
+});

@@ -423,6 +423,8 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
         setChangedNote(true);
         await load();
       }
+      // Its files are gone: the library behind this page should say so too.
+      if ((cause as { status?: number }).status === 404) await onChanged().catch(() => undefined);
     } finally {
       setBusy("");
     }
@@ -713,7 +715,8 @@ function SkillDetailBody({ target, library, projectId, projectName, onBack, onCh
         harnessId: adoptable.harnessId,
         name: adoptable.nativeName,
         scope: chosenScope,
-        ...(chosenScope === "project" && projectId ? { projectId } : {}),
+        // The skill may be only in this project, also when it goes to all of them.
+        ...(projectId ? { projectId } : {}),
       });
       setJustDone(true);
     });
