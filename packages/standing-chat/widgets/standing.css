@@ -393,6 +393,10 @@
 .standing-dock { position: relative; flex: none; padding-block: var(--space-2) max(var(--space-4), var(--safe-bottom, 0px)); }
 .standing-dock > .standing-column > * + * { margin-block-start: var(--space-2); }
 .standing-dock .ui-dock-card { --dock-card-width: 100%; }
+/* The composer of a chat is as far from the lower edge, the home indicator and the keyboard as it is in a chat. */
+:is(.standing-dock, .matter-dock):has(.thread-composer) { padding-block-end: var(--safe-bottom, 0px); }
+:is(.standing-dock, .matter-dock):has(.thread-composer.composer-mobile) { padding-block-end: max(var(--space-1), var(--safe-bottom, 0px)); }
+body[data-keyboard="open"] :is(.standing-dock, .matter-dock):has(.thread-composer.composer-mobile) { padding-block-end: 0; }
 .standing-compose { position: relative; }
 /* Over the last lines, in the middle: what waits above, what came below. */
 .standing-pills { position: absolute; inset-block-end: 100%; inset-inline: 0; z-index: 2; display: flex; justify-content: center; gap: var(--space-2); padding-inline: var(--standing-inset); pointer-events: none; }

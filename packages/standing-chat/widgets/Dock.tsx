@@ -1,11 +1,13 @@
 // Under the stream: the way to its end, the way back from a jump, what is
 // asked of the person and the field they write in.
+import type { ReactNode } from "react";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import LeanComposer, { type LeanComposerProps } from "../../../apps/web/src/components/LeanComposer.tsx";
+import type { ThreadWordsProps } from "../../../apps/web/src/components/composer/threadWords.ts";
 import QuestionPrompt from "../../../apps/web/src/components/QuestionCards.tsx";
 import SlotHost from "../../../apps/web/src/components/slots/SlotHost.ts";
 import { ArrowDownIcon, ArrowUpIcon, BackIcon, Icon } from "../../../apps/web/src/components/ui/index.ts";
 import { StandingActions } from "./actions.tsx";
+import { StandingComposer } from "./Composer.tsx";
 import type { StandingProps } from "./types.ts";
 
 /** Where the reader is after a jump, and how they get back. */
@@ -18,7 +20,7 @@ export interface StandingAway {
   among?: { number: number; total: number | null; earlier: (() => void) | null; later: (() => void) | null };
 }
 
-export function StandingDock({ latest, news, onLatest, awaited, away, talk, cards, input, entryActions, details }: Pick<StandingProps, "talk" | "cards" | "entryActions" | "details"> & {
+export function StandingDock({ latest, news, onLatest, awaited, away, talk, cards, input, config, entryActions, details }: Pick<StandingProps, "talk" | "cards" | "entryActions" | "details"> & {
   /** The end is out of view and the reader may want it. */
   latest: boolean;
   /** What has come there meanwhile. */
@@ -27,7 +29,9 @@ export function StandingDock({ latest, news, onLatest, awaited, away, talk, card
   /** What waits for the person has left the view above. */
   awaited: { label: string; onGo(): void } | null;
   away: StandingAway | null;
-  input: LeanComposerProps;
+  input: ThreadWordsProps;
+  /** Stands over the words in the composer of a chat. */
+  config: ReactNode;
 }) {
   return (
     <div className="standing-dock">
@@ -64,7 +68,7 @@ export function StandingDock({ latest, news, onLatest, awaited, away, talk, card
         {talk.sessionId && talk.questions.map((question) => <QuestionPrompt key={question.id} m={question} sessionId={talk.sessionId!} />)}
         {cards}
         <div className="standing-compose">
-          <LeanComposer {...input} voice />
+          <StandingComposer {...input} config={config} stop={talk.working ? talk.stop : null} />
           <StandingActions {...(entryActions ? { more: entryActions } : {})} {...(details ? { details } : {})} />
         </div>
       </div>

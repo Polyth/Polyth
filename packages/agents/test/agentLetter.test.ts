@@ -112,11 +112,11 @@ async function page(letterOver: Partial<AgentRunLetterDto> = {}, taskOver: Parti
     container, row, button, writes, server, log, input, versions, task,
     chips: () => [...row().querySelectorAll(".standing-reply")].map((one) => one.textContent),
     letter: () => row().querySelector<HTMLElement>(".agent-letter")!,
-    box: () => container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!,
+    box: () => container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!,
     press: async (name: string, within?: ParentNode) => { const found = button(name, within ?? row()); assert.ok(found, `"${name}" is there`); await act(async () => { found.click(); await delay(120); }); },
     say: async (words: string) => {
-      await act(async () => { type(container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!, words); await delay(0); });
-      await act(async () => { container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(120); });
+      await act(async () => { type(container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!, words); await delay(0); });
+      await act(async () => { container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(120); });
     },
     close: async () => { await act(async () => { root.unmount(); }); container.remove(); },
   };
@@ -155,12 +155,12 @@ test("words for the letter go to the letter alone; when they do not arrive they 
     await view.press("Change");
     assert.ok(view.row().querySelector("[data-aimed]"), "the letter is marked");
     assert.deepEqual(view.chips(), []);
-    assert.match(view.container.querySelector(".lean-composer-chip")!.textContent ?? "", /Change the letter/);
+    assert.match(view.container.querySelector(".standing-compose .composer-mode-chip")!.textContent ?? "", /Change the letter/);
     assert.equal(view.box().placeholder, "What should be different?");
     view.server.refuse = "unavailable";
     await view.say("Shorter, please");
     assert.equal(view.box().value, "Shorter, please", "nothing is lost");
-    assert.ok(view.container.querySelector(".lean-composer-chip"), "and it is still about the letter");
+    assert.ok(view.container.querySelector(".standing-compose .composer-mode-chip"), "and it is still about the letter");
     view.server.refuse = null;
     await view.say("Shorter, please");
     assert.deepEqual(view.writes.at(-1)!.body, { reply: "reject", revise: "Shorter, please" });
@@ -169,7 +169,7 @@ test("words for the letter go to the letter alone; when they do not arrive they 
     assert.equal(view.letter().dataset.state, "rewriting");
     assert.match(view.row().textContent ?? "", /I send the plan/, "its words stay while it is written anew");
     assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Rewriting the letter/);
-    assert.ok(!view.container.querySelector(".lean-composer-chip"), "the next words are for the agent again");
+    assert.ok(!view.container.querySelector(".standing-compose .composer-mode-chip"), "the next words are for the agent again");
     // The agent's new wording takes the place of the old one.
     const next = { ...FIRST, body: "Hello! The plan is attached, please answer by 11:00." };
     view.versions.push({ by: "agent", words: "Shorter, please", at: 3, input: next });
@@ -190,11 +190,11 @@ test("a letter answered elsewhere lets go of the composer", async () => {
   const view = await page();
   try {
     await view.press("Change");
-    assert.ok(view.container.querySelector(".lean-composer-chip"));
+    assert.ok(view.container.querySelector(".standing-compose .composer-mode-chip"));
     view.log("permission/resolved", { requestId: "r1", reply: "reject" });
     const { refreshBackgroundSession } = await import("../../../apps/web/src/init.ts");
     await act(async () => { await refreshBackgroundSession(view.task.history![0]!.sessionId!); await delay(120); });
-    assert.ok(!view.container.querySelector(".lean-composer-chip"));
+    assert.ok(!view.container.querySelector(".standing-compose .composer-mode-chip"));
     assert.ok(!view.row().querySelector("[data-aimed]"));
     assert.deepEqual(view.chips(), []);
   } finally { await view.close(); }

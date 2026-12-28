@@ -225,10 +225,10 @@ test("nobody is asked where a message goes; a clean start is chosen behind the t
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(150); });
-  const chip = () => view.container.querySelector(".lean-composer-chip");
+  const chip = () => view.container.querySelector(".standing-compose .composer-mode-chip");
   const say = async (words: string) => {
-    await act(async () => { typeInto(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!, words); await delay(0); });
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    await act(async () => { typeInto(view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!, words); await delay(0); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
     return writes.filter((write) => write.url.endsWith("/run")).at(-1)!.body;
   };
   assert.equal(chip(), null);
@@ -254,18 +254,19 @@ test("words kept for the next check start nothing, take no files, and wait in th
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(150); });
-  await act(async () => { view.container.querySelector<HTMLButtonElement>(".lean-composer-add")!.click(); await delay(10); });
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".standing-compose .composer-add-trigger")!.click(); await delay(10); });
   await act(async () => { menuLine(/With the next check/).click(); await delay(30); });
-  assert.match(view.container.querySelector(".lean-composer-chip")?.textContent ?? "", /next check/);
-  await act(async () => { view.container.querySelector<HTMLButtonElement>(".lean-composer-add")!.click(); await delay(10); });
-  assert.equal(menuLine(/Add files/).getAttribute("aria-disabled") ?? String((menuLine(/Add files/) as HTMLButtonElement).disabled), "true");
+  assert.match(view.container.querySelector(".standing-compose .composer-mode-chip")?.textContent ?? "", /next check/);
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".standing-compose .composer-add-trigger")!.click(); await delay(10); });
+  assert.equal(menuLine(/Files/).getAttribute("aria-disabled"), "true");
+  assert.match(document.querySelector(".add-menu-attach-note")!.textContent ?? "", /only be sent now/, "and why is said where they are picked");
   await act(async () => { document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await delay(10); });
-  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   await act(async () => { typeInto(box, "Look at the backups too"); await delay(0); });
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(60); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(60); });
   assert.equal(writes.some((write) => write.url.endsWith("/run")), false, "nothing runs now");
   assert.equal(writes.find((write) => /next-wake/.test(write.url))?.body.text, "Look at the backups too");
-  assert.equal(view.container.querySelector(".lean-composer-chip"), null);
+  assert.equal(view.container.querySelector(".standing-compose .composer-mode-chip"), null);
   await view.unmount();
 });
 /** Select a run of text inside one element of the stream, as a mouse drag does. */
@@ -299,7 +300,7 @@ test("text selected in the conversation is quoted into this agent's composer", a
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(150); });
-  const box = () => view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = () => view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   const toolbar = () => [...document.querySelectorAll<HTMLButtonElement>(".selection-menu button")];
   const said = view.container.querySelector(".standing-you .bubble")!;
   assert.match(said.textContent ?? "", /Is the disk fine\?/);
@@ -309,7 +310,7 @@ test("text selected in the conversation is quoted into this agent's composer", a
   assert.match(box().value, /^> disk/);
   assert.equal(document.querySelector(".selection-menu"), null, "the toolbar leaves with the selection");
   await act(async () => { typeInto(box(), `${box().value}\n\nWhat about memory?`); await delay(0); });
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
   const sent = writes.find((write) => write.url.endsWith("/run"))!.body;
   assert.match(String(sent.input), /^> disk/);
   assert.match(String(sent.input), /What about memory\?/);
@@ -336,15 +337,15 @@ test("files pasted into the box are uploaded to the inbox and sent with the word
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
-  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   const file = new window.File(["hello"], "notes.txt", { type: "text/plain" }) as unknown as File;
   const paste = new window.Event("paste", { bubbles: true, cancelable: true }) as unknown as Event & { clipboardData: unknown };
   Object.defineProperty(paste, "clipboardData", { value: { files: [file], getData: () => "" } });
   await act(async () => { box.dispatchEvent(paste); await delay(40); });
   const upload = writes.find((write) => write.url === "/api/files/upload")!;
   assert.match(String(upload.body.path), /^_inbox\/.+-notes\.txt$/);
-  assert.match(view.container.querySelector(".lean-composer .composer-tray")?.textContent ?? "", /notes\.txt/, "the file shows as a pill");
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+  assert.match(view.container.querySelector(".standing-compose .composer-tray")?.textContent ?? "", /notes\.txt/, "the file shows as a pill");
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
   const sent = writes.find((write) => write.url.endsWith("/run"))!;
   const files = sent.body.attachments as Array<{ name: string; path: string; kind: string }>;
   assert.equal(sent.body.input, undefined, "a message may be files alone");
@@ -360,7 +361,7 @@ test("a long paste goes as a text file, so the box never holds more than the age
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
-  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   assert.equal(box.maxLength, 8_000);
   const log = Array.from({ length: 40 }, (_, line) => `line ${line}`).join("\n");
   const paste = new window.Event("paste", { bubbles: true, cancelable: true }) as unknown as Event & { clipboardData: unknown };
@@ -380,14 +381,14 @@ test("the box keeps its draft per agent, and ↑ in an empty box brings back the
   const { host } = fakeHost();
   let view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
-  let box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  let box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   await act(async () => { box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }) as unknown as Event); await delay(0); });
   assert.equal(box.value, "Is the disk fine?");
   await act(async () => { typeInto(box, "Half a thought"); await delay(0); });
   await view.unmount();
   view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(30); });
-  box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   assert.equal(box.value, "Half a thought", "the unsent words wait for the person");
   await view.unmount();
 });
@@ -425,14 +426,14 @@ test("nothing in the box crosses to another agent, and a refused message stays o
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-w" })); await delay(100); });
-  const box = () => container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = () => container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   await act(async () => { typeInto(box(), "Hello A"); await delay(0); });
-  await act(async () => { container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+  await act(async () => { container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
   assert.equal(box().value, "", "the box empties while the server admits it");
 
   await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-x" })); await delay(100); });
   assert.equal(box().value, "");
-  const send = container.querySelector<HTMLButtonElement>(".lean-composer-send")!;
+  const send = container.querySelector<HTMLButtonElement>(".standing-compose .send")!;
   assert.notEqual(send.getAttribute("aria-busy"), "true", "the other agent's send is not shown as in flight here");
 
   await act(async () => { refuse(); await delay(200); });
@@ -482,15 +483,15 @@ test("a message the waiting run cannot carry stays in the stream with why in the
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(100); });
-  const box = () => view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = () => view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   const said = () => [...view.container.querySelectorAll(".standing-you")].map((el) => el.textContent ?? "").join(" ");
   await act(async () => { typeInto(box(), "And the backups?"); await delay(0); });
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(100); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(100); });
   assert.match(view.container.querySelector('.standing-under-line[data-side="you"]')?.textContent ?? "", /not sent/);
   assert.match(said(), /And the backups\?/);
   assert.equal(getState().uiError, "Too much already waits for the next run. Send this once it has started.");
   await act(async () => { typeInto(box(), "And the backups?"); await delay(0); });
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(100); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(100); });
   assert.equal(getState().uiError, "A one-off run of this version waits for the current run. Send your message once it has started.");
   await view.unmount();
 });
@@ -513,13 +514,15 @@ test("while the agent works, its step shows at the end of the stream, a message 
   assert.match(live.textContent ?? "", /journalctl|Shell|Bash/, "the step reads as the chat's live line");
   assert.ok(view.container.querySelector(".standing-mark[data-working]"), "its glyph has the travelling arc");
   assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Working…$/);
-  // Send stays Send while it works: Stop stands where the work is seen, and
-  // words said now wait for the run.
-  const send = view.container.querySelector<HTMLButtonElement>(".lean-composer-send")!;
-  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  // Send is Stop while it works, as in a chat, and Send again for words: said
+  // now, they wait for the run.
+  const compose = view.container.querySelector(".standing-compose")!;
+  assert.equal(compose.querySelector(".composer-stop-primary")?.getAttribute("aria-label"), "Stop the current response");
+  assert.equal(compose.querySelector(".send"), null);
+  const box = compose.querySelector<HTMLTextAreaElement>("textarea")!;
   await act(async () => { typeInto(box, "And the disk?"); await delay(0); });
-  assert.equal(send.disabled, false);
-  assert.equal(send.getAttribute("aria-label"), "Send message");
+  assert.equal(compose.querySelector<HTMLButtonElement>(".send")?.disabled, false);
+  assert.equal(compose.querySelector(".composer-stop-primary"), null);
   await act(async () => { typeInto(box, ""); await delay(0); });
   await act(async () => { [...live.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.getAttribute("aria-label") === "Stop")!.click(); await delay(30); });
   assert.ok(writes.some((write) => write.url.endsWith("/stop")), "Stop in the live line stops the run");

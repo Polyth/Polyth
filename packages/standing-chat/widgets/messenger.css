@@ -10,10 +10,11 @@
   --standing-part: var(--space-3);
 }
 /* ---- one rule for every sign: two sizes, one painted weight, one ink ------- */
-.standing[data-bubbles] :is(.standing-head, .standing-compose, .standing-side) .ui-icon,
+/* The composer of a chat keeps the signs it has in a chat. */
+.standing[data-bubbles] :is(.standing-head, .standing-compose > :where(:not(.thread-composer)), .standing-side) .ui-icon,
 :is(.standing-about:not([data-menu]), .standing-sheet-rows) .ui-icon { inline-size: var(--icon-lg); block-size: var(--icon-lg); stroke-width: 1.8; }
 .standing[data-bubbles] :is(.standing-stream, .standing-pills) .ui-icon { inline-size: var(--icon-sm); block-size: var(--icon-sm); stroke-width: 2; }
-.standing[data-bubbles] :is(.standing-head, .standing-compose) :where(.ui-icon-btn, .standing-view, .mic-btn) { color: var(--text-dim); }
+.standing[data-bubbles] :is(.standing-head, .standing-compose > :where(:not(.thread-composer))) :where(.ui-icon-btn, .standing-view, .mic-btn) { color: var(--text-dim); }
 
 /* ---- the head: the name and its views in one line --------------------------- */
 .standing-head-inner[data-views="icons"] { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0; }

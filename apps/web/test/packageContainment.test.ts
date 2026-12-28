@@ -85,9 +85,10 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "components/AttachmentPills.tsx",
   "components/ImageSizePrompt.tsx",
   // An agent's page writes with Chat's composer parts: the same editor, its
-  // growth, and the file row with its restore slots.
+  // growth, the file row with its restore slots, and the effort beside the model.
   "components/input/AdaptiveTextInput.tsx",
   "components/composer/AttachmentTray.tsx",
+  "components/composer/EffortControl.tsx",
   "composer/attachmentTray.ts",
   "composerAutoGrow.ts",
   // Text selected in a package's conversation (an agent's page) gets Chat's

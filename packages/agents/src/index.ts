@@ -593,9 +593,9 @@ export interface ScheduleTask {
   /** `auto`: the person never picks a conversation; Polyth chooses by time,
    *  context and what a small model said of earlier messages' subjects. */
   conversations?: "auto";
-  /** The person chooses the model and harness in the agent's own composer,
-   *  not only in its settings. Absent = off. */
-  composerRoute?: true;
+  /** The person writes to it in one plain field, without the choice of model
+   *  and harness. Absent = the composer of every chat. */
+  simpleComposer?: true;
   /** Keep-alives sent, newest last (last 24 h). */
   warmPings?: number[];
   /** Frequent checks inside the rolling conversation, or (`light`) beside it. */
@@ -684,7 +684,7 @@ export interface ScheduleTaskInput {
   whenFull?: "new-session" | "compact";
   keepWarm?: "off" | "auto";
   conversations?: AgentConversations;
-  composerRoute?: boolean;
+  simpleComposer?: boolean;
   /** `null` turns the heartbeat off. Validated. */
   heartbeat?: unknown | null;
   /** Replaces the notebook (the person edited it). */
@@ -1466,10 +1466,10 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
     if (input.conversations === "auto") t.conversations = "auto";
     else delete t.conversations;
   }
-  if (input.composerRoute !== undefined) {
-    if (typeof input.composerRoute !== "boolean") throw err("composerRoute must be true or false");
-    if (input.composerRoute) t.composerRoute = true;
-    else delete t.composerRoute;
+  if (input.simpleComposer !== undefined) {
+    if (typeof input.simpleComposer !== "boolean") throw err("simpleComposer must be true or false");
+    if (input.simpleComposer) t.simpleComposer = true;
+    else delete t.simpleComposer;
   }
   if (input.approvals !== undefined) {
     if (input.approvals === null) delete t.approvals;

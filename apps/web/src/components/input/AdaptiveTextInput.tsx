@@ -59,12 +59,16 @@ export interface TextInputHandle {
   element(): HTMLTextAreaElement | null;
 }
 
-interface AdaptiveTextInputProps {
+export interface AdaptiveTextInputProps {
   initialText?: string;
   placeholder?: string;
   rows?: number;
   className?: string;
   disabled?: boolean;
+  /** As on a textarea: typing and pasting stop there, `replaceText` does not. */
+  maxLength?: number;
+  /** What a phone keyboard's Enter is called. */
+  enterKeyHint?: "send" | "enter";
   ariaLabel?: string;
   /** Stable DOM hook for the shared composer focus command. */
   "data-composer-input"?: "";
@@ -112,7 +116,7 @@ interface AdaptiveTextInputProps {
 
 const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(function AdaptiveTextInput(
   {
-    initialText = "", placeholder, rows = 3, className, disabled, ariaLabel,
+    initialText = "", placeholder, rows = 3, className, disabled, maxLength, enterKeyHint, ariaLabel,
     "data-composer-input": dataComposerInput,
     role, ariaAutocomplete, ariaExpanded, ariaControls, ariaActiveDescendant,
     onTextChange, onComposingText, onKeyIntercept, onUnmovedArrow, onPaste, onFocusChange,
@@ -435,6 +439,8 @@ const AdaptiveTextInput = forwardRef<TextInputHandle, AdaptiveTextInputProps>(fu
       rows={rows}
       placeholder={placeholder}
       disabled={disabled}
+      maxLength={maxLength}
+      enterKeyHint={enterKeyHint}
       aria-label={ariaLabel}
       data-composer-input={dataComposerInput}
       {...(role ? { role } : {})}

@@ -7067,6 +7067,35 @@ starts from what this run left. Only the row's mark is red; the words stay
 in the page's ink. A report reached after a continuation or after the
 person redirected the run says so beside its time.
 
+#### The composer on an agent's page
+
+It is the chat's composer (`ThreadComposer.tsx`, chosen in
+`packages/standing-chat/widgets/Composer.tsx`): the same card, places, sizes and
+themes, on a phone the same resting row that opens into the card. Its few own
+rules are in `composerAdaptive.css`; a style that only packages reach is not
+loaded, so it has no sheet of its own. A new rule for the chat's composer is
+written for `.composer`, not for `.composer-chat`, when the agent's should have it.
+
+- **The model line** (`packages/agents/widgets/AgentComposerRoute.tsx`) shows and
+  changes the agent's saved route, the same one as in its settings, so the choice
+  holds for its next wakes too. The effort is there when the chosen model offers
+  one. An agent kept in a repository has no line: its file says the route.
+- **The plus** has the files of the chat's Add menu and the agent's own ways to
+  pass the words on ("With the next check", "As a matter of its own"). The
+  chosen way stands over the words as a chip; Backspace or Escape in an empty
+  field leaves it.
+- **Send is Stop** while the agent works and nothing is written. With words it is
+  Send, and they wait for the run to end; the line that says what the agent is
+  doing keeps a Stop of its own for that time.
+- **A matter's page** has the same composer without the line: a matter goes on
+  with the route it began with.
+
+"Simplified message box" in the agent's settings, under Model (`simpleComposer`,
+absent means the chat's composer), leaves one plain field without that choice:
+`LeanComposer.tsx`, which Personal Coach and packages have too. Its words stand
+between the plus and Send while they fit on one line; more of them take the whole
+width and the buttons go under.
+
 #### Letters of an agent
 
 A letter or an invitation an agent wants to send through Google is one message

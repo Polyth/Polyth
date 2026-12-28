@@ -31,7 +31,7 @@ import { useStore, setUiError } from "../../../apps/web/src/store.ts";
 import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
 import { AgentStandingMark } from "./AgentGlyph.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
-import { AgentRoutePicker } from "./AgentEditor.tsx";
+import AgentComposerRoute from "./AgentComposerRoute.tsx";
 import { routeOfTask } from "./agentModel.ts";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
 import AgentMemoryTab from "./AgentMemoryTab.tsx";
@@ -638,20 +638,19 @@ export default function AgentScreen({
   const projectRoot = project?.path ?? null;
   const field: StandingField = {
     disabled: blocked,
-    // Asked for in the agent's settings. A repository agent's route is written in its file.
-    ...(agent.composerRoute && !repository ? {
-      controls: (
-        <AgentRoutePicker
+    // The composer of every chat, unless the agent's settings ask for a plain field.
+    ...(agent.simpleComposer ? {} : { chat: repository ? {} /* its route is written in its file */ : {
+      config: (
+        <AgentComposerRoute
           key={agent.id}
           projectId={agent.projectId}
-          {...(project?.spaceId ? { spaceId: project.spaceId } : {})}
+          spaceId={project?.spaceId}
           route={routeOfTask(agent)}
-          {...(host ? { host } : {})}
-          direction="up"
+          host={host}
           onChange={(route) => void setAgentRoute(agent, route)}
         />
       ),
-    } : {}),
+    } }),
     menu: { label: tr("agents.way.menu"), entries: [{
       id: "later", icon: ClockIcon, label: tr("agents.way.laterAction"), detail: tr("agents.way.laterDetail"),
       onSelect: () => { setWay({ to: "later" }); },

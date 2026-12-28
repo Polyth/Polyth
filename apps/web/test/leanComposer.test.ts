@@ -81,12 +81,32 @@ test("files go without words; without files an empty field sends nothing", async
   await page.done();
 });
 
-test("the owner's controls stand under the field; without them the card has no row for any", async () => {
-  const bare = await mount();
-  assert.equal(bare.container.querySelector(".lean-composer-controls"), null);
-  await bare.done();
-  const page = await mount({ controls: createElement("button", { type: "button", id: "route" }, "Model") });
-  const line = page.container.querySelector(".lean-composer-line")!;
-  assert.ok(line.nextElementSibling?.querySelector("#route"));
-  await page.done();
+test("words that need more than a line take the whole width, and what stood beside them goes under", async (t) => {
+  // Twenty letters to a line at the one-line width, forty across the card.
+  const area = dom.HTMLTextAreaElement.prototype as unknown as HTMLTextAreaElement;
+  const whole = dom.HTMLElement.prototype.getBoundingClientRect;
+  Object.defineProperty(area, "scrollHeight", { configurable: true, get(this: HTMLTextAreaElement) {
+    return 22 * Math.max(1, Math.ceil(this.value.length / (parseFloat(this.style.width) / 10)));
+  } });
+  dom.HTMLElement.prototype.getBoundingClientRect = function box(this: HTMLElement) {
+    const tall = this.closest("[data-tall]") !== null;
+    return { width: this.matches("textarea") && !tall ? 200 : 400, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0 } as DOMRect;
+  } as unknown as typeof whole;
+  t.after(() => { delete (area as { scrollHeight?: number }).scrollHeight; dom.HTMLElement.prototype.getBoundingClientRect = whole; });
+  const page = await mount();
+  const tall = () => page.container.querySelector(".lean-composer-line")!.hasAttribute("data-tall");
+  const type = (words: string) => act(async () => {
+    page.field().value = words;
+    page.field().dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+  });
+  try {
+    assert.equal(tall(), false, "one line stands between the plus and Send");
+    await type("a".repeat(30));
+    assert.equal(tall(), true);
+    assert.equal(page.field().style.height, "22px", "thirty letters fit one line of the whole width");
+    await type("a".repeat(31));
+    assert.equal(tall(), true, "it is judged by the narrow line, so it does not go back and forth at the edge");
+    await type("a".repeat(12));
+    assert.equal(tall(), false);
+  } finally { await page.done(); }
 });

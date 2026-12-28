@@ -1,7 +1,7 @@
 // Files on a message, for a composer that keeps its own draft: picked, pasted
 // or dropped, sized when they are pictures, stored in the project's inbox and
 // shown as the chat's own row. The owner holds the list; this holds the way in.
-import { useEffect, useRef, useState, type ClipboardEvent, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ClipboardEvent, type Dispatch, type ReactNode, type Ref, type RefObject, type SetStateAction } from "react";
 import type { AttachmentRef } from "@polyth/contracts";
 import { tr } from "../../i18n/index.ts";
 import { setUiError } from "../../store.ts";
@@ -9,7 +9,6 @@ import { getUiSettings } from "../../uiPrefs.ts";
 import { isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, uploadInboxFile } from "../../attachments.ts";
 import { useAttachmentTray } from "../../composer/attachmentTray.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "../ImageSizePrompt.tsx";
-import { AttachmentIcon, IconButton, PlusIcon, Spinner, type MenuAction } from "../ui/index.ts";
 import AttachmentTray from "./AttachmentTray.tsx";
 
 export interface ComposerFilesOptions {
@@ -22,30 +21,66 @@ export interface ComposerFilesOptions {
   dropOn?: RefObject<HTMLElement | null>;
 }
 
+/** A hidden file picker behind Add. Memoized: React re-applies an input's
+ *  `type` and `name` attributes whenever it renders, and the composer renders
+ *  on every keystroke; each such write restyled `:has()` subjects shell-wide.
+ *  `capture` opens the camera directly in mobile browsers and the native shell. */
+export const ComposerFileInput = memo(function ComposerFileInput({ inputRef, onFiles, accept, capture }: {
+  inputRef: Ref<HTMLInputElement>;
+  onFiles: (files: File[]) => void;
+  accept?: string;
+  capture?: "environment";
+}) {
+  return (
+    <input
+      ref={inputRef}
+      type="file"
+      multiple={!capture}
+      {...(accept ? { accept } : {})}
+      {...(capture ? { capture } : {})}
+      hidden
+      onChange={(e) => {
+        const files = Array.from(e.currentTarget.files ?? []);
+        e.currentTarget.value = "";
+        onFiles(files);
+      }}
+    />
+  );
+});
+
 const NONE: AttachmentRef[] = [];
 
-export function useComposerFiles(files: ComposerFilesOptions | undefined): {
+/** Where the files come from: the picker, the photos or the camera itself. */
+export type ComposerFileSource = "files" | "photos" | "camera";
+
+/** `card`: the row of files opens and closes in place. Off while the composer
+ *  rests as one line: the first file then opens the whole card. */
+export function useComposerFiles(files: ComposerFilesOptions | undefined, card = true): {
   /** A file is still on its way: sending waits. */
   busy: boolean;
-  attach(picked: readonly File[]): void;
+  /** The message holds as many as it may. */
+  full: boolean;
+  /** Why it takes none now, that included; in the reader's words. */
+  off: string | undefined;
+  /** The row of files is open: they stand in it, or one just taken off can come back. */
+  open: boolean;
   onPaste(event: ClipboardEvent): void;
-  /** Above the field: the question about a picture's size, the files. */
-  row: ReactNode;
-  /** The button that picks them; `input` has to stand beside it. */
-  add: ReactNode;
-  input: ReactNode;
-  /** The same as a line of a menu. */
-  entry: MenuAction;
+  /** Let the person choose some; `inputs` have to stand in the composer. */
+  pick(source: ComposerFileSource): void;
+  inputs: ReactNode;
+  /** The question about a picture's size, and the row of files. */
+  question: ReactNode;
+  tray: ReactNode;
 } {
   const value = files?.value ?? NONE;
   const scope = files?.projectId ?? "";
   const [uploading, setUploading] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
+  const inputs = { files: useRef<HTMLInputElement>(null), photos: useRef<HTMLInputElement>(null), camera: useRef<HTMLInputElement>(null) };
   const here = useRef(scope);
   here.current = scope;
   useEffect(() => () => { here.current = ""; }, []);
   const choice = useImageSizeChoice({ scopeKey: scope, onScopeChanged: () => setUiError(tr("composer.attachmentContextChanged")) });
-  const tray = useAttachmentTray(value, scope, true);
+  const tray = useAttachmentTray(value, scope, card);
   const full = value.length + uploading >= MAX_PENDING_ATTACHMENTS;
 
   const attach = (picked: readonly File[]): void => {
@@ -63,9 +98,10 @@ export function useComposerFiles(files: ComposerFilesOptions | undefined): {
       },
     })));
   };
+  const latest = useRef(attach);
+  latest.current = attach;
+  const take = useCallback((picked: readonly File[]) => { if (picked.length) latest.current(picked); }, []);
 
-  const drop = useRef(attach);
-  drop.current = attach;
   const dropOn = files?.dropOn;
   useEffect(() => {
     const place = dropOn?.current;
@@ -81,17 +117,19 @@ export function useComposerFiles(files: ComposerFilesOptions | undefined): {
       if (event.type !== "drop") return;
       show(false);
       const dropped = [...(event.dataTransfer?.files ?? [])];
-      if (dropped.length) drop.current(dropped);
+      take(dropped);
     };
     const kinds = ["dragenter", "dragover", "dragleave", "drop"] as const;
     for (const kind of kinds) place.addEventListener(kind, over);
     return () => { show(false); for (const kind of kinds) place.removeEventListener(kind, over); };
-  }, [dropOn]);
+  }, [dropOn, take]);
 
   const removed = new Map(tray.slots.flatMap((slot) => (slot.removed ? [[slot.attachment.id, slot.removed] as const] : [])));
   return {
     busy: uploading > 0,
-    attach,
+    full,
+    off: files?.off ?? (full ? tr("attachments.atMostValueAttachmentsPerMessage", { count: MAX_PENDING_ATTACHMENTS }) : undefined),
+    open: tray.slots.length > 0,
     onPaste(event) {
       if (!files) return;
       const pasted = [...(event.clipboardData?.files ?? [])];
@@ -103,44 +141,34 @@ export function useComposerFiles(files: ComposerFilesOptions | undefined): {
       event.preventDefault();
       attach(pasted);
     },
-    row: files && (
+    pick: (source) => inputs[source].current?.click(),
+    inputs: files && (
       <>
-        <ImageSizePrompt choice={choice} />
-        {tray.slots.length > 0 && (
-          <AttachmentTray
-            tray={tray}
-            attachments={tray.slots.map((slot) => slot.attachment)}
-            removed={removed}
-            onRemove={(id, width) => {
-              const attachment = value.find((candidate) => candidate.id === id);
-              if (!attachment) return;
-              tray.remove(attachment, width);
-              files.onChange((now) => now.filter((item) => item.id !== id));
-            }}
-            onRestore={(id) => {
-              tray.restore(id, (attachment, index) => {
-                if (full) return false;
-                files.onChange((now) => [...now.slice(0, index), attachment, ...now.slice(index)]);
-                return true;
-              });
-            }}
-          />
-        )}
+        <ComposerFileInput inputRef={inputs.files} onFiles={take} />
+        <ComposerFileInput inputRef={inputs.photos} onFiles={take} accept="image/*" />
+        <ComposerFileInput inputRef={inputs.camera} onFiles={take} accept="image/*" capture="environment" />
       </>
     ),
-    input: files && (
-      <input
-        ref={input} type="file" multiple hidden
-        onChange={(event) => {
-          const picked = [...(event.currentTarget.files ?? [])];
-          event.currentTarget.value = "";
-          if (picked.length) attach(picked);
+    question: files && <ImageSizePrompt choice={choice} />,
+    tray: files && tray.slots.length > 0 && (
+      <AttachmentTray
+        tray={tray}
+        attachments={tray.slots.map((slot) => slot.attachment)}
+        removed={removed}
+        onRemove={(id, width) => {
+          const attachment = value.find((candidate) => candidate.id === id);
+          if (!attachment) return;
+          tray.remove(attachment, width);
+          files.onChange((now) => now.filter((item) => item.id !== id));
+        }}
+        onRestore={(id) => {
+          tray.restore(id, (attachment, index) => {
+            if (full) return false;
+            files.onChange((now) => [...now.slice(0, index), attachment, ...now.slice(index)]);
+            return true;
+          });
         }}
       />
     ),
-    add: files && (uploading > 0
-      ? <span className="lean-composer-busy" role="status"><Spinner size="sm" label={tr("composer.addFiles")} /></span>
-      : <IconButton className="lean-composer-add" size="lg" icon={PlusIcon} label={tr("composer.addFiles")} disabled={full} onClick={() => input.current?.click()} />),
-    entry: { id: "files", label: tr("composer.addFiles"), icon: AttachmentIcon, disabled: full || !!files?.off, onSelect: () => input.current?.click(), ...(files?.off ? { detail: files.off } : {}) },
   };
 }

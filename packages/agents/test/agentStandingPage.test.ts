@@ -393,11 +393,11 @@ test("useful only fills; not useful asks in the stream and a typed answer is the
     assert.ok(turnWith(view.container, "What should change?"), "it asks in its own bubble");
     const offered = () => [...view.container.querySelectorAll<HTMLButtonElement>(".standing-reply")];
     assert.deepEqual(offered().map((button) => button.textContent), ["Shorter", "Only when there’s news", "Less often", "Nothing"]);
-    assert.match(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!.placeholder, /Say what should change/);
+    assert.match(view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!.placeholder, /Say what should change/);
 
-    const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
     await act(async () => { typeInto(box, "Send only when stock runs out"); await delay(0); });
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(80); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(80); });
     assert.equal(writes.some((write) => write.url.endsWith("/run")), false, "the note starts no run");
     const noteWrite = writes.filter((write) => write.url.endsWith("/runs/r2/feedback")).at(-1)!;
     assert.deepEqual(noteWrite.body, { verdict: "down", note: "Send only when stock runs out" });
@@ -482,7 +482,7 @@ test("what it asks is answered where it asked: a failed answer keeps its words, 
     assert.match(bubbles[0]!, /^Needs your OKApprove the letter to the potteryI ask for the deposit back\./, "a yes stands under the very thing it agrees to");
     assert.equal(bubbles[1], bubbles[0]);
     assert.match(bubbles[2]!, /^Needs youRotate the shop key/);
-    assert.match(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!.placeholder, /own words/, "own words answer it too");
+    assert.match(view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!.placeholder, /own words/, "own words answer it too");
 
     await act(async () => { buttonNamed(block(), "Go ahead")!.click(); await delay(100); });
     assert.deepEqual(said(view.container), ["Go ahead"], "the pressed answer stands as the person's words");
@@ -690,10 +690,10 @@ test("a permission is asked in the talk with its answers; typed words never stan
     assert.match(request().querySelector(".standing-command")!.textContent ?? "", /npm run report/, "it says word for word what it would do");
     assert.match(request().textContent ?? "", /it will be declined/, "and what comes of silence");
     assert.deepEqual([...request().querySelectorAll(".standing-reply")].map((button) => button.textContent), ["Allow once", "Always allow", "No"]);
-    const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
     assert.doesNotMatch(box.placeholder, /own words/, "the composer does not offer to answer it");
     await act(async () => { typeInto(box, "yes, allow it"); await delay(0); });
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(80); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(80); });
     assert.equal(writes.some((write) => /permission/.test(write.url)), false, "typed words answer no permission");
     await act(async () => { buttonNamed(request(), "Allow once")!.click(); await delay(60); });
     const answered = writes.find((write) => /permission/.test(write.url))!;
@@ -784,7 +784,7 @@ test("paused, draft and first days show their own end states; an agent of the re
     assert.match(view.container.querySelector(".standing-said")?.textContent ?? "", /Watches prices every morning\./);
     const replies = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-reply")];
     assert.equal(replies.length, 2, "a first day offers two replies");
-    const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
     await act(async () => { replies[0]!.click(); await delay(80); });
     assert.match(String(writes.find((write) => write.url.endsWith("/run"))?.body.input ?? ""), /Check now/);
     assert.equal(box.value, "");
@@ -1051,13 +1051,13 @@ test("the composer keeps a note for the next wake and dropped files land in it",
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(180); });
   try {
-    const add = view.container.querySelector<HTMLButtonElement>(".lean-composer-add")!;
+    const add = view.container.querySelector<HTMLButtonElement>(".standing-compose .composer-add-trigger")!;
     await act(async () => { add.click(); await delay(10); });
     const later = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /With the next check/.test(item.textContent ?? ""))!;
     await act(async () => { later.click(); await delay(10); });
-    const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
     await act(async () => { typeInto(box, "Check the supplier"); await delay(0); });
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(80); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(80); });
     assert.deepEqual(writes.find((write) => write.url.endsWith("/next-wake"))!.body, { text: "Check the supplier" });
     assert.equal(writes.some((write) => write.url.endsWith("/run")), false, "a note for the next wake is not a message");
     const note = view.container.querySelector(".standing-waits")!;
@@ -1074,7 +1074,7 @@ test("the composer keeps a note for the next wake and dropped files land in it",
     const screen = view.container.querySelector(".standing")!;
     await act(async () => { screen.dispatchEvent(drag); await delay(0); screen.dispatchEvent(drop); await delay(80); });
     assert.ok(writes.some((write) => write.url === "/api/files/upload"), "the dropped file uploads into the composer");
-    assert.match(view.container.querySelector(".lean-composer")?.textContent ?? "", /notes\.txt/);
+    assert.match(view.container.querySelector(".standing-compose form")?.textContent ?? "", /notes\.txt/);
   } finally { await view.unmount(); }
 });
 

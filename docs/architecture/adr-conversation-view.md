@@ -60,6 +60,15 @@ packages as `ui.components.Composer`), so it looks like the chat's in every them
 those into a session-scoped composer is a separate change; this seam's contract
 does not need to change for it.
 
+A thread of this repository that keeps its own words can have the look and the
+hand of the chat's composer without being the active chat: `ThreadComposer.tsx`
+is built from the chat's own parts under its own class names (the card, the line
+of the model, the growing field, the Add menu, the phone's resting row, Send and
+Stop), so what shapes one shapes both. An agent's conversation has it. It leaves
+out what is about the active chat: its queue, modes, shell, `/`, `@` and `#`,
+prompt history, context gauge and the package buttons on its rail. `LeanComposer`
+and `ThreadComposer` share one set of rules for the words (`threadWords.ts`).
+
 ## Standing conversations
 
 A standing conversation is one counterpart that does not end: a coach, an agent,
@@ -120,6 +129,14 @@ in the talk each time they looked how something was done.
 What the agent asks stands where it was said, as its message, with the answers on
 the person's side. Nothing docks above the field, so the newest thing on the page
 is always the last thing said.
+
+The field is the chat's composer, with the agent's saved model, harness and
+effort over the words. It began as one plain line and that choice was an option;
+the person met two composers in one product, and the plain one squeezed a long
+message between its buttons. Now it is the other way round: a plain field is what
+an agent's settings may ask for (`simpleComposer`, under Model). An agent kept in
+a repository has the chat's composer without that line, because its route is
+written in its file.
 
 A letter is changed in two ways that are never mixed: words for the agent
 ("Change", which aims the field at that letter and leaves no message behind) and

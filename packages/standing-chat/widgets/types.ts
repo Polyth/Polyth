@@ -4,7 +4,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { AttachmentRef } from "@polyth/contracts";
 import type { StandingEntryDto, StandingHitDto } from "@polyth/contracts/standing";
-import type { LeanComposerProps } from "../../../apps/web/src/components/LeanComposer.tsx";
+import type { ThreadWordsProps } from "../../../apps/web/src/components/composer/threadWords.ts";
 import type { ResultView } from "./matters/views.tsx";
 import type { LucideIcon, MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
 import type { StandingStance } from "../src/rhythm.ts";
@@ -106,7 +106,10 @@ export interface StandingSending {
 }
 
 /** What the owner adds to the field; the rest of it is the same for every counterpart. */
-export interface StandingField extends Pick<LeanComposerProps, "menu" | "chip" | "controls" | "lastSent" | "disabled"> {
+export interface StandingField extends Pick<ThreadWordsProps, "menu" | "chip" | "lastSent" | "disabled"> {
+  /** The field is the composer of an ordinary chat, on the page of a matter too; one plain field without this.
+   *  `config` stands over the words, where a chat says which model answers. */
+  chat?: { config?: ReactNode };
   /** Called as the words go out: how, when it is not the usual way. */
   take?(text: string, attachments: readonly AttachmentRef[]): StandingSending | undefined;
 }

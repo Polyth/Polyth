@@ -944,8 +944,9 @@ export interface AgentFieldsDto {
    *  and a small-model topic check); the person never picks one. Absent =
    *  manual. */
   conversations?: "manual" | "auto";
-  /** The model and harness can be chosen in the agent's own composer. Absent = off. */
-  composerRoute?: boolean;
+  /** The person writes to it in one plain field, without the choice of model
+   *  and harness. Absent = the composer of every chat. */
+  simpleComposer?: boolean;
   warmPings?: number[];
   heartbeat?: AgentHeartbeatDto;
   /** Durable notes the agent keeps; the person may edit them. */

@@ -69,6 +69,8 @@ export interface StandingContextValue {
   bubbles: boolean;
   /** Everything about an entry opens on a surface of its own (press.ts). */
   detailed: boolean;
+  /** The person writes in the composer of an ordinary chat (`StandingField.chat`). */
+  chatField: boolean;
 }
 
 const StandingContext = createContext<StandingContextValue | null>(null);

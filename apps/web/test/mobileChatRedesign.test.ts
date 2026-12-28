@@ -41,6 +41,11 @@ import {
 import { defaultModelPrefs, reorderFavorite } from "@polyth/models";
 
 const read = (rel: string) => readFile(new URL(rel, import.meta.url), "utf8");
+/** The composer with what it shares with the one of a thread that keeps its own
+ *  words (ThreadComposer): its states, its growth and how a touch ends it. */
+const readComposer = async () => (await Promise.all(
+  ["components/Composer.tsx", "composerLayout.ts", "composerAutoGrow.ts", "composer/composerTouch.ts"].map((file) => read(`../src/${file}`)),
+)).join("\n");
 const prefs = (patch: Partial<StarterPrefs> = {}): StarterPrefs =>
   ({ shared: false, pinned: [], hidden: [], recents: [], custom: [], ...patch });
 
@@ -384,7 +389,7 @@ test("sheets escape their ancestors: portal, top-most Escape, contained focus", 
   );
   assert.ok(sheet.includes("event.detail > 0"), "keyboard-generated clicks are never swallowed");
 
-  const composer = await read("../src/components/Composer.tsx");
+  const composer = await readComposer();
   assert.ok(
     composer.includes('target?.closest?.(".sheet-backdrop")'),
     "a press inside a portalled sheet is still composer interaction",
@@ -423,7 +428,7 @@ test("session edited-file labels stay collapsed until the user opens the dock", 
 });
 
 test("the composer is adaptive, with one primary action at a time", async () => {
-  const composer = await read("../src/components/Composer.tsx");
+  const composer = await readComposer();
   assert.ok(composer.includes("composer-collapsed"), "an idle phone composer is compact");
   assert.ok(composer.includes("composer-expanded"), "focus expands it");
   assert.ok(composer.includes("composer-input-active"), "textarea focus is exposed for keyboard-safe shell CSS");
@@ -493,7 +498,7 @@ test("the composer is adaptive, with one primary action at a time", async () => 
 });
 
 test("phone execution controls live behind the model picker with harness tabs", async () => {
-  const composer = await read("../src/components/Composer.tsx");
+  const composer = await readComposer();
   const harnessPicker = await read("../../../packages/harness-runtime/widgets/runtime.tsx");
   const modelPicker = await read("../../../packages/models/widgets/ModelPicker.tsx");
   const modelStyles = await read("../../../packages/models/widgets/model-picker-styles.css");

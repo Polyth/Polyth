@@ -1,6 +1,6 @@
 import {
-  Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore,
-  type ClipboardEvent, type CSSProperties, type Ref, type KeyboardEvent, type PointerEvent, type ReactNode,
+  Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore,
+  type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode,
 } from "react";
 import { reportComposerDraft } from "@polyth/web-sdk/answer-later";
 import {
@@ -127,8 +127,9 @@ const setNewChatError = (message: string, error: unknown): void =>
 import { newChatProjects, useProjectNavigatorVersion } from "../projectNavigator.ts";
 import { useRecentlyActiveProjects } from "../projectRecency.ts";
 import { retryAfterReconnect } from "../retryAfterReconnect.ts";
-import { composerLayoutState } from "../composerLayout.ts";
-import { applyComposerEditorHeight, measureComposerEditor } from "../composerAutoGrow.ts";
+import { composerLayoutState, composerStateClass } from "../composerLayout.ts";
+import { fitComposerEditor } from "../composerAutoGrow.ts";
+import { commitComposingWord, useComposerDisengage } from "../composer/composerTouch.ts";
 import { useComposerMorph } from "../composerMorph.ts";
 import { useAttachmentTray } from "../composer/attachmentTray.ts";
 import {
@@ -198,6 +199,7 @@ import RestoreLine from "./composer/RestoreLine.tsx";
 import EffortControl from "./composer/EffortControl.tsx";
 import ModelControl from "./composer/ModelControl.tsx";
 import AttachmentTray from "./composer/AttachmentTray.tsx";
+import { ComposerFileInput } from "./composer/ComposerFiles.tsx";
 import ComposerContextPie from "./composer/ComposerContextPie.tsx";
 import ChatMemoryReminder from "./ChatMemoryReminder.tsx";
 import { chatMemoryState, modelSwitchOverflow } from "../chatMemory.ts";
@@ -283,7 +285,7 @@ import {
   updateDraftExecutionConfig,
   writeDraftExecutionConfig,
 } from "../executionDraft.ts";
-import { FOCUS_TAKING_ENTRY, useViewportMetrics } from "../mobileViewport.ts";
+import { useViewportMetrics } from "../mobileViewport.ts";
 import { getLocale, tr } from "../i18n/index.ts";
 import SessionContextBar, {
   type ContextChoice,
@@ -980,33 +982,6 @@ type QueueEdit = {
   /** Preserve an unrelated composer draft while the queued item is edited. */
   draftBefore: string;
 };
-
-/** A hidden file picker behind Add. Memoized: React re-applies an input's
- *  `type` and `name` attributes whenever it renders, and the composer renders
- *  on every keystroke; each such write restyled `:has()` subjects shell-wide.
- *  `capture` opens the camera directly in mobile browsers and the native shell. */
-const ComposerFileInput = memo(function ComposerFileInput({ inputRef, onFiles, accept, capture }: {
-  inputRef: Ref<HTMLInputElement>;
-  onFiles: (files: File[]) => void;
-  accept?: string;
-  capture?: "environment";
-}) {
-  return (
-    <input
-      ref={inputRef}
-      type="file"
-      multiple={!capture}
-      {...(accept ? { accept } : {})}
-      {...(capture ? { capture } : {})}
-      hidden
-      onChange={(e) => {
-        const files = Array.from(e.currentTarget.files ?? []);
-        e.currentTarget.value = "";
-        onFiles(files);
-      }}
-    />
-  );
-});
 
 /** A picked photo that may be reduced is read now rather than uploaded from
  *  staging, which can only send the exact bytes it holds. */
@@ -2016,23 +1991,7 @@ function ComposerBody({
     promptHistoryNavRef.current.cancelToDraft(applyHistoryDraft);
   }, [uiPrefs.promptHistoryScope, uiPrefs.promptHistoryLimit, activeProjectId]);
 
-  // Disengage after an outside click has reached its target. Collapsing on
-  // pointer-down can move a timeline control before pointer-up and swallow the
-  // activation on short phone viewports.
-  useEffect(() => {
-    if (!inputFocused) return;
-    const onClick = (event: globalThis.MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (rootRef.current?.contains(target)) return;
-      // Sheets and popovers are portalled to <body>; an action inside one is
-      // still composer interaction and must not collapse the surface behind it.
-      if (target?.closest?.(".sheet-backdrop")) return;
-      if (target?.closest?.(".ui-popover")) return;
-      setInputFocused(false);
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, [inputFocused]);
+  useComposerDisengage(rootRef, inputFocused, setInputFocused);
 
   // Pane and session transitions must not depend on the debounce. Flush the
   // canonical draft synchronously on pagehide and unmount.
@@ -4410,25 +4369,7 @@ function ComposerBody({
       blockedBy: () => sendBlockedByRef.current(),
     });
   }, [keepHeldDraft, showHoldCue, dropHoldCue]);
-  // A finger that lands on a composer control ends the word the keyboard is
-  // still composing. The composer keeps its editor focused through such a tap
-  // (`data-keep-keyboard`), so the word would stay marked under the finger,
-  // and iOS takes a tap that close to marked text for the text, not for the
-  // control: the rail sits one row below the end of the message. Committed as
-  // the finger lands, the word is ordinary text by the time the platform
-  // decides what the tap was. Touches inside the field are the keyboard's.
-  const commitComposingWordOnPress = useCallback((event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-    const input = inputRef.current;
-    if (!input?.isComposing()) return;
-    const target = event.target as Element | null;
-    if (target?.closest?.(FOCUS_TAKING_ENTRY)) return;
-    // Send ends the composition itself when it sends. Ending it here moves
-    // focus off the field and back in the middle of the touch, and on iOS that
-    // restarts the keyboard's input session under a finger that is still down.
-    if (target?.closest?.(".send")) return;
-    input.finishComposition();
-  }, []);
+  const commitComposingWordOnPress = useCallback((event: PointerEvent<HTMLElement>) => commitComposingWord(event, inputRef.current), []);
 
   const retryFailedSend = useCallback(() => {
     const draft = (inputRef.current?.getText() ?? text).trim();
@@ -5627,27 +5568,9 @@ function ComposerBody({
   useLayoutEffect(() => {
     const el = inputRef.current?.element();
     if (!el) return;
-    const visible = bandHeight || window.innerHeight;
-    // Phones collapse to zero first: `auto` resolves to the `rows` attribute,
-    // which would keep an empty composer three lines tall (§7). Wider layouts
-    // keep the roomier three-row resting size. Measured on an inert twin so
-    // a keystroke never resizes the dock just to measure it
-    // (composerAutoGrow.ts); the height is written only when it changes.
-    const phone = isPhone;
-    const natural = measureComposerEditor(el, phone);
-    // The visible viewport supplies the emergency cap; the shared
-    // --composer-max-input-height token supplies the normal five-line cap.
-    // On phones the input never grows past the room its own chrome (model
-    // header, actions, context bar, the attachment tray) needs on a
-    // keyboard-squeezed viewport. The tray's cards keep their full height
-    // while the row opens, so its room is known from the first frame.
-    const trayRoom = phone
-      ? rootRef.current?.querySelector<HTMLElement>(".composer-tray > .attachment-pills")?.offsetHeight ?? 0
-      : 0;
-    const cap = phone
-      ? Math.max(44, Math.min(visible * 0.42, visible - 240 - trayRoom))
-      : Math.max(44, visible * 0.42);
-    applyComposerEditorHeight(el, Math.min(natural + 2, cap));
+    // Measured on an inert twin so a keystroke never resizes the dock just to
+    // measure it (composerAutoGrow.ts); the height is written only when it changes.
+    fitComposerEditor(el, rootRef.current, { phone: isPhone, visible: bandHeight || window.innerHeight });
     if (followDictationRef.current) {
       followDictationRef.current = false;
       el.scrollTop = el.scrollHeight;
@@ -5657,9 +5580,7 @@ function ComposerBody({
   // resting, the card stays presented as engaged until it has shrunk to the row.
   const presentedExpanded = useComposerMorph(rootRef, expanded, layoutState !== "desktop");
   presentedExpandedRef.current = presentedExpanded;
-  const stateClass = layoutState === "desktop"
-    ? ""
-    : ` composer-mobile composer-mobile-grid ${presentedExpanded ? "composer-expanded" : "composer-collapsed"}${inputFocused ? " composer-input-active" : ""}${hasDraft ? " composer-has-draft" : ""}${mobileRailEditing ? " composer-rail-editing" : ""}`;
+  const stateClass = composerStateClass(layoutState, { presented: presentedExpanded, inputFocused, hasDraft, railEditing: mobileRailEditing });
   const traySlots = useMemo(() => ({
     attachments: tray.slots.map((slot) => slot.attachment),
     removed: new Map(tray.slots.flatMap((slot) => (slot.removed ? [[slot.attachment.id, slot.removed] as const] : []))),
