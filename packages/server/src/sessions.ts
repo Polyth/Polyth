@@ -6266,7 +6266,7 @@ export function createSessionService(deps: {
       deps.notify?.turnStopped(sessionId, stop.reason);
       if (stop.reason === "completed") hooks.onTurnCompleted?.(sessionId, replyText(sessionId));
     }
-    if (stop.requestsOpen || stop.reason === "error") return;
+    if (stop.reason === "error") return;
     // A terminal stop is the proof that a requested abort took
     // effect. ACP-style runtimes cannot acknowledge `session/cancel`
     // synchronously, so the turn-abort operation stays `unknown` and
@@ -6275,6 +6275,8 @@ export function createSessionService(deps: {
     // Resolve proven abort operations and lift the barrier only when
     // this stop actually resolved one; a fresh blocking operation
     // (e.g. a new turn already admitted) keeps the barrier untouched.
+    // An open request does not weaken that proof: it only holds the queue
+    // (below), and its answer finds no other stop to lift the barrier.
     let settledAbort = false;
     for (const operation of await durable.operations(sessionId)) {
       if (operation.mutationKind !== "turn-abort" || operation.state !== "unknown") continue;
@@ -6300,6 +6302,7 @@ export function createSessionService(deps: {
         }
       }
     }
+    if (stop.requestsOpen) return;
     void dispatchQueue(sessionId);
   };
 
@@ -11699,6 +11702,67 @@ export function createSessionService(deps: {
   const sendAdmissionBlocking = (sessionId: string): Promise<DurableOperation | undefined> =>
     admissionBlockingOperation(durable, sessionId);
 
+  /** Stop ends whatever the turn was waiting for: the runtime drops its side of
+   *  a request without a word, so its card would keep the chat `waiting` and
+   *  its queue held for good. Closes this chat's own open requests; a child's
+   *  mirrored card stays, as the child behind it is not stopped here. A request
+   *  whose answer is still unsettled stays too: reconciliation settles that
+   *  answer through its open request. True when anything was closed. */
+  const expireStoppedRequests = async (sessionId: string): Promise<boolean> => {
+    const facts = await logFacts(sessionId);
+    let closed = false;
+    for (const [kind, requests] of [
+      ["permission", facts.openPermissions],
+      ["question", facts.openQuestions],
+      ["secret", facts.openSecrets],
+    ] as const) {
+      for (const [requestId, requested] of [...requests]) {
+        const { sourceSessionId, handle } = requested.data as { sourceSessionId?: unknown; handle?: unknown };
+        if (typeof sourceSessionId === "string" && sourceSessionId !== sessionId) continue;
+        const intent = await durable.responseIntent(sessionId, kind, requestId);
+        const answer = intent && await durable.operation(intent.operationId);
+        if (answer && isRuntimeOperationBlocking(answer)) continue;
+        // The broadcast closes a parent's mirror and denies an outgoing call.
+        await appendAndBroadcast(sessionId, `${kind}/expired`, { requestId, reason: "turn-stopped" }, { ignorable: true });
+        closed = true;
+        // A Polyth tool call waits in memory, not in the runtime.
+        if (kind === "permission") {
+          const pending = pendingAgentToolPermissions.get(requestId);
+          if (pending?.sessionId === sessionId) {
+            pendingAgentToolPermissions.delete(requestId);
+            pending.resolve("deny");
+          }
+        } else if (kind === "secret") {
+          settleAgentToolSecret(sessionId, {
+            requestId,
+            action: "dismissed",
+            ...(typeof handle === "string" ? { handle } : {}),
+          });
+        }
+      }
+    }
+    return closed;
+  };
+
+  /** Closes the turn a Stop ended together with the requests it left open. */
+  const stopTurnAndRequests = async (sessionId: string, toolError: string, timedOutCallId?: string): Promise<void> => {
+    const statusNow = async () => (await store.projection(sessionId))?.status;
+    // Requests close first, so the stop finds a chat nothing holds. A `working`
+    // chat waits for nobody: its stop is not delayed by a read of the log.
+    if (await statusNow() !== "working" && await expireStoppedRequests(sessionId)
+      && !turnActive(sessionId) && !(await logFacts(sessionId)).turnOpen) {
+      // The runtime already reported this stop: do not record a second one.
+      await settleAfterLastRequest(sessionId);
+    }
+    await stopLocally(sessionId, toolError, timedOutCallId);
+    // A request that arrived with the stop, or a runtime stop that still
+    // counted the requests closed above.
+    if (await statusNow() === "waiting") {
+      await expireStoppedRequests(sessionId);
+      await settleAfterLastRequest(sessionId);
+    }
+  };
+
   async function abortTurnUnderLock(
     sessionId: string,
     reason: "user" | "tool-timeout",
@@ -11744,7 +11808,7 @@ export function createSessionService(deps: {
           ...(bySessionId ? { bySessionId } : {}),
         }, { ignorable: true });
       }
-      await stopLocally(sessionId, toolError, timedOutCallId);
+      await stopTurnAndRequests(sessionId, toolError, timedOutCallId);
       return "unknown";
     }
     const prepared = await broadcastTail(sessionId, () => durable.prepareOperation({
@@ -11771,7 +11835,7 @@ export function createSessionService(deps: {
       undefined,
       ABORT_AWAIT_MS,
     );
-    await stopLocally(sessionId, toolError, timedOutCallId);
+    await stopTurnAndRequests(sessionId, toolError, timedOutCallId);
     if (outcome.kind === "unknown") {
       scheduleReconciliation(sessionId, projection, runtime, "abort-outcome-unknown");
     }

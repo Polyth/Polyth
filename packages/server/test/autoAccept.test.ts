@@ -113,6 +113,7 @@ function harness(opts: {
         const entry = opts.vault!.find(({ handle }) => secureSafeEnvRef(handle) === envRef);
         return entry && { entry, partition: "space", certain: true };
       },
+      hasHandle: () => false,
     } as never } : {}),
     notify: {
       attention: (sessionId, kind) => attention.push({ sessionId, kind }),
@@ -1127,6 +1128,98 @@ test("WS23: turn/stopped with an open permission stays waiting then idles", asyn
   await waitFor(async () => (await store.projection(id))?.status === "idle");
   await flush();
   await store.close();
+});
+
+test("Stop closes the stopped turn's open requests, so the chat is free for the next message", async (t) => {
+  const { dir, sessions, store, fake } = harness({ vault: [] });
+  t.after(async () => { await store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { id: parent } = await sessions.create({ projectId: "p1", title: "Parent" });
+  const { id } = await sessions.create({ projectId: "p1", title: "T", parentId: parent });
+  await sessions.send(id, { text: "first" });
+  await flush();
+  const packageCall = sessions.requestAgentToolPermission({
+    spaceId: "space-a",
+    projectId: "p1",
+    cwd: (await store.projection(id))?.runtimeBinding?.location.directory ?? "",
+    harnessId: "opencode",
+    toolId: "example-feature.write",
+    toolName: "write",
+    owner: "example-feature",
+  });
+  const form = sessions.requestAgentToolSecret!(id, { handle: "example", label: "Example" }, "vault");
+  fake.emit(id, { type: "permission/requested", requestId: "per_stop", permission: "bash", patterns: ["ls"] });
+  fake.emit(id, { type: "question/asked", requestId: "q_stop", questions: [{ id: "continue", prompt: "Continue?" }] });
+  const opened = async (sessionId: string) => (await store.events(sessionId)).filter((event) =>
+    ["permission/requested", "question/asked", "secret/requested"].includes(event.type));
+  await waitFor(async () => (await opened(id)).length === 4 && (await opened(parent)).length >= 2);
+  assert.equal((await store.projection(id))?.status, "waiting");
+
+  await sessions.abort(id);
+
+  const closedIds = async (sessionId: string) => (await store.events(sessionId))
+    .filter((event) => /^(permission|question|secret)\/expired$/.test(event.type))
+    .map((event) => String(event.data.requestId)).sort();
+  const requestIds = async (sessionId: string) =>
+    (await opened(sessionId)).map((event) => String(event.data.requestId)).sort();
+  assert.deepEqual(await closedIds(id), await requestIds(id), "every open request is closed exactly once");
+  assert.equal((await store.projection(id))?.status, "idle");
+  assert.equal((await store.events(id)).filter((event) => event.type === "turn/stopped").length, 1);
+  assert.equal(await packageCall, "deny", "the waiting package call never runs");
+  assert.equal((await form).action, "dismissed");
+  assert.deepEqual(fake.permissionReplies, [], "closing a dead request answers nothing in the runtime");
+  await waitFor(async () => (await closedIds(parent)).length === (await requestIds(parent)).length);
+  await waitFor(async () => (await store.projection(parent))?.status === "idle");
+  await assert.rejects(sessions.replyPermission(id, "per_stop", "once"), /already resolved|not found/);
+
+  await sessions.send(id, { text: "next", delivery: "queue" });
+  await waitFor(async () => (await store.events(id)).filter((event) => event.type === "turn/started").length === 2);
+  assert.equal((await store.queueList(id)).length, 0);
+  assert.equal((await store.events(id)).some((event) => event.type === "queue/dispatch-held"), false);
+});
+
+test("Stop frees the chat when the runtime reports the stop before its abort returns", async (t) => {
+  const { dir, sessions, store, fake } = harness();
+  t.after(async () => { await store.close(); rmSync(dir, { recursive: true, force: true }); });
+  fake.rt.abort = async (sessionId) => { fake.emit(sessionId, { type: "turn/stopped", turnId: "t1", reason: "aborted" }); };
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await sessions.send(id, { text: "first" });
+  fake.emit(id, { type: "permission/requested", requestId: "per_early", permission: "bash", patterns: ["ls"] });
+  await waitFor(async () => (await store.projection(id))?.status === "waiting");
+
+  await sessions.abort(id);
+  await waitFor(async () => (await store.projection(id))?.status === "idle");
+  const events = await store.events(id);
+  assert.equal(events.filter((event) => event.type === "permission/expired").length, 1);
+  assert.equal(events.filter((event) => event.type === "turn/stopped").length, 1);
+});
+
+test("a stop that proves an unknown abort lifts its barrier while a request is still open", async (t) => {
+  const { dir, sessions, store, fake } = harness();
+  t.after(async () => { await store.close(); rmSync(dir, { recursive: true, force: true }); });
+  fake.rt.abortOperation = async (_sessionId, operationId) => ({
+    kind: "unknown", operationId, code: "abort-unconfirmed", message: "cancel cannot be acknowledged",
+  });
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await sessions.send(id, { text: "first" });
+  fake.emit(id, { type: "permission/requested", requestId: "per_unknown", permission: "bash", patterns: ["ls"] });
+  await waitFor(async () => (await store.projection(id))?.status === "waiting");
+
+  await sessions.send(id, { text: "second", delivery: "interrupt" });
+  const abortState = async () => (await store.operations(id))
+    .find((operation) => operation.mutationKind === "turn-abort")?.state;
+  assert.equal(await abortState(), "unknown");
+  await flush();
+  fake.emit(id, { type: "turn/stopped", turnId: "t1", reason: "aborted" });
+  await waitFor(async () => (await store.events(id)).some((event) => event.type === "turn/stopped"));
+  await flush();
+
+  assert.equal(await abortState(), "confirmed", "the terminal stop proves the abort");
+  assert.equal((await store.queueList(id)).length, 1, "an open request still holds the queue");
+  assert.equal((await store.projection(id))?.status, "waiting");
+
+  await sessions.replyPermission(id, "per_unknown", "reject");
+  await waitFor(async () => (await store.queueList(id)).length === 0);
+  assert.equal((await store.events(id)).filter((event) => event.type === "turn/started").length, 2);
 });
 
 test("child auto-accept never creates a duplicate parent permission path", async () => {
