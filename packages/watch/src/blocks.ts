@@ -9,16 +9,26 @@ const TABLE_ROWS = 24;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(.*)$/;
 const PICTURE_LINE = /^\s*(?:\[)?!\[([^\]]*)\]\([^)]*\)(?:\]\([^)]*\))?\s*$/;
-const TAG = /<\/?(?:a|abbr|b|big|br|center|code|details|div|em|font|h[1-6]|hr|i|img|kbd|li|mark|ol|p|pre|q|s|small|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)\b[^>]*>/gi;
+const TAG = /<\/?(?:a|abbr|b|big|br|center|code|details|div|em|font|h[1-6]|hr|i|img|kbd|li|mark|ol|p|pre|q|s|small|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)\b[^<>]*>/gi;
+const COMMENT = /<!--(?:(?!<!--)[\s\S])*?-->/g;
+
+/** Takes every match out, and what only becomes one when another is gone. A
+ *  few rounds do: the watch draws what is left as text, never as HTML. */
+function without(text: string, pattern: RegExp): string {
+  for (let round = 0; round < 8; round++) {
+    const next = text.replace(pattern, "");
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
 
 /** The inline text of a block: pictures become their captions, links that
  *  lead nowhere from a watch become their words, tags go. Code is untouched. */
 export function inline(text: string): string {
-  return text.split(/(`+[^`]*`+)/).map((part, at) => at % 2 ? part : part
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(TAG, "")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, (whole, label: string, target: string) =>
+  return text.split(/(`+[^`]*`+)/).map((part, at) => at % 2 ? part : without(part.replace(/<br\s*\/?>/gi, "\n"), TAG)
+    .replace(/!\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+    .replace(/\[([^[\]]+)\]\(\s*<?((?:[^()\s<>]|\([^()\s<>]*\))+)>?(?:\s+"[^"]*")?\s*\)/g, (whole, label: string, target: string) =>
       /^(?:https?|mailto|tel|polyth):/i.test(target) ? whole : label)).join("").trim();
 }
 
@@ -39,7 +49,7 @@ function table(lines: readonly string[]): WatchBlock[] {
 export interface WatchText { blocks: WatchBlock[]; replies?: WatchReplies }
 
 export function parseBlocks(markdown: string): WatchText {
-  const lines = markdown.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").split("\n");
+  const lines = without(markdown.replace(/\r\n?/g, "\n"), COMMENT).split("\n");
   const blocks: WatchBlock[] = [];
   let replies: WatchReplies | undefined;
   let paragraph: string[] = [];

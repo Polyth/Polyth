@@ -57,6 +57,22 @@ test("inline: links that lead nowhere become words, code is untouched, tags go",
   assert.equal(inline("[@Chat](polyth://session/abc)"), "[@Chat](polyth://session/abc)");
   assert.equal(inline("`Array<b>` is <b>bold</b> ![pic](a.png)<br>next"), "`Array<b>` is bold pic\nnext");
   assert.equal(inline("Map<string, number> stays"), "Map<string, number> stays");
+  assert.equal(inline("[page](src/(app)/page.tsx) ![x](shots/(a)/b.png) [wiki](https://x.y/A_(b))"), "page x [wiki](https://x.y/A_(b))");
+});
+
+test("a tag or a comment put together from the rest of another goes too", () => {
+  assert.equal(inline("<<b>b>bold</<b>b> a<<p>br>b"), "bold ab");
+  assert.deepEqual(parseBlocks("one <!<!-- x -->-- hidden --> two\n\n<!-- not closed").blocks, [
+    { k: "p", t: "one  two" }, { k: "p", t: "<!-- not closed" },
+  ]);
+});
+
+test("a long message of unfinished marks is read in no time", () => {
+  for (const mark of ["<b ", "<!--", "[", "![a](", "[a](", "<<b>", "`", "<br "]) {
+    const from = performance.now();
+    parseBlocks(mark.repeat(200_000 / mark.length));
+    assert.ok(performance.now() - from < 1500, `${JSON.stringify(mark)} took ${Math.round(performance.now() - from)} ms`);
+  }
 });
 
 test("a ui fence is read as rows, steps and numbers", () => {
