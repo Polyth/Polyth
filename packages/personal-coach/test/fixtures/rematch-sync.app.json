@@ -1,0 +1,3273 @@
+{
+  "seq": 1798584070156,
+  "app": {
+    "version": "1.6.0",
+    "catalogVersion": "07670c60869d"
+  },
+  "timeZone": "Europe/Kiev",
+  "locale": "en-US",
+  "catalog": {
+    "formats": [
+      "fixed_rounds",
+      "chipper",
+      "ladder",
+      "intervals",
+      "amrap",
+      "emom",
+      "tabata",
+      "death_by"
+    ],
+    "exercises": [
+      {
+        "id": "air-squat",
+        "name": "Air Squat",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "adductors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "jump-squat"
+      },
+      {
+        "id": "archer-push-up",
+        "name": "Archer Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "push-up",
+        "harderId": null
+      },
+      {
+        "id": "arm-circles",
+        "name": "Arm Circles",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "chest"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "band-chest-press",
+        "name": "Band Chest Press",
+        "category": "push",
+        "equipment": [
+          "band"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "push-up"
+      },
+      {
+        "id": "band-curl",
+        "name": "Band Curl",
+        "category": "accessory",
+        "equipment": [
+          "band"
+        ],
+        "primaryMuscles": [
+          "biceps"
+        ],
+        "secondaryMuscles": [
+          "forearms"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "band-deadlift",
+        "name": "Band Deadlift",
+        "category": "hinge",
+        "equipment": [
+          "band"
+        ],
+        "primaryMuscles": [
+          "hamstrings",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "lower_back",
+          "forearms"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "hip-hinge",
+        "harderId": "single-leg-deadlift"
+      },
+      {
+        "id": "band-pull-apart",
+        "name": "Band Pull-apart",
+        "category": "pull",
+        "equipment": [
+          "band"
+        ],
+        "primaryMuscles": [
+          "upper_back",
+          "shoulders"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "band-row",
+        "name": "Band Row",
+        "category": "pull",
+        "equipment": [
+          "band"
+        ],
+        "primaryMuscles": [
+          "upper_back",
+          "lats"
+        ],
+        "secondaryMuscles": [
+          "biceps",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "band-twist",
+        "name": "Band Twist",
+        "category": "core",
+        "equipment": [
+          "band"
+        ],
+        "primaryMuscles": [
+          "obliques",
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "bear-crawl",
+        "name": "Bear Crawl",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "shoulders",
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "quads",
+          "hip_flexors"
+        ],
+        "impact": "medium",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "bicycle-crunch",
+        "name": "Bicycle Crunch",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "bird-dog",
+        "name": "Bird Dog",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "lower_back"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "bob-and-weave",
+        "name": "Bob and Weave",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "abs",
+          "adductors"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": "air-squat",
+        "harderId": null
+      },
+      {
+        "id": "box-breather",
+        "name": "Box Breather",
+        "category": "recovery",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "bridge-march",
+        "name": "Bridge March",
+        "category": "hinge",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "glute-bridge",
+        "harderId": "single-leg-bridge"
+      },
+      {
+        "id": "broad-jump",
+        "name": "Broad Jump",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "calves"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "bulgarian-split-squat",
+        "name": "Bulgarian Split Squat",
+        "category": "lunge",
+        "equipment": [
+          "bench"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "hamstrings",
+          "hip_flexors"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "reverse-lunge",
+        "harderId": null
+      },
+      {
+        "id": "burpee",
+        "name": "Burpee",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "triceps",
+          "abs",
+          "calves"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": "half-burpee",
+        "harderId": null
+      },
+      {
+        "id": "butt-kicks",
+        "name": "Butt Kicks",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "glutes"
+        ],
+        "impact": "medium",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "calf-raise",
+        "name": "Calf Raise",
+        "category": "accessory",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "calves"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "calf-stretch",
+        "name": "Calf Stretch",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "calves"
+        ],
+        "secondaryMuscles": [
+          "hamstrings"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "cat-cow",
+        "name": "Cat-Cow",
+        "category": "mobility",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "lower_back",
+          "upper_back"
+        ],
+        "secondaryMuscles": [
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "child-pose",
+        "name": "Child's Pose",
+        "category": "mobility",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "lower_back",
+          "lats"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "chin-tuck",
+        "name": "Chin Tuck",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "upper_back"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "chin-up",
+        "name": "Chin-up",
+        "category": "pull",
+        "equipment": [
+          "pull-up-bar"
+        ],
+        "primaryMuscles": [
+          "lats",
+          "biceps"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "forearms"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "negative-pull-up",
+        "harderId": "pull-up"
+      },
+      {
+        "id": "clamshell",
+        "name": "Clamshell",
+        "category": "accessory",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "glutes"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "cobra-stretch",
+        "name": "Cobra Stretch",
+        "category": "mobility",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "lower_back"
+        ],
+        "secondaryMuscles": [
+          "chest",
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "cossack-squat",
+        "name": "Cossack Squat",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "adductors"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "hamstrings"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "lateral-lunge",
+        "harderId": null
+      },
+      {
+        "id": "crab-walk",
+        "name": "Crab Walk",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "triceps",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "hamstrings"
+        ],
+        "impact": "medium",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "crane-stance",
+        "name": "Crane Stance",
+        "category": "accessory",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "calves"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "curtsy-lunge",
+        "name": "Curtsy Lunge",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "hamstrings"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dead-bug",
+        "name": "Dead Bug",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors",
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dead-hang",
+        "name": "Dead Hang",
+        "category": "pull",
+        "equipment": [
+          "pull-up-bar"
+        ],
+        "primaryMuscles": [
+          "forearms",
+          "lats"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "upper_back"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": "negative-pull-up"
+      },
+      {
+        "id": "decline-push-up",
+        "name": "Decline Push-up",
+        "category": "push",
+        "equipment": [
+          "bench"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "push-up",
+        "harderId": null
+      },
+      {
+        "id": "devil-press",
+        "name": "Devil Press",
+        "category": "conditioning",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "shoulders",
+          "glutes",
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "chest",
+          "quads",
+          "triceps",
+          "abs"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "diamond-push-up",
+        "name": "Diamond Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "chest",
+          "shoulders"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "push-up",
+        "harderId": null
+      },
+      {
+        "id": "doorway-chest-stretch",
+        "name": "Doorway Chest Stretch",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest"
+        ],
+        "secondaryMuscles": [
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "downward-dog",
+        "name": "Downward Dog",
+        "category": "mobility",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "hamstrings",
+          "calves"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "lats"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "duck-walk",
+        "name": "Duck Walk",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors",
+          "adductors",
+          "calves"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "walking-lunge",
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-curl",
+        "name": "Dumbbell Curl",
+        "category": "accessory",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "biceps"
+        ],
+        "secondaryMuscles": [
+          "forearms"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-deadlift",
+        "name": "Dumbbell Deadlift",
+        "category": "hinge",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "hamstrings",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "lower_back",
+          "forearms",
+          "quads"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-floor-press",
+        "name": "Dumbbell Floor Press",
+        "category": "push",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-lunge",
+        "name": "Dumbbell Reverse Lunge",
+        "category": "lunge",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "adductors",
+          "forearms"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "reverse-lunge",
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-press",
+        "name": "Dumbbell Overhead Press",
+        "category": "push",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "shoulders",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-punch",
+        "name": "Dumbbell Punch",
+        "category": "combat",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "chest",
+          "obliques",
+          "biceps"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "jab-cross",
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-row",
+        "name": "Dumbbell Row",
+        "category": "pull",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "lats",
+          "upper_back"
+        ],
+        "secondaryMuscles": [
+          "biceps",
+          "forearms",
+          "lower_back"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "renegade-row"
+      },
+      {
+        "id": "dumbbell-snatch",
+        "name": "Dumbbell Snatch",
+        "category": "hinge",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "hamstrings",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "quads",
+          "upper_back",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "dumbbell-thruster",
+        "name": "Dumbbell Thruster",
+        "category": "squat",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "triceps",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "goblet-squat",
+        "harderId": null
+      },
+      {
+        "id": "explosive-push-up",
+        "name": "Explosive Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "abs"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": "push-up",
+        "harderId": null
+      },
+      {
+        "id": "farmer-carry",
+        "name": "Farmer Carry",
+        "category": "conditioning",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "forearms",
+          "upper_back"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "obliques",
+          "glutes",
+          "calves"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "fencing-lunge",
+        "name": "Fencing Lunge",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "hamstrings",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "reverse-lunge",
+        "harderId": null
+      },
+      {
+        "id": "figure-four",
+        "name": "Seated Figure Four",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "lower_back"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "flutter-kick",
+        "name": "Flutter Kick",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors",
+          "quads"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "front-kick",
+        "name": "Front Kick",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "glutes",
+          "calves"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "knee-strike",
+        "harderId": "roundhouse-kick"
+      },
+      {
+        "id": "glute-bridge",
+        "name": "Glute Bridge",
+        "category": "hinge",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "single-leg-bridge"
+      },
+      {
+        "id": "goblet-squat",
+        "name": "Goblet Squat",
+        "category": "squat",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "abs",
+          "upper_back"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "air-squat",
+        "harderId": null
+      },
+      {
+        "id": "half-burpee",
+        "name": "Half Burpee",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "abs",
+          "chest"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": "burpee"
+      },
+      {
+        "id": "hanging-knee-raise",
+        "name": "Hanging Knee Raise",
+        "category": "core",
+        "equipment": [
+          "pull-up-bar"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "hip_flexors"
+        ],
+        "secondaryMuscles": [
+          "forearms",
+          "lats",
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "leg-raise",
+        "harderId": "toes-to-bar"
+      },
+      {
+        "id": "head-turn",
+        "name": "Slow Head Turn",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "upper_back"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "high-knees",
+        "name": "High Knees",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "hindu-push-up",
+        "name": "Hindu Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "shoulders",
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "lower_back"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "hip-flexor-stretch",
+        "name": "Half-kneeling Hip Flexor Stretch",
+        "category": "mobility",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "hip_flexors"
+        ],
+        "secondaryMuscles": [
+          "quads"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "hip-hinge",
+        "name": "Hip Hinge",
+        "category": "hinge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hamstrings",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "lower_back"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "hip-thrust",
+        "name": "Hip Thrust",
+        "category": "hinge",
+        "equipment": [
+          "bench"
+        ],
+        "primaryMuscles": [
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "quads"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "glute-bridge",
+        "harderId": null
+      },
+      {
+        "id": "hollow-hold",
+        "name": "Hollow Hold",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": "hollow-rock"
+      },
+      {
+        "id": "hollow-rock",
+        "name": "Hollow Rock",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors",
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": "hollow-hold",
+        "harderId": "v-up"
+      },
+      {
+        "id": "hook",
+        "name": "Hook",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "obliques",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "chest",
+          "biceps",
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "jab-cross",
+        "harderId": null
+      },
+      {
+        "id": "horse-stance",
+        "name": "Horse Stance",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": "wall-sit",
+        "harderId": null
+      },
+      {
+        "id": "horse-stance-punch",
+        "name": "Horse Stance Punch",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "adductors",
+          "obliques",
+          "triceps"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "jab-cross",
+        "harderId": null
+      },
+      {
+        "id": "inchworm",
+        "name": "Inchworm",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "chest"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "incline-push-up",
+        "name": "Incline Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "shoulders",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "wall-push-up",
+        "harderId": "push-up"
+      },
+      {
+        "id": "jab-cross",
+        "name": "Jab-Cross",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "shoulders",
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "chest",
+          "calves"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "dumbbell-punch"
+      },
+      {
+        "id": "jump-rope",
+        "name": "Jump Rope",
+        "category": "cardio",
+        "equipment": [
+          "jump-rope"
+        ],
+        "primaryMuscles": [
+          "calves"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "forearms",
+          "quads"
+        ],
+        "impact": "medium",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "jump-squat",
+        "name": "Jump Squat",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "hamstrings"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": "air-squat",
+        "harderId": "tuck-jump"
+      },
+      {
+        "id": "jumping-jack",
+        "name": "Jumping Jack",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "calves",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "adductors"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": "star-jump"
+      },
+      {
+        "id": "jumping-lunge",
+        "name": "Jumping Lunge",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "hamstrings",
+          "hip_flexors"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": "walking-lunge",
+        "harderId": null
+      },
+      {
+        "id": "kettlebell-deadlift",
+        "name": "Kettlebell Deadlift",
+        "category": "hinge",
+        "equipment": [
+          "kettlebell"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "lower_back",
+          "quads",
+          "forearms"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "kettlebell-swing"
+      },
+      {
+        "id": "kettlebell-halo",
+        "name": "Kettlebell Halo",
+        "category": "accessory",
+        "equipment": [
+          "kettlebell"
+        ],
+        "primaryMuscles": [
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "triceps",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "kettlebell-swing",
+        "name": "Kettlebell Swing",
+        "category": "hinge",
+        "equipment": [
+          "kettlebell"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "lower_back",
+          "abs",
+          "shoulders",
+          "forearms"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "kettlebell-deadlift",
+        "harderId": null
+      },
+      {
+        "id": "knee-push-up",
+        "name": "Knee Push-up",
+        "category": "push",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "chest"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "wall-push-up",
+        "harderId": "push-up"
+      },
+      {
+        "id": "knee-strike",
+        "name": "Knee Strike",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "lats",
+          "glutes",
+          "calves"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "front-kick"
+      },
+      {
+        "id": "knuckle-push-up",
+        "name": "Knuckle Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "forearms",
+          "shoulders",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "push-up",
+        "harderId": "explosive-push-up"
+      },
+      {
+        "id": "lateral-lunge",
+        "name": "Lateral Lunge",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "adductors",
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "cossack-squat"
+      },
+      {
+        "id": "lateral-raise",
+        "name": "Lateral Raise",
+        "category": "accessory",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "upper_back"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "leg-raise",
+        "name": "Leg Raise",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "leg-swings",
+        "name": "Leg Swings",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "lunge-knee-drive",
+        "name": "Lunge to Knee Drive",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "hip_flexors",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "reverse-lunge",
+        "harderId": "jumping-lunge"
+      },
+      {
+        "id": "march",
+        "name": "March in Place",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "calves"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "high-knees"
+      },
+      {
+        "id": "mountain-climber",
+        "name": "Mountain Climber",
+        "category": "core",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "hip_flexors"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "quads"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "negative-pull-up",
+        "name": "Negative Pull-up",
+        "category": "pull",
+        "equipment": [
+          "pull-up-bar"
+        ],
+        "primaryMuscles": [
+          "lats",
+          "biceps"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "forearms"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "dead-hang",
+        "harderId": "pull-up"
+      },
+      {
+        "id": "open-book",
+        "name": "Open Book",
+        "category": "mobility",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "upper_back",
+          "chest"
+        ],
+        "secondaryMuscles": [
+          "obliques",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "pike-push-up",
+        "name": "Pike Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "upper_back"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "pistol-squat",
+        "name": "Pistol Squat",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "hip_flexors",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "air-squat",
+        "harderId": null
+      },
+      {
+        "id": "plank-hold",
+        "name": "Plank Hold",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "obliques",
+          "shoulders",
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "plank-jack",
+        "name": "Plank Jack",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "adductors",
+          "calves"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "plank-to-push-up",
+        "name": "Plank to Push-up",
+        "category": "core",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "chest"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "pull-up",
+        "name": "Pull-up",
+        "category": "pull",
+        "equipment": [
+          "pull-up-bar"
+        ],
+        "primaryMuscles": [
+          "lats"
+        ],
+        "secondaryMuscles": [
+          "biceps",
+          "upper_back",
+          "forearms"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "negative-pull-up",
+        "harderId": null
+      },
+      {
+        "id": "push-up",
+        "name": "Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "shoulders",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "knee-push-up",
+        "harderId": "decline-push-up"
+      },
+      {
+        "id": "quad-stretch",
+        "name": "Standing Quad Stretch",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "renegade-row",
+        "name": "Renegade Row",
+        "category": "pull",
+        "equipment": [
+          "dumbbells"
+        ],
+        "primaryMuscles": [
+          "lats",
+          "upper_back",
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "obliques",
+          "biceps",
+          "shoulders"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "dumbbell-row",
+        "harderId": null
+      },
+      {
+        "id": "reverse-lunge",
+        "name": "Reverse Lunge",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "walking-lunge"
+      },
+      {
+        "id": "reverse-plank",
+        "name": "Reverse Plank",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "hamstrings"
+        ],
+        "secondaryMuscles": [
+          "lower_back",
+          "shoulders",
+          "triceps"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "rope-pull",
+        "name": "Rope Pull",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "upper_back"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "biceps",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "band-row"
+      },
+      {
+        "id": "roundhouse-kick",
+        "name": "Roundhouse Kick",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "quads",
+          "adductors",
+          "calves"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "front-kick",
+        "harderId": null
+      },
+      {
+        "id": "russian-twist",
+        "name": "Russian Twist",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "seal-jack",
+        "name": "Seal Jack",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "calves",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "chest",
+          "upper_back"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "shoulder-tap",
+        "name": "Shoulder Tap",
+        "category": "core",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "triceps"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "side-bend",
+        "name": "Standing Side Bend",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "lats"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "side-kick",
+        "name": "Side Kick",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "obliques",
+          "hip_flexors",
+          "calves"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "front-kick",
+        "harderId": null
+      },
+      {
+        "id": "side-leg-raise",
+        "name": "Side Leg Raise",
+        "category": "accessory",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "side-neck-stretch",
+        "name": "Side Neck Stretch",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "upper_back"
+        ],
+        "secondaryMuscles": [
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "side-plank",
+        "name": "Side Plank",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "obliques"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "glutes",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "side-shuffle",
+        "name": "Side Shuffle",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "calves"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "single-leg-bridge",
+        "name": "Single-leg Bridge",
+        "category": "hinge",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "glute-bridge",
+        "harderId": null
+      },
+      {
+        "id": "single-leg-deadlift",
+        "name": "Single-leg Deadlift",
+        "category": "hinge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hamstrings",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "lower_back"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "sit-to-stand",
+        "name": "Sit-to-Stand",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "adductors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "air-squat"
+      },
+      {
+        "id": "sit-up",
+        "name": "Sit-up",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "sit-up-punch",
+        "name": "Sit-up Punch",
+        "category": "combat",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "obliques",
+          "hip_flexors",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "sit-up",
+        "harderId": null
+      },
+      {
+        "id": "skater-hop",
+        "name": "Skater Hop",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "adductors"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "skater-step",
+        "name": "Skater Step",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "adductors",
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "skater-hop"
+      },
+      {
+        "id": "sneak-walk",
+        "name": "Sneak Walk",
+        "category": "accessory",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "calves",
+          "hip_flexors"
+        ],
+        "secondaryMuscles": [
+          "quads",
+          "glutes",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "march",
+        "harderId": null
+      },
+      {
+        "id": "sprawl",
+        "name": "Sprawl",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "glutes",
+          "chest"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "squat-hold",
+        "name": "Squat Hold",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "adductors"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "squat-thrust",
+        "name": "Squat Thrust",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "abs",
+          "glutes"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "squat-uppercut",
+        "name": "Squat to Uppercut",
+        "category": "combat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "obliques",
+          "biceps",
+          "calves"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "air-squat",
+        "harderId": "jump-squat"
+      },
+      {
+        "id": "standing-crunch",
+        "name": "Standing Crunch",
+        "category": "core",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors",
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "sit-up"
+      },
+      {
+        "id": "star-jump",
+        "name": "Star Jump",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "calves"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "shoulders"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": "jumping-jack",
+        "harderId": null
+      },
+      {
+        "id": "step-jack",
+        "name": "Step Jack",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "shoulders",
+          "adductors"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "jumping-jack"
+      },
+      {
+        "id": "step-up",
+        "name": "Step-up",
+        "category": "squat",
+        "equipment": [
+          "bench"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "calves"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "sumo-squat",
+        "name": "Sumo Squat",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "glutes",
+          "adductors"
+        ],
+        "secondaryMuscles": [
+          "quads",
+          "hamstrings"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "air-squat",
+        "harderId": null
+      },
+      {
+        "id": "superman-hold",
+        "name": "Superman Hold",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "lower_back",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "upper_back",
+          "hamstrings"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "tempo-push-up",
+        "name": "Tempo Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest",
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "abs"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "push-up",
+        "harderId": "archer-push-up"
+      },
+      {
+        "id": "tempo-squat",
+        "name": "Tempo Squat",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "adductors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "toe-tap",
+        "name": "Toe Tap",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "dead-bug"
+      },
+      {
+        "id": "toes-to-bar",
+        "name": "Toes-to-bar",
+        "category": "core",
+        "equipment": [
+          "pull-up-bar"
+        ],
+        "primaryMuscles": [
+          "abs",
+          "hip_flexors"
+        ],
+        "secondaryMuscles": [
+          "lats",
+          "forearms",
+          "obliques"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "hanging-knee-raise",
+        "harderId": null
+      },
+      {
+        "id": "top-shelf",
+        "name": "Top Shelf",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "shoulders",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": "air-squat",
+        "harderId": null
+      },
+      {
+        "id": "tricep-dip",
+        "name": "Tricep Dip",
+        "category": "push",
+        "equipment": [
+          "bench"
+        ],
+        "primaryMuscles": [
+          "triceps"
+        ],
+        "secondaryMuscles": [
+          "chest",
+          "shoulders"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "tuck-jump",
+        "name": "Tuck Jump",
+        "category": "conditioning",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "hip_flexors",
+          "abs"
+        ],
+        "impact": "high",
+        "timed": false,
+        "easierId": "jump-squat",
+        "harderId": null
+      },
+      {
+        "id": "v-up",
+        "name": "V-up",
+        "category": "core",
+        "equipment": [
+          "mat"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "hip_flexors"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "hollow-rock",
+        "harderId": null
+      },
+      {
+        "id": "victory-dance",
+        "name": "Victory Dance",
+        "category": "cardio",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "shoulders"
+        ],
+        "secondaryMuscles": [
+          "calves",
+          "abs"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "walking-lunge",
+        "name": "Walking Lunge",
+        "category": "lunge",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads",
+          "glutes"
+        ],
+        "secondaryMuscles": [
+          "hamstrings",
+          "adductors"
+        ],
+        "impact": "medium",
+        "timed": false,
+        "easierId": "reverse-lunge",
+        "harderId": "jumping-lunge"
+      },
+      {
+        "id": "wall-plank",
+        "name": "Wall Plank",
+        "category": "core",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "abs"
+        ],
+        "secondaryMuscles": [
+          "shoulders",
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": "plank-hold"
+      },
+      {
+        "id": "wall-push-up",
+        "name": "Wall Push-up",
+        "category": "push",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "chest"
+        ],
+        "secondaryMuscles": [
+          "triceps",
+          "shoulders"
+        ],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": "knee-push-up"
+      },
+      {
+        "id": "wall-sit",
+        "name": "Wall Sit",
+        "category": "squat",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "quads"
+        ],
+        "secondaryMuscles": [
+          "glutes"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "wall-slide",
+        "name": "Wall Slide",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "upper_back",
+          "shoulders"
+        ],
+        "secondaryMuscles": [],
+        "impact": "low",
+        "timed": false,
+        "easierId": null,
+        "harderId": null
+      },
+      {
+        "id": "worlds-greatest-stretch",
+        "name": "World's Greatest Stretch",
+        "category": "mobility",
+        "equipment": [
+          "bodyweight"
+        ],
+        "primaryMuscles": [
+          "hip_flexors",
+          "hamstrings",
+          "upper_back"
+        ],
+        "secondaryMuscles": [
+          "glutes",
+          "adductors",
+          "obliques"
+        ],
+        "impact": "low",
+        "timed": true,
+        "easierId": null,
+        "harderId": null
+      }
+    ]
+  },
+  "stats": {
+    "profile": {
+      "goal": "conditioning",
+      "level": "intermediate",
+      "typicalMinutes": 15,
+      "frequencyDays": 3,
+      "weeklyGoal": 3,
+      "equipment": [
+        "bodyweight",
+        "mat"
+      ],
+      "limits": [
+        "Neck: go easy",
+        "No jumping: Neighbours below, or a baby asleep next door"
+      ]
+    },
+    "summary": {
+      "sessions7d": 4,
+      "sessions28d": 4,
+      "activeMin7d": 4,
+      "activeMin28d": 4,
+      "dayStreak": 1,
+      "weekStreak": 1,
+      "muscleLoad": {
+        "quads": 1,
+        "glutes": 0.91,
+        "chest": 0.685,
+        "shoulders": 0.562,
+        "abs": 0.562,
+        "hamstrings": 0.354,
+        "adductors": 0.354,
+        "triceps": 0.326,
+        "calves": 0.112,
+        "hip_flexors": 0.067,
+        "obliques": 0.056
+      }
+    },
+    "sessions": [
+      {
+        "id": "d57a304b-6fd9-4155-ae75-96e254d7f851",
+        "workoutId": "w-ember",
+        "workoutName": "EMBER",
+        "kind": "benchmark",
+        "origin": "library",
+        "format": "fixed_rounds",
+        "size": "quarter",
+        "scaling": "rx",
+        "startedAt": 1798584025113,
+        "day": "2026-12-30",
+        "durationMs": 45000,
+        "outcome": "complete",
+        "score": {
+          "type": "time",
+          "value": 45000
+        },
+        "totalReps": 24,
+        "rounds": 1,
+        "kcal": 3,
+        "feedback": null
+      },
+      {
+        "id": "48d2fcd6-0ba3-4f4b-ac55-cfc28b15194b",
+        "workoutId": "w-ridge",
+        "workoutName": "RIDGE",
+        "kind": "benchmark",
+        "origin": "library",
+        "format": "fixed_rounds",
+        "size": "quarter",
+        "scaling": "rx",
+        "startedAt": 1798583995104,
+        "day": "2026-12-30",
+        "durationMs": 75000,
+        "outcome": "complete",
+        "score": {
+          "type": "time",
+          "value": 75000
+        },
+        "totalReps": 25,
+        "rounds": 1,
+        "kcal": 11,
+        "feedback": null
+      },
+      {
+        "id": "8a33b9fb-3a55-476c-8953-de5ea3273fdb",
+        "workoutId": "w-tempest",
+        "workoutName": "TEMPEST",
+        "kind": "benchmark",
+        "origin": "library",
+        "format": "fixed_rounds",
+        "size": "quarter",
+        "scaling": "rx",
+        "startedAt": 1798584016098,
+        "day": "2026-12-30",
+        "durationMs": 54000,
+        "outcome": "complete",
+        "score": {
+          "type": "time",
+          "value": 54000
+        },
+        "totalReps": 45,
+        "rounds": 1,
+        "kcal": 8,
+        "feedback": {
+          "intensity": "good",
+          "technique": null,
+          "pain": false,
+          "note": "Felt strong"
+        }
+      },
+      {
+        "id": "adf6cfd1-3f8f-4755-a1fe-b0c8980bfcca",
+        "workoutId": "w-tempest",
+        "workoutName": "TEMPEST",
+        "kind": "benchmark",
+        "origin": "library",
+        "format": "fixed_rounds",
+        "size": "quarter",
+        "scaling": "rx",
+        "startedAt": 1798584010093,
+        "day": "2026-12-30",
+        "durationMs": 60000,
+        "outcome": "complete",
+        "score": {
+          "type": "time",
+          "value": 60000
+        },
+        "totalReps": 45,
+        "rounds": 1,
+        "kcal": 9,
+        "feedback": null
+      }
+    ],
+    "bests": [
+      {
+        "workoutId": "w-ember",
+        "workoutName": "EMBER",
+        "size": "quarter",
+        "scaling": "rx",
+        "score": {
+          "type": "time",
+          "value": 45000
+        },
+        "achievedAt": 1798584070113
+      },
+      {
+        "workoutId": "w-ridge",
+        "workoutName": "RIDGE",
+        "size": "quarter",
+        "scaling": "rx",
+        "score": {
+          "type": "time",
+          "value": 75000
+        },
+        "achievedAt": 1798584070104
+      },
+      {
+        "workoutId": "w-tempest",
+        "workoutName": "TEMPEST",
+        "size": "quarter",
+        "scaling": "rx",
+        "score": {
+          "type": "time",
+          "value": 54000
+        },
+        "achievedAt": 1798584070098
+      }
+    ],
+    "health": {
+      "days": [
+        {
+          "day": "2026-12-03",
+          "steps": 6270,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-04",
+          "steps": 6260,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-05",
+          "steps": 6250,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-06",
+          "steps": 6240,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-07",
+          "steps": 6230,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-08",
+          "steps": 6220,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-09",
+          "steps": 6210,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-10",
+          "steps": 6200,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-11",
+          "steps": 6190,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-12",
+          "steps": 6180,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-13",
+          "steps": 6170,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-14",
+          "steps": 6160,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-15",
+          "steps": 6150,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-16",
+          "steps": 6140,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-17",
+          "steps": 6130,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-18",
+          "steps": 6120,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-19",
+          "steps": 6110,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-20",
+          "steps": 6100,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-21",
+          "steps": 6090,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-22",
+          "steps": 6080,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-23",
+          "steps": 6070,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-24",
+          "steps": 6060,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-25",
+          "steps": 6050,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-26",
+          "steps": 6040,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-27",
+          "steps": 6030,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-28",
+          "steps": 6020,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-29",
+          "steps": 6010,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        },
+        {
+          "day": "2026-12-30",
+          "steps": 6000,
+          "activeKcal": 350,
+          "exerciseMin": 25
+        }
+      ],
+      "vitals": {
+        "weightKg": 78.4,
+        "weightAt": 1798484070115,
+        "restingHr": 56,
+        "restingHrAt": 1798574070115,
+        "sleepMin": 430,
+        "sleepEndedAt": 1798554070115
+      },
+      "workouts": [
+        {
+          "start": 1798384070115,
+          "day": "2026-12-27",
+          "durationMin": 33,
+          "kind": "run",
+          "kcal": 310,
+          "distanceM": 5200
+        }
+      ]
+    }
+  },
+  "coachWorkouts": []
+}

@@ -343,3 +343,20 @@ test("reading says how old the data is and shows pain reports; the catalogue fil
   assert.deepEqual(await ids({ query: "push" }), ["wall-push-up", "push-up"]);
   assert.deepEqual(await ids({ muscle: "glutes", equipment: "bodyweight" }), ["air-squat"]);
 });
+
+test("the app's second call, reports without stats, settles what the first one brought, also for an id it never had", async () => {
+  const h = await start();
+  const token = await h.connect();
+  const body = JSON.parse(readFileSync(join(FIXTURES, "rematch-sync.app.json"), "utf8")) as Json;
+  const { stats: _stats, catalog: _catalog, ...bare } = body;
+  const report = async (seq: number, coachWorkouts: Json[]) => (await h.phone("POST", "/sync", { ...bare, seq, coachWorkouts }, token)).body;
+  await h.phone("POST", "/sync", body, token);
+  const { id } = (await h.tool("coach_rematch_publish", legs())).published;
+  await h.tool("coach_rematch_publish", { ...legs(), id });
+  assert.equal((await h.phone("POST", "/sync", { ...body, seq: body.seq + 1 }, token)).body.workouts.length, 1);
+  await h.tool("coach_rematch_withdraw", { id });
+  const settled = await report(body.seq + 1, [{ id, revision: 1, state: "archived" }]);
+  assert.deepEqual(settled, { accepted: true, seq: body.seq + 1, needCatalog: false, workouts: [], withdrawn: [] });
+  assert.deepEqual((await report(body.seq + 2, [])).withdrawn, []);
+  assert.equal((await h.tool("coach_rematch_read", { section: "sessions" })).total, body.stats.sessions.length, "the statistics stay");
+});
