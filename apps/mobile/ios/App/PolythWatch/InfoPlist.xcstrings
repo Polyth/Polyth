@@ -1,0 +1,83 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth records your voice to dictate a message to your agents."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يسجّل Polyth صوتك لإملاء رسالة إلى وكلائك."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth записва гласа ви, за да продиктувате съобщение до агентите си."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth nimmt Ihre Stimme auf, um eine Nachricht an Ihre Agenten zu diktieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth graba tu voz para dictar un mensaje a tus agentes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth enregistre votre voix pour dicter un message à vos agents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth registra la tua voce per dettare un messaggio ai tuoi agenti."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth nagrywa twój głos, aby podyktować wiadomość do agentów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Polyth grava sua voz para ditar uma mensagem aos seus agentes."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Polyth grava a sua voz para ditar uma mensagem aos seus agentes."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth записує ваш голос, щоб продиктувати повідомлення агентам."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyth 会录下你的声音，用于向代理口述信息。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

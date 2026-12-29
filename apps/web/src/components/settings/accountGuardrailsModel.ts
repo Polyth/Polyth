@@ -99,6 +99,8 @@ const GRANT_KEYS: Record<string, readonly [TranslationKey, TranslationKey]> = {
   "git.read": ["settings.guardrails.readGit", "settings.guardrails.readGitDetail"],
   "git.write": ["settings.guardrails.changeGit", "settings.guardrails.changeGitDetail"],
   "browser.use": ["settings.guardrails.useBrowser", "settings.guardrails.useBrowserDetail"],
+  "watch.agents": ["settings.guardrails.watchAgents", "settings.guardrails.watchAgentsDetail"],
+  "watch.coach": ["settings.guardrails.watchCoach", "settings.guardrails.watchCoachDetail"],
   "client.diagnostics.share": ["settings.guardrails.shareDiagnostics", "settings.guardrails.shareDiagnosticsDetail"],
 };
 

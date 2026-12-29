@@ -52,6 +52,7 @@ import { personActivity } from "./personMessages.ts";
 import { personalCoachRoutes } from "./routes.ts";
 import { createPersonalCoachService, type PersonalCoachService } from "./service.ts";
 import { createCoachLaunch, personalCoachSessionRoute } from "./sessionRoute.ts";
+import { COACH_COMPANION, createCoachCompanion } from "./companion.ts";
 import { personalCoachWeekRoutes } from "./weekRoutes.ts";
 import { personalCoachConversationRoutes } from "./conversations.ts";
 import { personalCoachTaskReminderRoutes } from "./taskReminderRoutes.ts";
@@ -352,6 +353,24 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     registerFor(project.spaceId ?? space.spaceId, projectId);
   };
 
+  // One flow for the session route, the week's "discuss" and the companion service.
+  const launch = createCoachLaunch(host, { coach: service, ensureCapabilities });
+  host.services.provide(COACH_COMPANION, createCoachCompanion({
+    coach: service,
+    projects: (space) => host.forSpace(space).projects.list(),
+    isCoachProject: isCoachProjectRow,
+    sessions: (space) => host.forSpace(space).sessions,
+    launch,
+    ensureCapabilities,
+    changed: async (space, projectId) => {
+      reminders.learn(projectId, { userId: space.userId!, spaceId: space.spaceId });
+      await reminders.refresh(projectId);
+    },
+    notices: () => host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined,
+    enabled: () => routes !== null,
+    now: seams.now ?? Date.now,
+  }));
+
   /** A Coach project that no longer exists: drop its tool registrations and timers. Its store is deliberately kept. */
   const forget = async (projectId: string): Promise<void> => {
     const bundle = capabilities.get(projectId);
@@ -408,7 +427,6 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     remoteAccess: localOnlyRemoteAccess(["personal-coach"]),
     routes: async (request) => routes ? routes(request) : false,
     async onEnable() {
-      const launch = createCoachLaunch(host, { coach: service, ensureCapabilities });
       const handlers = [
         personalCoachSessionRoute(host, { coach: service, ensureCapabilities }, launch),
         personalCoachWeekRoutes(service, launch, seams.now ?? Date.now),

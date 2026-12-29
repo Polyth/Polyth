@@ -322,6 +322,21 @@ export interface ServerToolQuietBus {
 export const SERVER_TOOL_QUIET_BUS =
   serverServiceKey<ServerToolQuietBus>("session.tool-quiet");
 
+/** Wake-ups for a package route that holds a request open until a chat moves
+ *  (a client that can keep no WebSocket, like the watch). A wake is a hint and
+ *  carries nothing: the route reads again through its own scoped services,
+ *  which decide what the caller may see. Register before reading, so nothing
+ *  that happens in between is missed. */
+export interface ServerSessionWaits {
+  /** The next stored event of this chat, `ms` (at most 30 s), or an abort. */
+  event(sessionId: string, ms: number, signal?: AbortSignal): Promise<void>;
+  /** The next change of any chat's summary. */
+  projection(ms: number, signal?: AbortSignal): Promise<void>;
+}
+
+export const SERVER_SESSION_WAITS =
+  serverServiceKey<ServerSessionWaits>("session.waits");
+
 /** Whether a person's account can be used, for what works in their name without
  *  them (an agent, a schedule): it asks before it starts something and stops
  *  when told. Nothing of the person's goes. */
@@ -1725,13 +1740,16 @@ export interface ServerPackageHost extends TrustedServerPluginHost {
   attachPairedDeviceResolver(
     resolver: (ingress: Extract<RequestIngress, { kind: "polyth-link" }>) => AuthPrincipal | null,
   ): void;
-  /** Tunnel supplies its companion tokens (`pwc_…`, one per paired device,
-   *  for that device's Apple Watch on the public HTTPS origin). `resolve`
-   *  maps a presented token, `refresh` re-reads one by token id; both answer
-   *  null once the device is revoked or forgotten. */
+  /** Tunnel supplies its companion tokens (`pwc_…`: an Apple Watch's on the
+   *  public HTTPS origin, issued through a paired device or for a one-time
+   *  code). `resolve` maps a presented token, `refresh` re-reads one by token
+   *  id; both answer null once the device or watch is removed. `claim` trades
+   *  a one-time code for a token, `release` ends such a token. */
   attachCompanionResolver(resolver: {
     resolve(token: string): AuthPrincipal | null;
     refresh(tokenId: string): AuthPrincipal | null;
+    claim?(input: { code: string; label: string }): { userId: string; token: string } | null;
+    release?(token: string): void;
   }): void;
   /** Close WebSocket/proxy sockets belonging to one paired device. */
   closePairedDevice(deviceId: string): void;

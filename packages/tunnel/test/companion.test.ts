@@ -47,7 +47,9 @@ test("the route is declared for paired devices, mutating and bounded", () => {
   assert.ok(rule!.maxBodyBytes! <= 1024);
 });
 
-test("a paired phone gets its watch's origin and token; each request replaces the previous token", async (t) => {
+const idOf = (principal: AuthPrincipal | null): string => principal?.kind === "access-token" ? principal.tokenId : "";
+
+test("a paired phone gets its watch's origin and token; the first use of a newer token ends the one before it", async (t) => {
   const r = rig(t);
   const phone = r.device("ep-phone");
   const first = await r.ask(r.paired(phone.id));
@@ -59,13 +61,21 @@ test("a paired phone gets its watch's origin and token; each request replaces th
   assert.equal(principal?.kind, "access-token");
   assert.equal(principal?.kind === "access-token" && principal.tokenKind, "companion");
   assert.equal((principal as { userId?: string }).userId, "usr_a");
-  assert.ok(resolver.refresh(principal!.kind === "access-token" ? principal.tokenId : ""));
+  assert.ok(resolver.refresh(idOf(principal)));
 
+  // Still on its way to a watch that is out of reach: what the watch holds
+  // keeps working, however many new ones the phone asks for meanwhile.
+  const lost = await r.ask(r.paired(phone.id));
   const second = await r.ask(r.paired(phone.id));
   assert.notEqual(second.body.token, first.body.token);
+  assert.ok(resolver.resolve(String(first.body.token)));
+  assert.ok(resolver.refresh(idOf(principal)));
+  assert.equal(resolver.resolve(String(lost.body.token)), null, "only the newest replaces it");
+
+  const renewed = resolver.resolve(String(second.body.token));
+  assert.ok(resolver.refresh(idOf(renewed)));
   assert.equal(resolver.resolve(String(first.body.token)), null, "the old token is gone");
-  assert.equal(resolver.refresh(principal!.kind === "access-token" ? principal.tokenId : ""), null, "and so is its principal");
-  assert.ok(resolver.resolve(String(second.body.token)));
+  assert.equal(resolver.refresh(idOf(principal)), null, "and so is its principal");
 });
 
 test("only a paired device over its own link may ask, and only for its own device", async (t) => {
@@ -80,14 +90,16 @@ test("only a paired device over its own link may ask, and only for its own devic
   await assert.rejects(() => r.ask(r.paired(phone.id)), forbidden);
 });
 
-test("revoking, failing or forgetting the phone ends its watch's token; restoring does not revive it", async (t) => {
+test("revoking, failing or forgetting the phone ends its watch's tokens; restoring does not revive them", async (t) => {
   const r = rig(t);
   const resolver = companionResolver(r.store);
   const phone = r.device("ep-phone");
   const token = String((await r.ask(r.paired(phone.id))).body.token);
   assert.ok(resolver.resolve(token));
+  const next = String((await r.ask(r.paired(phone.id))).body.token);
   r.store.revoke(phone.id);
   assert.equal(resolver.resolve(token), null);
+  assert.equal(resolver.resolve(next), null);
   r.store.restore(phone.id);
   assert.equal(resolver.resolve(token), null);
 

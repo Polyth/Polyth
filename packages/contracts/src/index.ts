@@ -10097,6 +10097,11 @@ export const REMOTE_CAPABILITY = {
   gitWrite: "git.write",
   browserUse: "browser.use",
   dictationUse: "dictation.use",
+  /** The person's own Polyth Agents and their coach through the watch API
+   *  (`@polyth/watch`); the packages' own routes stay closed to a device
+   *  without full access. In no default grant set. */
+  watchAgents: "watch.agents",
+  watchCoach: "watch.coach",
   /** Lets the person stream this device's own redacted diagnostics (state,
    *  events, errors) to agents in their own chats while they switch it on
    *  on the device. Host-owned so removing the forwarding package leaves no
@@ -10749,9 +10754,12 @@ export const WATCH_COMPANION_GRANTS: readonly string[] = Object.freeze([
   REMOTE_CAPABILITY.coreSessionsRead,
   REMOTE_CAPABILITY.coreSessionsMessage,
   REMOTE_CAPABILITY.coreSessionsCreate,
+  REMOTE_CAPABILITY.coreSessionsControl,
   REMOTE_CAPABILITY.coreRequestsRespond,
   REMOTE_CAPABILITY.coreNotificationsRead,
   REMOTE_CAPABILITY.dictationUse,
+  REMOTE_CAPABILITY.watchAgents,
+  REMOTE_CAPABILITY.watchCoach,
 ]);
 
 const COMPANION_NOTIFICATION = /^\/api\/notifications\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

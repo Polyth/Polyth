@@ -1,278 +1,286 @@
 import SwiftUI
 
-/// One chat: read the conversation, answer what it waits on, talk back.
+/// One chat. It opens at the beginning of the newest answer, because that is
+/// what one raises the wrist for; a new answer comes into view the same way
+/// and then stays where it is.
 struct ChatView: View {
-    @StateObject private var model: ChatModel
-    @State private var draft: Draft?
-
-    init(chatID: String) {
-        _model = StateObject(wrappedValue: ChatModel(chatID: chatID))
-    }
-
-    var body: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if model.older {
-                        Button("Earlier messages") {
-                            Task { await model.loadOlder() }
-                        }
-                        .font(.footnote)
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
-                    }
-                    ForEach(model.messages) { message in
-                        MessageView(message: message)
-                    }
-                    ForEach(model.outgoing) { message in
-                        OutgoingView(message: message, model: model)
-                    }
-                    if let request = model.request {
-                        RequestCard(request: request, model: model)
-                    } else if model.working {
-                        WorkingLine()
-                    }
-                    if !model.loaded {
-                        if let problem = model.problem {
-                            ProblemView(problem: problem) { await model.load() }
-                        } else {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 24)
-                        }
-                    }
-                    Color.clear
-                        .frame(height: 1)
-                        .id(Self.end)
-                }
-                .padding(.horizontal, 4)
-            }
-            .defaultScrollAnchor(.bottom)
-            .onChange(of: model.messages.last?.seq) { _, _ in
-                withAnimation { reader.scrollTo(Self.end, anchor: .bottom) }
-            }
-            .onChange(of: model.outgoing.count) { _, _ in
-                withAnimation { reader.scrollTo(Self.end, anchor: .bottom) }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            TalkBar { text in draft = Draft(text: text) }
-        }
-        .navigationTitle(model.chat?.title ?? "Chat")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.follow() }
-        .sheet(item: $draft) { draft in
-            DraftSheet(text: draft.text, action: "Send") { text in
-                Task { await model.send(text) }
-            }
-        }
-    }
-
-    private static let end = "end"
-}
-
-/// Text waiting for the person's "send": dictated or typed.
-struct Draft: Identifiable {
-    let id = UUID()
-    let text: String
-}
-
-/// The bottom of a chat: the microphone in the middle, the system keyboard
-/// (scribble, dictation, typing) beside it.
-struct TalkBar: View {
-    let onText: (String) -> Void
-
-    var body: some View {
-        HStack(alignment: .bottom) {
-            TextFieldLink(prompt: Text("Message")) {
-                Image(systemName: "keyboard")
-                    .font(.body)
-                    .frame(width: 34, height: 34)
-                    .background(.thinMaterial, in: Circle())
-            } onSubmit: { text in
-                onText(text)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Type a message")
-            Spacer(minLength: 0)
-            TalkButton(onText: onText)
-            Spacer(minLength: 0)
-            // Balances the keyboard button so the microphone stays centred.
-            Color.clear.frame(width: 34, height: 34)
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .background(
-            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.85), .black], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        )
-    }
-}
-
-/// The last look before sending: the text can be corrected with a tap.
-struct DraftSheet: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State var text: String
-    let action: String
-    let send: (String) -> Void
+    let model: ChatModel
+
+    @State private var placed = false
+    @State private var more = false
+    @State private var stopping = false
+    @State private var sight = Sight()
+
+    /// Whether the end of the chat is on the screen. Not observed: it changes
+    /// with every scrolled point.
+    private final class Sight {
+        var atEnd = true
+        /// The answer that came into view while it was still short: its first
+        /// line goes to the top as soon as there is enough below it.
+        var follows: String?
+    }
+
+    private static let asks = "asks"
+    private static let end = "end"
 
     var body: some View {
-        NavigationStack {
+        ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 10) {
-                    TextField("Message", text: $text, axis: .vertical)
-                        .lineLimit(1...12)
-                    sendButton
-                }
-                .padding(.horizontal, 4)
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                if model.loaded || !letters.isEmpty {
+                    page(proxy).opacity(placed ? 1 : 0)
+                } else if let trouble = model.trouble, !app.connecting {
+                    TroublePage(trouble: trouble) { app.link.nudge.raise() }
+                } else {
+                    Loading()
                 }
             }
+            .coordinateSpace(name: "chat")
+            .onChange(of: model.loaded || !letters.isEmpty, initial: true) { _, there in
+                guard there, !placed else { return }
+                rest(proxy, animated: false)
+                Task {
+                    // Once more when everything has its size.
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                    rest(proxy, animated: false)
+                    withAnimation(.easeOut(duration: 0.15)) { placed = true }
+                }
+            }
+            .onChange(of: model.messages.last?.id) { _, _ in
+                readAloud()
+                guard placed, sight.atEnd else { return }
+                rest(proxy, animated: true)
+                sight.follows = model.messages.last.flatMap { $0.live ? $0.id : nil }
+            }
+            .onChange(of: model.messages.last) { _, last in
+                guard let last, last.id == sight.follows else { return }
+                rest(proxy, animated: true)
+                if !last.live || last.blocks.reduce(0, { $0 + $1.text.count }) > 260 { sight.follows = nil }
+            }
+            .onChange(of: model.messages.last?.live) { before, now in
+                if before == true, now == false { readAloud() }
+            }
+            .onChange(of: letters.count) { before, now in
+                if now > before { withAnimation { proxy.scrollTo(Self.end, anchor: .bottom) } }
+            }
+            .onChange(of: requests.count) { before, now in
+                if now > before, placed { rest(proxy, animated: true) }
+            }
+        }
+        .pageStyle(requests.isEmpty ? Theme.accent : Theme.amber)
+        .navigationTitle(model.chat?.title ?? "")
+        .bottomBar { if requests.isEmpty { bar(floats: true) } }
+        .confirmationDialog(model.chat?.title ?? "", isPresented: $more) { actions }
+        .confirmationDialog(tr("Stop the work?"), isPresented: $stopping, titleVisibility: .visible) {
+            Button(tr("Stop"), role: .destructive) { model.stop() }
+            Button(tr("Cancel"), role: .cancel) {}
+        }
+        .task(id: app.awake) { if app.awake { await model.follow() } }
+        .onDisappear { app.speaker.stop() }
+    }
+
+    private func page(_ proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            if model.thread.older { earlier(proxy) }
+            ForEach(model.messages) { message in
+                MessageView(message: message, chat: model.id).equatable().id(message.id)
+            }
+            if model.loaded, model.messages.isEmpty, letters.isEmpty {
+                EmptyNote(symbol: "bubble.left", title: tr("Nothing was said here yet"))
+            }
+            ForEach(letters) { LetterLine(letter: $0) }
+            ForEach(model.queued) { QueuedLine(queued: $0) }
+            if model.working, requests.isEmpty { working }
+            if !requests.isEmpty {
+                VStack(spacing: 11) {
+                    ForEach(requests) { RequestAsk(request: $0, chat: model.id).card(Theme.amber) }
+                    bar(floats: false)
+                }
+                .id(Self.asks)
+            }
+            if !model.working, requests.isEmpty { after }
+            if let trouble = model.trouble, model.loaded, !app.connecting { TroubleLine(trouble: trouble) }
+            Color.clear.frame(height: 1).id(Self.end)
+                .background {
+                    GeometryReader { place in
+                        Color.clear.onChange(of: place.frame(in: .named("chat")).minY, initial: true) { _, y in
+                            sight.atEnd = y < 420
+                        }
+                    }
+                }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func bar(floats: Bool) -> some View {
+        TalkBar(to: app.home.can.message ? .chat(id: model.id, title: model.chat?.title ?? "") : nil, floats: floats) {
+            Button { more = true } label: { BarIcon(symbol: "ellipsis") }
+                .accessibilityLabel(tr("More"))
         }
     }
 
-    @ViewBuilder private var sendButton: some View {
-        let button = Button {
-            let ready = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            dismiss()
-            if !ready.isEmpty { send(ready) }
+    private var requests: [Request] { model.requests.filter { app.desk.isOpen($0.key) } }
+
+    private var letters: [Outbox.Letter] {
+        app.outbox.letters(in: model.id, isCoach: app.home.coach?.sessionId == model.id)
+    }
+
+    /// Where the page rests: at the beginning of what waits for the person or
+    /// of the newest answer, else at the end.
+    private func rest(_ proxy: ScrollViewProxy, animated: Bool) {
+        var place: (id: String, anchor: UnitPoint) = (Self.end, .bottom)
+        if !requests.isEmpty {
+            place = (Self.asks, .top)
+        } else if letters.isEmpty, let last = model.messages.last, last.role == .assistant {
+            place = (last.id, .top)
+        }
+        withAnimation(animated ? .easeInOut(duration: 0.35) : nil) { proxy.scrollTo(place.id, anchor: place.anchor) }
+    }
+
+    private func earlier(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            let first = model.messages.first?.id
+            Task {
+                await model.loadOlder()
+                // The words one was reading stay in place.
+                if let first { proxy.scrollTo(first, anchor: .top) }
+            }
         } label: {
-            Label(action, systemImage: "arrow.up")
-                .frame(maxWidth: .infinity)
+            if model.loadingOlder { ProgressView().frame(height: 20) } else { Label(tr("Earlier"), systemImage: "arrow.up") }
         }
-        .buttonStyle(.borderedProminent)
-        .tint(.accentColor)
-        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        // Double Tap sends without touching the screen.
-        if #available(watchOS 11.0, *) {
-            button.handGestureShortcut(.primaryAction)
-        } else {
-            button
-        }
-    }
-}
-
-private struct MessageView: View {
-    let message: ChatMessage
-
-    var body: some View {
-        switch message.role {
-        case .user:
-            Text(message.text)
-                .font(.body)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.accentColor.opacity(0.85), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 18)
-        case .assistant:
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Self.rendered(message.text))
-                    .font(.body)
-                if message.truncated == true {
-                    Label("Continues on iPhone", systemImage: "iphone")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        .buttonStyle(.pill())
+        .disabled(model.loadingOlder)
     }
 
-    /// Inline Markdown (bold, code, links) reads as text; anything that does
-    /// not parse is shown as written.
-    private static func rendered(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-    }
-}
-
-private struct OutgoingView: View {
-    let message: OutgoingMessage
-    @ObservedObject var model: ChatModel
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 3) {
-            Text(message.text)
-                .font(.body)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.accentColor.opacity(message.failed ? 0.3 : 0.5), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            if message.failed {
-                HStack(spacing: 8) {
-                    Button("Retry") {
-                        Task { await model.retry(message) }
-                    }
-                    Button("Delete", role: .destructive) {
-                        model.discard(message)
-                    }
-                }
-                .font(.caption2)
-                .buttonStyle(.bordered)
-            } else {
-                Text("Sending…")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 18)
-    }
-}
-
-/// An agent asks before it acts. What the server lets a watch answer gets two
-/// buttons; everything else points to the phone.
-private struct RequestCard: View {
-    let request: ChatRequest
-    @ObservedObject var model: ChatModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(request.title, systemImage: "hand.raised.fill")
-                .font(.headline)
-                .foregroundStyle(.orange)
-            if let detail = request.detail, !detail.isEmpty {
-                Text(detail)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(6)
-            }
-            if request.answerable == true {
+    /// What the agent does right now, with a way to stop it.
+    private var working: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Button("Deny", role: .destructive) {
-                        Task { await model.answer(approve: false) }
-                    }
-                    Button("Allow") {
-                        Task { await model.answer(approve: true) }
-                    }
-                    .tint(.green)
+                    WorkingDot()
+                    Text(model.stopping ? tr("Stopping…") : model.activity.map(\.words) ?? tr("Working"))
+                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                        .foregroundStyle(Theme.cyan)
+                        .oneLine()
+                    Spacer(minLength: 0)
+                    Elapsed(since: model.activity?.since ?? model.chat?.since).font(.caption2).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.bordered)
-                .disabled(model.answering)
-            } else {
-                Label("Answer on your iPhone", systemImage: "iphone")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                if let text = model.activity?.text, !model.stopping {
+                    Text(text).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            if app.home.can.control, !model.stopping {
+                Button { stopping = true } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(.white.opacity(0.15)))
+                }
+                .buttonStyle(.touch)
+                .accessibilityLabel(tr("Stop"))
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .card(inset: 9)
+    }
+
+    /// Below a finished answer: what went wrong, or what one may say next.
+    @ViewBuilder
+    private var after: some View {
+        if let chat = model.chat, chat.state == .error || chat.paused {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(chat.paused ? tr("Paused") : tr("Stopped after an error"), systemImage: chat.paused ? "pause.fill" : "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(chat.paused ? .secondary : Theme.red)
+                if app.home.can.control {
+                    Button(tr("Continue")) { model.resume() }.buttonStyle(.pill(.filled(Theme.accent)))
+                }
+            }
+            .card()
+        }
+        if letters.isEmpty, app.home.can.message {
+            if let replies = model.replies {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let title = replies.title { SectionTitle(text: title) }
+                    ForEach(replies.options, id: \.self) { option in
+                        Button { model.send(option.send) } label: { OptionWords(title: option.label, detail: option.detail) }
+                            .buttonStyle(.pill(leading: true))
+                    }
+                }
+            } else if let suggestion = model.suggestion {
+                // Not sent at a touch: it opens where it can be read and changed.
+                Button { app.talk(to: .chat(id: model.id, title: model.chat?.title ?? ""), words: suggestion) } label: {
+                    Label(suggestion, systemImage: "lightbulb").lineLimit(3)
+                }
+                .buttonStyle(.pill(leading: true))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if let answer = model.lastAnswer {
+            Button(app.speaker.reading == answer.id ? tr("Stop reading") : tr("Read aloud")) {
+                app.speaker.toggle(answer.id, answer.blocks.spoken)
+            }
+        }
+        if model.working, app.home.can.control {
+            Button(tr("Stop the work"), role: .destructive) { model.stop() }
+        }
+        if app.home.can.control, let chat = model.chat, !model.working {
+            Button(tr("Archive")) {
+                app.home.archive(chat)
+                dismiss()
+            }
+        }
+        Button(tr("Cancel"), role: .cancel) {}
+    }
+
+    /// The answer to spoken words is spoken too, when the person wants that.
+    private func readAloud() {
+        guard app.preferences.readsAnswers, app.spoke, let answer = model.messages.last, answer.role == .assistant, !answer.live, !answer.aside else { return }
+        app.speaker.read(answer.id, answer.blocks.spoken)
     }
 }
 
-private struct WorkingLine: View {
-    var body: some View {
-        Label {
-            Text("Working…")
-        } icon: {
-            Image(systemName: "circle.dotted")
-                .symbolEffect(.variableColor.iterative, options: .repeating)
+extension Activity {
+    var words: String {
+        switch kind {
+        case .starting: return tr("Starting")
+        case .thinking: return tr("Thinking")
+        case .writing: return tr("Writing")
+        case .tool: return tool.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? tr("Working")
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+    }
+}
+
+/// Words that started a chat, until the server says which one it is.
+struct SentView: View {
+    @Environment(AppModel.self) private var app
+    let id: String
+    @State private var chat: String?
+
+    var body: some View {
+        Group {
+            if let chat {
+                ChatView(model: app.chat(chat))
+            } else {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        if let letter = app.outbox.letter(id) {
+                            LetterLine(letter: letter)
+                            if letter.state == .sending { Loading(words: tr("Starting a chat…")) }
+                        } else {
+                            EmptyNote(symbol: "bubble.left", title: Trouble.missing.title)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .pageStyle(Theme.accent)
+            }
+        }
+        .onChange(of: app.outbox.letter(id)?.chat, initial: true) { _, found in
+            if let found { chat = found }
+        }
     }
 }

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Project, SessionEvent, SessionProjection } from "@polyth/contracts";
-import { chatState, fitAnswer, lastMessages, messageOf, pendingRequest } from "../src/chat.ts";
-import { buildOverview } from "../src/overview.ts";
+import { activityOf, chatRow, chatState, fitAnswer, liveMessage, shownMessage, watchMessage, wholeMessage } from "../src/chat.ts";
+import { buildOverview, cardRequest } from "../src/overview.ts";
+import { checkedAnswers, mayAllow, openRequests, questionItems } from "../src/requests.ts";
 import { parseWatchWav } from "../src/wav.ts";
 import { wav } from "./wav.ts";
 
@@ -23,22 +24,71 @@ test("state: attention beats working, failed is error, the rest idle", () => {
   assert.equal(chatState({ status: "idle" }), "idle");
 });
 
-test("messages: newest 12, hidden and empty skipped, long text cut and flagged", () => {
-  const events = [
-    event("user/message", { text: "hidden", hiddenUserMessage: true }),
-    event("assistant/message", { text: "  " }),
-    event("tool/call", { text: "x" }),
-    ...Array.from({ length: 20 }, (_, i) => event(i % 2 ? "assistant/message" : "user/message", { text: `m${i}` })),
-  ];
-  const { messages, more } = lastMessages(events);
-  assert.equal(messages.length, 12);
-  assert.equal(messages[0]!.text, "m8");
-  assert.equal(messages[11]!.text, "m19");
-  assert.equal(more, true);
-  const long = messageOf(event("assistant/message", { text: "é".repeat(1500) }))!;
-  assert.equal(Array.from(long.text).length, 1200);
-  assert.equal(long.truncated, true);
-  assert.equal(messageOf(event("user/message", { text: "ok" }))!.truncated, undefined);
+test("a stored message shows what the timeline shows, never what it hides", () => {
+  for (const hidden of [
+    event("user/message", { text: "hidden", hiddenUserMessage: true }), event("user/message", { text: "auto", autoResume: true }),
+    event("assistant/message", { text: "  " }), event("user/message", { text: "whole prompt", displayText: "" }), event("tool/call", { text: "x" }),
+  ]) assert.equal(shownMessage(hidden), undefined);
+  // A package may send the model more than the person said (the coach's state).
+  assert.equal(shownMessage(event("user/message", { text: "<coach-state>{}</coach-state>\nhi", displayText: "hi" }))!.text, "hi");
+  assert.equal(shownMessage(event("person/message", { text: "from a person" }))!.role, "user");
+  assert.equal(shownMessage(event("assistant/message", { text: "ok", partId: "p7" }))!.id, "p7");
+});
+
+test("a message: plain and cut for the first app, blocks for the next one", () => {
+  const long = { id: "a", seq: 3, role: "assistant" as const, text: "é".repeat(1500), time: 9 };
+  assert.deepEqual(watchMessage(long, false), { seq: 3, role: "assistant", text: "é".repeat(1200), truncated: true });
+  const rich = watchMessage(long, true);
+  assert.deepEqual([rich.id, rich.at, rich.text, rich.truncated, rich.blocks!.length], ["a", 9, undefined, true, 1]);
+  assert.deepEqual(watchMessage({ ...long, text: "**Done**\n\n- one" }, true), {
+    id: "a", seq: 3, role: "assistant", at: 9, blocks: [{ k: "p", t: "**Done**" }, { k: "li", t: "one", d: 1 }],
+  });
+  assert.equal(watchMessage({ ...long, role: "user", text: "ok" }, true).text, "ok");
+  // A growing answer keeps its newest words.
+  const live = watchMessage({ ...long, live: true, text: `${"old words ".repeat(300)}\nthe newest line` }, true);
+  assert.equal(live.blocks!.at(-1)!.t, "the newest line");
+  assert.equal(live.live, true);
+});
+
+test("the whole message comes in pages that end between blocks", () => {
+  const text = Array.from({ length: 30 }, (_, i) => `${i} ${"x".repeat(600)}`).join("\n\n");
+  const first = wholeMessage(text, 0);
+  assert.ok(first.next! > 1 && first.next === first.blocks.length);
+  const read = [...first.blocks];
+  for (let from: number | undefined = first.next; from !== undefined;) { const page = wholeMessage(text, from); read.push(...page.blocks); from = page.next; }
+  assert.equal(read.length, 30);
+  assert.deepEqual(wholeMessage("short", 0), { blocks: [{ k: "p", t: "short" }] });
+});
+
+test("what the agent does now: the newest call still running, else thinking or writing", () => {
+  const start = event("turn/started", { turnId: "t" });
+  const a = event("tool/started", { callId: "a", tool: "mcp__files__read_file", input: { path: "src/a.ts" } });
+  const b = event("tool/started", { callId: "b", tool: "Bash", input: { command: "npm test", description: "Run the tests" } });
+  const done = event("tool/result", { callId: "b", tool: "Bash", output: "" });
+  assert.deepEqual(activityOf([start], 5), { kind: "starting", since: 5 });
+  assert.deepEqual(activityOf([start, a, b]), { kind: "tool", tool: "Bash", text: "Run the tests" });
+  assert.deepEqual(activityOf([start, a, b, done]), { kind: "tool", tool: "read file", text: "src/a.ts" });
+  assert.deepEqual(activityOf([start, b, done]), { kind: "thinking" });
+  assert.deepEqual(activityOf([start, event("assistant/chunk", { partId: "p", text: "Hel" })]), { kind: "writing" });
+  assert.deepEqual(activityOf([start, event("assistant/reasoning-chunk", { partId: "r", text: "hm" })]), { kind: "thinking" });
+});
+
+test("an answer being written is live; a finished one is not", () => {
+  const chunks = [event("assistant/chunk", { partId: "p", text: "Hel" }), event("assistant/chunk", { partId: "p", text: "lo" })];
+  const live = liveMessage(chunks)!;
+  assert.deepEqual([live.id, live.text, live.live], ["p", "Hello", true]);
+  assert.equal(liveMessage([...chunks, event("assistant/message", { partId: "p", text: "Hello" })]), undefined);
+});
+
+test("a chat row: last words, unread, pin, pause and since when it works", () => {
+  const row = chatRow(session({
+    status: "working", lastTurnAt: 40, pinned: { position: 1 }, paused: { at: 1, stopSeq: 1 }, attention: { questions: 0, permissions: 0, unread: 2 },
+  }), "Home", { role: "user", text: "**Ship** it\nnow" });
+  assert.deepEqual(row, {
+    id: "s1", title: "T", projectName: "Home", state: "working", updatedAt: 40, preview: "Ship it now", mine: true,
+    unread: 2, pinned: true, paused: true, since: 40,
+  });
+  assert.equal(chatRow(session({ assist: { recap: "Fixed the build", atSeq: 1, generatedAt: 1 } })).preview, "Fixed the build");
 });
 
 test("the 48 KiB cap drops the oldest messages and sets older", () => {
@@ -50,21 +100,82 @@ test("the 48 KiB cap drops the oldest messages and sets older", () => {
   assert.equal(answer.messages.at(-1)!.seq, 11);
 });
 
-test("pending request: oldest unanswered; resolved, expired and answered ones close", () => {
+const requests = (events: SessionEvent[]) => [...openRequests("s", events).values()].map((open) => open.request);
+
+test("open requests: oldest first; resolved, expired, answered and let-out ones close", () => {
   const events = [
     event("permission/requested", { requestId: "a", tool: "bash", patterns: ["rm -rf x"] }),
-    event("permission/requested", { requestId: "b", preview: { title: "Edit file", lines: ["a.ts"] } }),
-    event("question/asked", { requestId: "q", questions: [{ prompt: "Which one?" }] }),
+    event("permission/requested", { requestId: "b", preview: { title: "Edit file", lines: ["a.ts", "b.ts"], risk: "low" } }),
+    event("question/asked", { requestId: "q", questions: [{ prompt: "Which one?", options: ["One", "Two"] }] }),
+    event("secret/requested", { requestId: "k", handle: "npm", label: "npm token", purpose: "to publish" }),
   ];
-  assert.deepEqual(pendingRequest(events), { id: "a", title: "bash", detail: "rm -rf x", answerable: true });
-  assert.equal(pendingRequest([...events, event("permission/resolved", { requestId: "a" })])!.id, "b");
-  const rest = [...events, event("permission/resolved", { requestId: "a" }), event("permission/expired", { requestId: "b" })];
-  assert.deepEqual(pendingRequest(rest), { id: "q", title: "Which one?", answerable: false });
-  assert.equal(pendingRequest([...rest, event("question/answered", { requestId: "q" })]), null);
-  assert.equal(pendingRequest([event("permission/requested", { requestId: "m", tool: "x", manual: true })])!.answerable, false);
-  assert.equal(pendingRequest([event("permission/requested", { requestId: "h", tool: "x", preview: { risk: "high" } })])!.answerable, false);
-  const longDetail = pendingRequest([event("permission/requested", { requestId: "l", tool: "x", patterns: ["y".repeat(900)] })])!;
-  assert.equal(longDetail.detail!.length, 400);
+  const [a, b, q, k] = requests(events);
+  assert.deepEqual([a!.id, a!.kind, a!.title, a!.detail, a!.allow, a!.answerable, a!.chatId], ["a", "permission", "bash", "rm -rf x", "tap", true, "s"]);
+  assert.deepEqual([b!.title, b!.detail, b!.risk], ["Edit file", "a.ts\nb.ts", "low"]);
+  assert.deepEqual([q!.title, q!.answerable, q!.allow], ["Which one?", false, undefined]);
+  assert.deepEqual(q!.questions, [{
+    id: "q1", text: "Which one?", kind: "single", required: true, other: true,
+    options: [{ value: "One", label: "One" }, { value: "Two", label: "Two" }],
+  }]);
+  assert.deepEqual([k!.title, k!.detail, k!.elsewhere], ["npm token", "to publish", "secret"]);
+  assert.deepEqual(requests([...events, event("permission/resolved", { requestId: "a" }), event("permission/expired", { requestId: "b" }),
+    event("question/answered", { requestId: "q" }), event("secret/resolved", { requestId: "k" })]), []);
+  assert.deepEqual(requests([events[0]!, event("permission/held", { requestId: "a", until: 5 })]), []);
+  assert.equal(requests([events[0]!, event("permission/held", { requestId: "a", until: 5 }), event("permission/hold-cancelled", { requestId: "a" })]).length, 1);
+});
+
+test("Allow: at once for a plain request, with proof for a risky one, never for what the wrist cannot show whole", () => {
+  const one = (data: object) => requests([event("permission/requested", { requestId: "x", tool: "x", patterns: ["ls"], ...data })])[0]!;
+  const plain = one({});
+  assert.ok(mayAllow(plain, undefined) && mayAllow(plain, plain.seen) && !mayAllow(plain, "stale"));
+  for (const risky of [one({ manual: true }), one({ preview: { title: "x", risk: "high", reasons: ["deletes"] } })]) {
+    assert.equal(risky.allow, "confirm");
+    assert.equal(risky.answerable, false, "the first watch app shows no Allow");
+    assert.ok(!mayAllow(risky, undefined) && !mayAllow(risky, "guess") && mayAllow(risky, risky.seen));
+  }
+  assert.notEqual(one({ patterns: ["ls -a"] }).seen, plain.seen);
+  for (const [data, why] of [
+    [{ outgoing: { undo: "none" }, manual: true }, "outgoing"], [{ allowedScopes: ["session"] }, "scope"], [{ patterns: ["y".repeat(1600)] }, "long"],
+  ] as const) {
+    const request = one(data);
+    assert.deepEqual([request.allow, request.seen, request.elsewhere], [undefined, undefined, why]);
+    assert.ok(!mayAllow(request, undefined) && !mayAllow(request, request.seen));
+  }
+  assert.ok(one({ patterns: ["y".repeat(1600)] }).detail!.endsWith("…"));
+  assert.ok(!mayAllow(undefined, undefined));
+});
+
+test("a subagent's request is answered in the subagent's own chat", () => {
+  assert.equal(requests([event("permission/requested", { requestId: "c", tool: "bash", sourceSessionId: "child" })])[0]!.chatId, "child");
+});
+
+test("answers are held against the open questions", () => {
+  const items = questionItems({ questions: [
+    { id: "one", prompt: "One?", options: ["a", "b"] }, { id: "many", prompt: "Many?", multiple: true, options: ["x", "y"], required: false },
+    { id: "free", prompt: "Say", required: false },
+  ] });
+  assert.deepEqual(checkedAnswers(items, { one: "a", many: ["x", "x", "y", ""], free: "words" }), { one: "a", many: ["x", "y"], free: "words" });
+  assert.deepEqual(checkedAnswers(items, { one: "my own" }), { one: "my own" });
+  for (const bad of [{}, { one: "" }, { one: ["a"] }, { one: "a", many: "x" }, { one: "a", many: ["x", "own", "another"] }, { one: "a", extra: "1" }, { one: 5 }, "a", null, [1]]) {
+    assert.throws(() => checkedAnswers(items, bad), { code: "invalid" }, JSON.stringify(bad));
+  }
+  const closed = questionItems({ questions: [{ id: "one", prompt: "One?", options: ["a", "b"], allowOther: false }] });
+  assert.throws(() => checkedAnswers(closed, { one: "my own" }), { code: "invalid" });
+});
+
+test("a question too big for the wrist is left for a bigger screen", () => {
+  const many = Array.from({ length: 11 }, (_, i) => ({ prompt: `Q${i}` }));
+  const [request] = requests([event("question/asked", { requestId: "q", questions: many })]);
+  assert.deepEqual([request!.questions, request!.elsewhere], [undefined, "long"]);
+});
+
+test("a home card with a cut request offers no approval", () => {
+  const [short, long] = requests([
+    event("permission/requested", { requestId: "s", tool: "bash", patterns: ["ls"] }),
+    event("permission/requested", { requestId: "l", tool: "bash", patterns: ["z".repeat(600)] }),
+  ]);
+  assert.equal(cardRequest(short!), short);
+  assert.deepEqual([cardRequest(long!).allow, cardRequest(long!).seen, cardRequest(long!).answerable], [undefined, undefined, false]);
 });
 
 test("overview: top-level non-archived, newest 30, projects named, capped", () => {
@@ -72,6 +183,7 @@ test("overview: top-level non-archived, newest 30, projects named, capped", () =
     ...Array.from({ length: 40 }, (_, i) => session({ id: `s${i}`, updatedAt: i })),
     session({ id: "child", parentId: "s1", updatedAt: 999 }),
     session({ id: "gone", status: "archived", updatedAt: 998 }),
+    session({ id: "mine-gone", archivedForMe: true, updatedAt: 997 }),
   ];
   const projects = [{ id: "p1", name: "Home", path: "/x" }, { id: "pp", name: "Room", path: "/y", people: true }] as Project[];
   const view = buildOverview(sessions, projects);
@@ -79,6 +191,12 @@ test("overview: top-level non-archived, newest 30, projects named, capped", () =
   assert.equal(view.chats[0]!.id, "s39");
   assert.equal(view.chats[0]!.projectName, "Home");
   assert.deepEqual(view.projects, [{ id: "p1", name: "Home" }]);
+  // A fork keeps its parent but is a chat of its own; an agent's run is listed
+  // among the chats only while the agents have no place of their own.
+  const run = session({ id: "run", updatedAt: 996, origin: { source: "agents", wake: "schedule", label: "Scout" } as SessionProjection["origin"] });
+  const fork = session({ id: "fork", parentId: "s1", forkOf: "s1", updatedAt: 995 });
+  assert.deepEqual(buildOverview([run, fork], projects).chats.map((chat) => chat.id), ["run", "fork"]);
+  assert.deepEqual(buildOverview([run, fork], projects, { agents: [] }).chats.map((chat) => chat.id), ["fork"]);
   const huge = Array.from({ length: 30 }, (_, i) => session({ id: `h${i}`, title: "x".repeat(10) }));
   const many = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, name: "n".repeat(3000), path: "/" })) as Project[];
   assert.ok(Buffer.byteLength(JSON.stringify(buildOverview(huge, many))) <= 48 * 1024);

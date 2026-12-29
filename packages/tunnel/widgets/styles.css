@@ -409,6 +409,41 @@
   margin: 0;
 }
 
+/* Connecting an Apple Watch: what to type on it. */
+.pkg-tunnel-watch-copy {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-body);
+}
+
+.pkg-tunnel-watch-address {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--font-body);
+}
+
+.pkg-tunnel-watch-address > span {
+  overflow-wrap: anywhere;
+}
+
+.pkg-tunnel-code {
+  display: grid;
+  place-items: center;
+  min-height: 1.4em;
+  font-size: var(--font-title);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+
+.pkg-tunnel-code.is-expired {
+  color: var(--faint);
+}
+
 .pkg-tunnel-phrase {
   display: grid;
   grid-template-columns: 1fr 1fr;

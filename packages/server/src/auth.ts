@@ -211,6 +211,11 @@ export type PairedDeviceResolver = (
 export interface CompanionTokenResolver {
   resolve(token: string): AuthPrincipal | null;
   refresh(tokenId: string): AuthPrincipal | null;
+  /** Trades the one-time code a person typed on their watch for that watch's
+   *  own token; null for a code that is wrong, used or too old. */
+  claim?(input: { code: string; label: string }): { userId: string; token: string } | null;
+  /** A watch connected with a code gives that token up. */
+  release?(token: string): void;
 }
 
 interface AuthServiceOptions {
@@ -266,6 +271,10 @@ export interface AuthService {
   tokenOf(req: AuthRequestLike): string | null;
   attachPairedDeviceResolver(resolver: PairedDeviceResolver): void;
   attachCompanionResolver(resolver: CompanionTokenResolver): void;
+  /** The token a watch gets for its one-time code, or null. */
+  claimCompanion(input: { code: string; label: string }): string | null;
+  /** Ends a token `claimCompanion` handed out; its holder asks. */
+  releaseCompanion(token: string): void;
   /** The principal as it stands now (revoked token, ended session, lost
    *  pairing: null). Long-lived channels call it before each delivery. */
   refreshPrincipal(principal: AuthPrincipal): AuthPrincipal | null;
@@ -410,6 +419,8 @@ function boundCanonicalAuthService(): AuthService | null {
     tokenOf,
     attachPairedDeviceResolver: (resolver) => gateway.attachPairedDeviceResolver(resolver),
     attachCompanionResolver: (resolver) => gateway.attachCompanionResolver(resolver),
+    claimCompanion: (input) => gateway.claimCompanion(input),
+    releaseCompanion: (token) => gateway.releaseCompanion(token),
     refreshPrincipal: (principal) => gateway.refreshPrincipal(principal),
     statusDto(resolution) {
       return {
@@ -511,8 +522,10 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     },
 
     // The legacy authority has no bearer tokens; a companion token presented
-    // to it stays anonymous.
+    // to it stays anonymous, and none is handed out.
     attachCompanionResolver() {},
+    claimCompanion: () => null,
+    releaseCompanion() {},
 
     // The legacy authority issues no tokens; its principals keep their
     // existing socket behaviour.

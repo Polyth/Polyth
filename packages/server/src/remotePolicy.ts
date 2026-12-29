@@ -254,6 +254,7 @@ export const CORE_LOCAL_ONLY_PREFIXES: readonly string[] = [
   "/api/auth/logout",
   "/api/auth/logout-all",
   "/api/auth/sessions",
+  "/api/watch-claim",
   "/api/mcp",
   "/api/settings/behavior",
   "/api/settings/assist",
