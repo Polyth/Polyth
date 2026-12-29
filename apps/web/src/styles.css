@@ -20515,10 +20515,13 @@ html:not(.light)[data-background]:not([data-background="none"]):not([data-backgr
 .task-list.open > .task-list-expand-shell { grid-template-rows: 1fr; opacity: 1; }
 .activity-group-collapse-content,
 .task-list-collapse-content { min-width: 0; min-height: 0; overflow: hidden; }
+/* The column is the block's width, never a row's: an auto column grows to the
+   longest unwrapped task and pushes every step's end off a phone. */
 .activity-group-items {
   position: relative;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding-inline: calc(var(--activity-bleed) + var(--activity-step-inset)) var(--activity-bleed);
 }
 .activity-group.open .activity-group-items { padding-block-end: var(--space-1); }

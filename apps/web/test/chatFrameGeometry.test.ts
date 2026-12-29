@@ -50,6 +50,13 @@ const step = stepRow("Shell");
 // A step's target is far longer than its name: the name must keep its words
 // and the target must be what truncates.
 const longTargetStep = stepRow("Read", "Read · .agents/skills/polyth-agent-beta/SKILL.md");
+// A task row between the steps (Timeline.tsx TaskActivityRow): one unwrapped
+// line, longer than a phone.
+const taskRow = `
+  <div class="task-activity created">
+    <span class="task-activity-mark">•</span>
+    <span class="task-activity-copy"><span class="task-activity-text">Collect the crash logs after the fourth resume and prepare the report</span><span class="task-activity-kind">Task created</span></span>
+  </div>`;
 
 // Detail rows inside an opened tool call, as ExecutionRow renders them. Each
 // pairs a primary with something that must give way before it.
@@ -80,7 +87,7 @@ const conversation = (rail: string) => `
         <section class="msg assistant activity-group folded">${summary("completed", "<strong>Ran 1 command</strong>")}</section>
         <section class="msg assistant activity-group open">
           ${summary("completed", "<strong>Ran 1 command</strong>")}
-          <div class="activity-group-expand-shell"><div class="activity-group-collapse-content"><div class="activity-group-items">${step}${longTargetStep}</div></div></div>
+          <div class="activity-group-expand-shell"><div class="activity-group-collapse-content"><div class="activity-group-items">${step}${longTargetStep}${taskRow}</div></div></div>
         </section>
         <section class="msg assistant activity-group current has-live-stop">
           ${summary("active", "<strong>Shell</strong>")}
@@ -308,6 +315,30 @@ for (const viewport of VIEWPORTS) {
       assert.ok(rows.name!.right <= rows.card.right + 1, `the subagent name stays inside the card: ${rows.name!.right} vs ${rows.card.right}`);
       assert.ok(rows.name!.right >= rows.card.right - 48, `the subagent name reaches the end of the line: ${rows.name!.right} vs ${rows.card.right}`);
       assert.ok(rows.name!.right >= rows.state - 12, `the subagent name keeps its line to its state (minus the gap): ${rows.name!.right} vs ${rows.state}`);
+      await page.context().close();
+    });
+
+    // Reported on a phone: one long task row widened the block's column, and
+    // every step beside it lost its duration and chevron past the screen edge.
+    test(`${name}: a long task row never widens the steps beside it`, { skip: !CHROME || viewport.width > 430 }, async () => {
+      const page = await fixture(look, viewport, CLOSED_WINDOW);
+      const m = await page.evaluate(() => {
+        const items = document.querySelector<HTMLElement>(".open .activity-group-items")!;
+        const text = items.querySelector<HTMLElement>(".task-activity-text")!;
+        const right = (el: Element) => el.getBoundingClientRect().right;
+        return {
+          end: right(items) - parseFloat(getComputedStyle(items).paddingRight),
+          rows: [...items.children].map(right),
+          chevrons: [...items.querySelectorAll(".tool-chevron")].map(right),
+          textRight: right(text),
+          textClipped: text.scrollWidth > text.clientWidth + 1,
+        };
+      });
+      assert.equal(m.rows.length, 3, "two steps and the task row");
+      for (const right of m.rows) near(right, m.end, "a row ends with the block's column");
+      for (const right of m.chevrons) near(right, m.end, "a step's chevron stays on the block's edge");
+      assert.ok(m.textClipped, "the fixture's task is longer than the line");
+      assert.ok(m.textRight <= m.end + 1, `the task truncates inside the row: ${m.textRight} vs ${m.end}`);
       await page.context().close();
     });
 
