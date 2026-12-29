@@ -151,6 +151,15 @@ jobs:
       - name: Build native Polyth Link framework
         run: npm --workspace @polyth/mobile run native:ios
 
+      - name: Ensure a watchOS simulator runtime
+        run: |
+          set -euo pipefail
+          if ! xcrun simctl list runtimes | grep '^watchOS' | grep -v unavailable >/dev/null; then
+            xcodebuild -downloadPlatform watchOS
+          fi
+
+      # No -sdk: it would hold for the embedded watch app too, which then
+      # compiles as an iOS one. The destination gives each target its own.
       - name: Build unsigned simulator app
         run: |
           set -euo pipefail
@@ -159,7 +168,6 @@ jobs:
             -project apps/mobile/ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
-            -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
