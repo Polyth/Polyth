@@ -37,6 +37,7 @@ const { registerSurface } = await import("../src/surfaces.ts");
 const { nearestSortIndex, sortKeyTarget } = await import("../src/components/mobile/useSortable.ts");
 const { getHeroWidgetPrefs, isDefaultHeroWidgetPrefs, setHeroWidgetPrefs, defaultHeroWidgetPrefs } = prefsModule;
 const { getHeroBoard, setHeroBoard } = await import("../src/heroBoard.ts");
+const { HeroBoardItems } = await import("../src/components/mobile/HeroBoard.tsx");
 
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
@@ -94,7 +95,7 @@ test("the zone bar's Customize button opens one panel that lists every piece of 
   assert.equal(trigger().getAttribute("aria-expanded"), "true");
   assert.match(document.body.textContent ?? "", /Customize new chat/);
   const titles = [...document.querySelectorAll(".hero-customize-title")].map((node) => node.textContent);
-  assert.deepEqual(titles, ["Greeting", "Shortcuts", "Recent sessions", "Apps", "Add widget", "Project and branch", "Isolate switch", "Plan mode"]);
+  assert.deepEqual(titles, ["Greeting", "Shortcuts", "Recent sessions", "Apps", "Add widget", "Project and branch", "Other projects", "Isolate switch", "Plan mode"]);
   assert.ok([...document.querySelectorAll(".hero-customize-row [role=switch]")]
     .every((node) => node.getAttribute("aria-checked") === "true"), "everything starts on");
   assert.match(document.body.textContent ?? "", /shared with open chats in this project/);
@@ -162,8 +163,13 @@ test("switches hide screen pieces, the location row gates its Isolate switch, an
   await click(row("Shortcuts")?.querySelector(".hero-customize-text"));
   assert.deepEqual(getHeroWidgetPrefs().hidden, ["starters"], "the row text is a toggle target too");
 
+  await click(rowSwitch("Other projects"));
+  assert.equal(getHeroWidgetPrefs().chrome.projects, false);
+  await click(rowSwitch("Other projects"));
   await click(rowSwitch("Project and branch"));
   assert.equal(getHeroWidgetPrefs().chrome.location, false);
+  assert.equal(rowSwitch("Other projects").disabled, true, "the other projects stand in that row");
+  assert.equal(getHeroWidgetPrefs().chrome.projects, true);
   assert.equal(rowSwitch("Isolate switch").disabled, true);
   assert.equal(rowSwitch("Isolate switch").getAttribute("aria-checked"), "false");
   assert.equal(getHeroWidgetPrefs().chrome.isolation, true, "hiding the row never rewrites the switch choice");
@@ -233,6 +239,55 @@ test("Add widget puts a catalog widget on the board; its options size, configure
   await act(async () => { root.unmount(); });
   document.body.innerHTML = "";
   setHeroBoard({ items: [], order: [] });
+});
+
+test("a widget whose home is this screen is there without adding it: frameless, switched off like a built-in, never removed", async () => {
+  setHeroWidgetPrefs(defaultHeroWidgetPrefs());
+  setHeroBoard({ items: [], order: [] });
+  const off = registerWidget({
+    id: "sample.faces",
+    pluginId: "sample",
+    title: "Faces",
+    description: "One row",
+    kind: "mini-widget",
+    defaultSlot: "session.empty.widgets",
+    supportedSlots: ["session.empty.widgets"],
+    defaultVisible: true,
+    render: () => createElement("i", { className: "sample-faces" }),
+  });
+  ensureWidgets([{ id: "sample.faces", defaultSlot: "session.empty.widgets", supportedSlots: ["session.empty.widgets"], defaultVisible: true }]);
+  const container = document.createElement("div");
+  container.className = "hero-body";
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const screen = () => createElement("div", null, createElement(HeroBoardItems, { projectId: "p1" }), createElement(HeroCustomizeButton));
+  await act(async () => { root.render(screen()); });
+  await settle();
+  try {
+    const tile = document.querySelector(".sample-faces")?.closest(".hero-widget");
+    assert.ok(tile, "on the screen from the start");
+    assert.equal(tile.hasAttribute("data-size"), false, "a mini-widget draws straight on the screen, without the board's card");
+    assert.equal(document.querySelectorAll(".sample-faces").length, 1, "its layout placement is not adopted as a second one");
+    assert.deepEqual(getHeroBoard().items.map((item) => item.id), ["sample.faces"]);
+    assert.equal(trigger().getAttribute("data-customized"), null);
+
+    await click(trigger());
+    await click(row("Faces")?.querySelector(".hero-customize-disclose"));
+    const actions = [...document.querySelectorAll(".hero-board-options button")].map((node) => node.textContent);
+    assert.equal(actions.includes("Remove"), false, "its switch takes it off the screen");
+    await click(rowSwitch("Faces"));
+    assert.equal(document.querySelector(".sample-faces"), null);
+    assert.equal(trigger().getAttribute("data-customized"), "true");
+    const reset = [...document.querySelectorAll(".hero-customize-actions button")].find((node) => node.textContent === "Reset") as HTMLButtonElement;
+    await click(reset);
+    assert.ok(document.querySelector(".sample-faces"), "Reset puts it back");
+    assert.equal(trigger().getAttribute("data-customized"), null);
+  } finally {
+    await act(async () => { root.unmount(); });
+    off();
+    document.body.innerHTML = "";
+    setHeroBoard({ items: [], order: [] });
+  }
 });
 
 test("Recent options fold out inline, the drag handle reorders by keyboard, Clear screen and Reset round-trip", async () => {

@@ -160,10 +160,12 @@ export interface NavigatorSectionSlotMeta {
  *  only the rows (the row is the header), or, while `folded`, only a short
  *  inline summary. `scope: "all"` (always at "navigator", and at "action"
  *  while the section is at the top) means every project's items; there is no
- *  `projectId` then. Call `reportContent(false)` when there is nothing to
- *  show, so the row drops its disclosure. */
+ *  `projectId` then. "picker" is above the full project list of a new chat:
+ *  draw something short, `scope` is "all", `query` is that list's search and
+ *  `onNavigate()` closes it. Call `reportContent(false)` when there is nothing
+ *  to show, so the row drops its disclosure. */
 export interface NavigatorSectionSlotContext {
-  placement: "project" | "action" | "navigator";
+  placement: "project" | "action" | "navigator" | "picker";
   scope?: "project" | "all";
   folded?: boolean;
   reportContent?: (hasContent: boolean) => void;

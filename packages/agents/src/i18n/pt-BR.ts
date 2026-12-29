@@ -507,6 +507,7 @@ export const ptBR: AgentsMessages = {
   "agents.scriptWouldSkipValue": "Pularia ({count} eventos, {ms} ms)",
   "agents.navSection": "Agentes",
   "agents.navOpenValue": "Abrir agente {name}",
+  "agents.rowDescription": "Todos os agentes em uma linha. Um toque abre a conversa",
   "agents.navNewValue": "Novos: {count}",
   "agents.navNeedsYou": "Precisa de você",
   "agents.workingNow": "Trabalhando agora",

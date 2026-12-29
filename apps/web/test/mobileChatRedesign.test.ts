@@ -718,7 +718,7 @@ test("the fresh-session screen is three zones with a sticky interaction dock", a
   assert.ok(surface.includes('<span className="polyth-gradient">{name}</span>.'), "the project name remains in the title");
   assert.doesNotMatch(surface, /className="hero-sub"/, "the fresh hero has no subtitle");
   assert.ok(surface.includes('className="hero-dock"'), "context bar and composer share the sticky zone");
-  assert.ok(composer.includes("<SessionContextBar {...contextBar} showIsolation={heroChrome.isolation} />"), "project and branch live inside every composer");
+  assert.ok(composer.includes("<SessionContextBar {...contextBar} showProjects={heroChrome.projects} showIsolation={heroChrome.isolation} />"), "project and branch live inside every composer");
   assert.ok(composer.includes("heroChrome.location && ("), "the location row can be switched off from Customize");
   assert.ok(!surface.includes("SessionContextBar"), "the fresh surface cannot fork composer controls");
   assert.ok(!surface.includes("new-session-targets"), "the full-width mid-page selectors are gone");

@@ -951,99 +951,146 @@ extension (shared `PolythActivityAttributes.swift`).
 
 ## Apple Watch app
 
-Polyth for iPhone carries a companion watchOS app (`PolythWatch`, watchOS 10+,
-SwiftUI, bundle id `com.polyth.mobile.watchkitapp`). It is a second, much
-smaller client, not a shrunken shell: see what the agents are doing, read a
-chat, answer by voice, start a chat, allow or deny an agent action.
+Polyth for iPhone carries a watchOS app (`PolythWatch`, watchOS 10+, SwiftUI,
+bundle id `com.polyth.mobile.watchkitapp`) with watch face widgets
+(`PolythWatchWidgets`, `….watchkitapp.widgets`). It is a client of its own and
+works without the iPhone: what waits for the person with the answers on the
+card, the day with the coach, the agents and their reports, the chats, and a
+microphone on every page.
 
-- **Transport.** watchOS allows neither the link's QUIC transport nor a
-  device identity on the watch, so there are two routes, tried in this order:
-  - *Direct.* When the server has a public HTTPS origin
-    (`POLYTH_PUBLIC_ORIGIN`), the iPhone asks it over the link for a
-    companion token (`POST /api/tunnel/companion`, see
-    [Polyth Link](../architecture/polyth-link.md#canonical-api)) and hands the
-    watch the origin and that token (`op: "direct"` in
-    `App/PolythWatchBridge.swift`). The watch keeps them in its Keychain
-    (`PolythWatch/WatchDirect.swift`) and calls the server itself with
-    `URLSession` over Wi-Fi or cellular, as that iPhone: the token carries the
-    phone's own grants narrowed to the watch's, reaches only `/api/watch/*`
-    and one notification read, and dies with the phone's pairing. The phone
-    names its server to the watch by an opaque key; while the watch holds the
-    token of the phone's current server the phone answers `keep`, so a token
-    is replaced only when the phone moved to another server or the server
-    refused the old one (401). The watch asks at most every five minutes while
-    the phone is in range.
-  - *Through the iPhone.* Without a public origin, before the first token,
-    or when the direct request cannot reach the server, the request goes over
-    WatchConnectivity to Polyth on the iPhone, which answers through
-    `PolythLinkRuntime` as the paired device it already is (the link client's
-    `http` method). The bridge relays only `GET`/`POST` under `/api/watch/`
-    (and the notification read below). A send or a new chat carries its key,
-    so one retried this way after a lost direct answer still lands once. With
-    neither route the watch says the server is not reachable.
-
-  The watch shows the server the phone opened last. `sendMessage` wakes the
-  iPhone app in the background, where no scene and no page exist, which is why
-  the link client is owned by the process (`PolythLinkRuntime`) and no longer
-  by the Capacitor plugin, and why `AppDelegate` starts the bridge at launch.
-  It finds the bridge class by name, because that file is compiled in only
-  together with the watch app.
-- **Server side.** `@polyth/watch` (`packages/watch`) serves `/api/watch/*`:
-  the chat list with one state per chat, a page of a chat's messages, send,
-  create, the reply to a permission request and transcription of one
-  recording. Each route asks for the capability of the core route that does
-  the same (`core.sessions.read`, `.message`, `.create`,
-  `core.requests.respond`, `dictation.use`), so a narrowed device can do no
-  more through the watch than through the phone. "Allow" is offered, and
-  accepted by the route, only for a request that may be allowed once and is
-  not high-risk, manual or relayed from a subagent; everything else is
-  answered on the phone, and denying is always possible. Answers stay under 48 KiB because an
-  interactive WatchConnectivity message is small (the direct route keeps the
-  same limit); long messages are cut and
-  marked to be read on the phone. A server without the package answers 404 and
-  the watch says the server needs an update.
-- **Push to talk.** Hold the microphone and let go, or tap once to start and
-  once to finish (the VoiceOver action does the same). The watch records at
-  most 55 s of 16 kHz mono PCM, uploads it to the server directly (or sends
-  the file to the phone as a transfer), and the server transcribes it with the dictation engine chosen in Settings →
-  Voice, the same one the phone's microphone uses. The text is shown before it
-  is sent and can be corrected; on watchOS 11 Double Tap sends it. The
-  keyboard button beside the microphone opens the system input (scribble,
-  system dictation, typing) for when the server has no dictation engine.
-- **Sending.** A message carries a key made on the watch, so a retry after a
-  lost answer lands once; it is queued behind a turn in progress and stays
-  marked "Sending…" until the chat itself shows it. A new chat uses the
-  project's default harness and model; the last project is remembered.
+- **Two ways to the server.** watchOS allows neither the link's QUIC transport,
+  a WebSocket, nor a device identity on the watch.
+  - *Directly.* The watch calls the server's public HTTPS origin
+    (`POLYTH_PUBLIC_ORIGIN`) with `URLSession` and a companion token, over
+    Wi-Fi, cellular or the iPhone's own network. It gets origin and token in
+    one of two ways ([Polyth Link](../architecture/polyth-link.md#canonical-api)):
+    the paired iPhone hands them over, or the person connects the watch with a
+    one-time code from Settings → Polyth Link → Apple Watch and no iPhone takes
+    part. A code connection goes first and never falls back to the iPhone; it
+    ends on the watch, on the Link page, or when the server refuses it.
+  - *Through the iPhone.* Without a public origin, before the first token, or
+    while the direct way does not answer, a request goes over
+    WatchConnectivity to `App/PolythWatchBridge.swift`, which answers through
+    `PolythLinkRuntime` as the paired device it already is. The bridge relays
+    only `GET`/`POST` under `/api/watch/` and the notification read below.
+    A message and a new chat carry a key made on the watch, so one sent again
+    the other way lands once.
+  - *Between the two* (`WatchLink.reach`). Only Polyth's own words count as an
+    answer: JSON, and a refusal that names itself (`WatchAnswer.fromServer`). A
+    page of a tunnel, proxy or firewall is no answer. A page that has waited 3 s
+    for the direct way is asked of a reachable iPhone as well, and the first
+    answer counts. After a silence the iPhone goes first for 45 s, twice as long
+    with each further silence and at most 10 min; when it cannot help, the
+    direct way has its turn after all. The iPhone replies within 20 s, so a
+    server that is gone is not taken for an iPhone that is.
+- **How the route gets there.** The iPhone does not wait to be asked: when the
+  watch app is installed, a server is connected or changed, the app comes to
+  the front or the watch comes near, it asks the server for a token and queues
+  `op: "route"` with `transferUserInfo`, which arrives even if the watch is out
+  of reach at that moment; failures are tried again after 5, 15, 45 and 120 s.
+  Both sides keep each other informed by application context without secrets:
+  the phone says which server it uses (an opaque key), whether that server has
+  no public origin (`relayOnly`) and the language Polyth speaks; the watch says
+  for which server it holds a route and whether that route was refused. The
+  watch asks too (`op: "direct"`, or `direct-wanted` when the phone is away),
+  also when its route is silent while the iPhone's way works, once an hour at
+  most: the server may have a new address. Only a server that answers 403 or
+  404, or names no origin, is `relayOnly`; one in trouble is asked again.
+  It waits for the iPhone to become reachable (up to 4 s after launch or a
+  raised wrist) and listens for that change instead of reading
+  `isReachable` once, and it shows "Connecting…" for the first 6 s.
+  The route lives in the watch's Keychain under a group shared with its widgets
+  (`PolythWatchShared/WatchVault.swift`).
+- **Staying current.** On the direct way a page asks with the `tag` of what it
+  shows and lets the server hold the request up to 20 s until something
+  changes; through the iPhone, or with an older server, it asks every few
+  seconds. The last overview is kept on the watch, so the next launch shows it
+  at once, marked with its time when no answer comes.
+- **Server side.** `@polyth/watch` (`packages/watch`) serves `/api/watch/*`.
+  `?v=2` selects the shapes of the current app; without it an older app gets
+  the first ones. Each route asks for the capability of the core route that
+  does the same, `watch.agents` for agents and `watch.coach` for the coach, so
+  a narrowed device can do no more through the watch than through the phone.
+  Agents and the coach answer through their packages' companion services
+  (`agents.companion`, the coach's counterpart) and are absent from the answer
+  where the package is off. An answer arrives as blocks a wrist can draw
+  (`blocks.ts`); a chart, diagram, picture or page is named, not drawn.
+  Answers stay under 48 KiB because an interactive WatchConnectivity message is
+  small. A server without the package answers 404 and the watch says the server
+  needs an update.
+- **Answering.** `packages/watch/src/requests.ts` decides once what may be
+  allowed from the wrist, for the page that shows a request and the route that
+  takes the answer. An ordinary request takes one tap. A high-risk or manual
+  one opens in full, asks a second time and carries proof of what was shown
+  (`seen`). Something that goes out in the person's name, a request that can't
+  be allowed just once, one too long to show whole, and a secret are answered
+  on the iPhone or a computer; denying is always possible. Questions take
+  options, several picks and own words, checked like the web form's.
+- **Voice.** One tap on the microphone listens, a tap anywhere (or Double Tap
+  on watchOS 11) ends it. The watch records at most 55 s of 16 kHz mono PCM;
+  the server writes it down with the dictation engine of Settings → Voice. The
+  text is shown before it goes out and can be added to or changed; a recording
+  whose upload failed is kept for another try. The `audio` background mode lets
+  a recording and an answer read aloud go on when the wrist goes down. In the
+  watch app's settings words can go out at once, a recording can end after a
+  pause, and the answer to spoken words can be read aloud. Without a dictation
+  engine the microphone opens the watch's own text input.
+- **Sending.** `Outbox.swift` keeps words the server does not have yet on the
+  watch, also after the app was closed, and sends them in order when a way
+  opens. One not delivered within an hour waits for the person's decision.
+- **Language.** The app speaks the twelve languages of Polyth: the person's
+  choice in the watch app, else the language chosen in Polyth on the iPhone,
+  else the watch's. Every text goes through `tr("…")` and
+  `PolythWatchShared/Localizable.xcstrings`;
+  `apps/mobile/test/watchWords.test.ts` holds the catalog against the sources.
 - **Notifications.** Polyth's notifications already reach the watch through
-  the iPhone, with the text the Notification Service extension opened. With
-  the watch app installed a tap opens the chat: the payload carries only the
-  opaque `notificationId`, which the server resolves from the signed-in
-  person's own inbox (`GET /api/notifications/<id>`, the one core route the
-  bridge relays and a companion token reaches besides `/api/watch/*`).
-  No push is sent to the watch itself and no payload field was added.
-- **Build.** The target is added at build time by
-  `apps/mobile/scripts/configure-ios-watch.mjs` (run from `native:ios` after
-  the Live Activity patch; the three patchers compose in any order). It
-  compiles every Swift file in `ios/App/PolythWatch/`, embeds the app in
-  `Watch/`, and adds `PolythWatchBridge.swift` to the iOS app.
-  `POLYTH_IOS_WATCH=0` builds without all of it. In
-  `scripts/ci/remote-build.mjs` the watch app is the last entry of
-  `IOS_EXTENSIONS`: its signing files are fetched best effort and it is the
-  first thing dropped when the archive fails, so a watch-side compile error
-  cannot break TestFlight. The unsigned simulator build leaves it out.
-- **Not there yet.** A complication or Smart Stack widget, use without the
-  iPhone in range for a server without a public origin (or before the watch
-  first got its token), choosing among several servers on the watch, showing
-  the watch's token on the Link page, and translated strings (the app is
-  English only).
-- **Evidence.** The link client's `http` method, the server package, the
-  companion token (issue, rotation, revocation, grants: `packages/tunnel/test/companion.test.ts`;
-  path and TLS limits: `packages/server/test/canonicalAuth.test.ts`; route
-  owner limit: `packages/server/test/companionHttp.test.ts`) and the Xcode
-  project patch are unit-tested. The Swift sources (watch app, bridge,
-  `PolythLinkRuntime`) were not compiled here (no Xcode on Linux); the watchOS
-  availability of the APIs they use was checked against Apple's documentation.
-  Nothing was run on a watch or a phone.
+  the iPhone, with the text the Notification Service extension opened. A tap
+  opens the chat, or for an agent's notification the agent at its newest
+  report: the payload carries only the opaque `notificationId`, which the
+  server resolves from the person's own inbox (`GET /api/notifications/<id>`,
+  the one core route the bridge relays and a companion token reaches besides
+  `/api/watch/*`). No push is sent to the watch itself, so nothing arrives
+  twice; a watch whose iPhone is off gets no notifications, its widgets still
+  refresh.
+- **Watch face and Siri.** `GlanceWidget` (circular, corner, rectangular,
+  inline) shows how much waits, else the day with the coach; it looks at the
+  server itself every 15 to 30 minutes over the shared route and shows the
+  app's last glance otherwise. `TalkWidget` opens the app listening. Settings,
+  On the watch face draws both with current data and says how to add them. App
+  Shortcuts: talk to Polyth, new chat, what is waiting (answered by voice
+  without opening the app).
+- **Build.** `apps/mobile/scripts/configure-ios-watch.mjs` and
+  `configure-ios-watch-widgets.mjs` add both targets at build time (run from
+  `native:ios` after the Live Activity patch). They compile every Swift file
+  and string catalog of `ios/App/PolythWatch/`, `PolythWatchWidgets/` and
+  `PolythWatchShared/` (compiled into both), embed the app in `Watch/`, and add
+  `PolythWatchBridge.swift` to the iOS app. Both bundles carry
+  `PolythWatchShared/PrivacyInfo.xcprivacy`: a new use of an API that needs a
+  reason (`iosWatch.test.ts` knows them) has to be named there.
+  `POLYTH_IOS_WATCH=0` builds without all of it, `POLYTH_IOS_WATCH_WIDGETS=0`
+  without the widgets. In `scripts/ci/remote-build.mjs` they are the last
+  entries of `IOS_EXTENSIONS`, widgets last: their signing files are fetched
+  best effort and the last one is dropped first when the archive fails, so a
+  watch-side compile error cannot break TestFlight.
+- **Screenshots without a watch.** A debug build started with
+  `-PolythDemo <screen>` (`<screen>-end` for the lower end of its page) shows
+  invented data through the real models (`WatchDemo.swift`). The
+  `watch_simulator` input of `build-apps.yml` builds the watch app for the
+  simulator and runs `apps/mobile/scripts/watch-screenshots.sh` over every
+  screen: in Ukrainian on a large and a small Series watch and an Ultra, and on
+  the large one also in English and in Arabic (right to left).
+- **Limits.** A server without a public HTTPS origin is reached only through
+  the iPhone. The watch shows the person's default Space of one server at a
+  time. Siri phrases are English only.
+- **Evidence.** Tested: the server's routes, the code connection (also live on
+  an isolated server), the Link page, the build scripts and the catalogs. The
+  client's logic (`WatchLink`, `Outbox`, the page models) ran on Linux against
+  the real routes, with and without an iPhone. The `watch_simulator` job built
+  the app and the widgets with Xcode 27.1 and drew every page with the demo's
+  data; the `ios_simulator` job compiled the iPhone app with the bridge and the
+  watch app inside. Source-inspected only, a watch has to confirm them:
+  WatchConnectivity on both sides, the shared Keychain group, recording,
+  reading aloud, the widgets on a watch face and the App Shortcuts.
 
 ## Permissions
 

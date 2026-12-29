@@ -1014,6 +1014,66 @@
 .agent-chip .agent-mark[data-color="purple"] { --agent-tint: var(--purple); }
 .agent-nav .agent-mark[data-color="red"],
 .agent-chip .agent-mark[data-color="red"] { --agent-tint: var(--red); }
+/* The agents on the new-chat screen: a face opens its conversation. The row is
+   centred while it fits and scrolls sideways past the column when it does not. */
+.agents-row.ui-scroll-tabs {
+  display: flex;
+  max-width: none;
+  margin-inline: calc(var(--screen-gutter) * -1);
+  touch-action: pan-x pan-y;
+}
+.agents-row > :first-child { margin-inline-start: auto; }
+.agents-row > :last-child { margin-inline-end: auto; }
+.agents-row .agents-row-face {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--space-2);
+  /* On a phone the fifth face always peeks in: there is more to scroll to. */
+  width: min(84px, (100% + var(--scroll-affordance)) / 4.45);
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  line-height: 1.25;
+}
+.agents-row .agent-mark { --mark: 46px; }
+.agents-row .agent-mark .ui-icon { width: 21px; height: 21px; }
+.agents-row .agents-row-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* Something for the person: amber waits for them, blue is news. */
+.agents-row :is([data-phase="needs-you"], [data-phase="review"], [data-phase="stopped"], [data-phase="alert"], [data-phase="unread"]) .agent-mark::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.agents-row [data-phase="unread"] .agent-mark::after { background: var(--session-blue, var(--accent)); }
+.agents-row :is([data-phase="paused"], [data-phase="draft"]) { opacity: .6; }
+.agents-row .agents-row-face:active { transform: scale(.96); }
+/* The scrolling row clips what leaves its box, so the ring is drawn inside. */
+.agents-row .agents-row-face:focus-visible { outline-offset: -3px; }
+@media (hover: hover) {
+  .agents-row .agents-row-face:hover { background: var(--surface-activity); color: var(--text); }
+}
+.agents-row-none { margin: 0; padding: var(--space-4); color: var(--muted); font-size: var(--font-label); text-align: center; }
 .agent-nav .agent-nav-lead .agent-mark { --mark: var(--agent-nav-mark); --mark-ring: 1.5px; }
 .agent-nav .agent-nav-lead .agent-mark[data-working]::before { inset: -1.5px; }
 .agent-nav .agent-nav-lead .agent-mark .ui-icon { width: calc(var(--agent-nav-mark) * .7); height: calc(var(--agent-nav-mark) * .7); }

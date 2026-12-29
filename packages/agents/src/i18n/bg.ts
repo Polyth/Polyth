@@ -507,6 +507,7 @@ export const bg: AgentsMessages = {
   "agents.scriptWouldSkipValue": "Би пропуснал (събития: {count}, {ms} мс)",
   "agents.navSection": "Агенти",
   "agents.navOpenValue": "Отвори агента {name}",
+  "agents.rowDescription": "Всички агенти на един ред. Докосване отваря разговора",
   "agents.navNewValue": "Нови: {count}",
   "agents.navNeedsYou": "Нужни сте",
   "agents.workingNow": "Работи в момента",

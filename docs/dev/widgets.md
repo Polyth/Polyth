@@ -259,7 +259,13 @@ export default defineWebPackage((host) => () => {
   (`placed={false}`); a visible layout placement there (an older client, the
   Canvas library) is adopted onto the board as an item of that project and
   hidden in the layout (`adoptLegacyHeroPlacements`). Nothing is added by
-  default.
+  default except a widget whose home is this screen (`defaultSlot:
+  "session.empty.widgets"` with `defaultVisible: true`, e.g. the Agents row): it
+  is on the board from the start, right above Recent until moved, has a switch
+  instead of Remove, and is stored in `core.hero-board` only once the person
+  changes something about it (`setHeroHomeWidgets`). A `mini-widget` there gets
+  no card and draws its own row. A widget with nothing to show renders nothing
+  and takes no row; while `editing` it should render something to hold.
 - **Zone pickers** (`CustomizeZoneButton` → `widgetsForZone`) list
   mini-widgets everywhere, and full widgets only in stacked areas
   (`orientation: "column"`, `sizeHint` not `"icon"` — today

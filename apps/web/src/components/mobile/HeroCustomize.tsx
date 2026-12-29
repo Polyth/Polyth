@@ -9,10 +9,12 @@
 //     options fold out inline), Apps (package icons the user picks and
 //     arranges inline) and the widgets added to the account's board
 //     (heroBoard.ts): Add widget, then per item its size, "Only in this
-//     project", its own settings, Duplicate and Remove. Built-ins and items
-//     share one order and reorder by drag or arrow keys on their handle;
-//   * Composer — the project/branch row, its Isolate switch, and the
-//     composer's widget buttons (phones hand off to the rail's own editor).
+//     project", its own settings, Duplicate and Remove (a widget whose home
+//     is this screen only switches off). Built-ins and items share one order
+//     and reorder by drag or arrow keys on their handle;
+//   * Composer — the project/branch row, the other projects in it, its
+//     Isolate switch, and the composer's widget buttons (phones hand off to
+//     the rail's own editor).
 // Screen choices live in `heroWidgetPrefs` and `heroBoard` (account-synced);
 // composer buttons are the project's shared widget layout, so the panel says so.
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -35,10 +37,13 @@ import {
 import {
   addHeroBoardItem,
   duplicateHeroBoardItem,
+  heroBoardChanged,
   heroItemSizes,
   heroItemsFor,
+  isHeroHomeItem,
   moveHeroEntry,
   removeHeroBoardItem,
+  resetHeroBoard,
   updateHeroBoard,
   updateHeroBoardItem,
   type HeroBoardItem,
@@ -63,6 +68,7 @@ import {
   DeleteIcon,
   DragHandleIcon,
   EditIcon,
+  FolderIcon,
   HideIcon,
   HistoryIcon,
   Icon,
@@ -412,9 +418,12 @@ function HeroBoardItemOptions({ item, widget, projectId }: { item: HeroBoardItem
             {tr("workspace.herocustomize.duplicate")}
           </Button>
         )}
-        <Button variant="ghost" size="sm" iconStart={DeleteIcon} onClick={() => updateHeroBoard((board) => removeHeroBoardItem(board, item.id))}>
-          {tr("workspace.herocustomize.remove")}
-        </Button>
+        {/* One that lives here leaves the screen by its switch, like a built-in. */}
+        {!isHeroHomeItem(item) && (
+          <Button variant="ghost" size="sm" iconStart={DeleteIcon} onClick={() => updateHeroBoard((board) => removeHeroBoardItem(board, item.id))}>
+            {tr("workspace.herocustomize.remove")}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -634,6 +643,14 @@ function HeroCustomizePanel({ projectId, onClose, startAdding = false }: {
           onChange={chrome("location")}
         />
         <CustomizeRow
+          icon={<Icon icon={FolderIcon} size="sm" />}
+          title={tr("workspace.herocustomize.projects")}
+          detail={tr("workspace.herocustomize.projectsDetail")}
+          checked={prefs.chrome.location && prefs.chrome.projects}
+          disabled={!prefs.chrome.location}
+          onChange={chrome("projects")}
+        />
+        <CustomizeRow
           icon={<Icon icon={LockIcon} size="sm" />}
           title={tr("workspace.herocustomize.isolation")}
           detail={tr("workspace.herocustomize.isolationDetail")}
@@ -670,14 +687,6 @@ function HeroCustomizePanel({ projectId, onClose, startAdding = false }: {
 }
 
 /** Pinned under the panel: empty the screen in one tap, or put it back. */
-/** Hide every board item shown in `projectId` (settings are kept). */
-function hideBoardItems(projectId: string | null, resetOrder: boolean): void {
-  updateHeroBoard((board) => {
-    const hidden = heroItemsFor(board, projectId).reduce((next, item) => updateHeroBoardItem(next, item.id, { hidden: true }), board);
-    return resetOrder ? { ...hidden, order: [] } : hidden;
-  });
-}
-
 function HeroCustomizeActions({ projectId }: { projectId: string | null }) {
   const prefs = useHeroWidgetPrefs();
   const board = useHeroBoard();
@@ -687,7 +696,9 @@ function HeroCustomizeActions({ projectId }: { projectId: string | null }) {
     && shownItems === 0;
   const clearScreen = () => {
     setHeroWidgetPrefs({ ...prefs, hidden: [...HERO_WIDGET_IDS], chrome: { ...prefs.chrome, greeting: false } });
-    hideBoardItems(projectId, false);
+    // Their settings are kept.
+    updateHeroBoard((current) => heroItemsFor(current, projectId)
+      .reduce((next, item) => updateHeroBoardItem(next, item.id, { hidden: true }), current));
   };
   return (
     <div className="hero-customize-actions">
@@ -698,10 +709,10 @@ function HeroCustomizeActions({ projectId }: { projectId: string | null }) {
         variant="ghost"
         size="sm"
         iconStart={RefreshIcon}
-        disabled={isDefaultHeroWidgetPrefs(prefs) && shownItems === 0}
+        disabled={isDefaultHeroWidgetPrefs(prefs) && !heroBoardChanged(board, projectId)}
         onClick={() => {
           setHeroWidgetPrefs(defaultHeroWidgetPrefs(prefs));
-          hideBoardItems(projectId, true);
+          updateHeroBoard((current) => resetHeroBoard(current, projectId));
         }}
       >{tr("workspace.herorecent.reset")}</Button>
     </div>
@@ -723,7 +734,7 @@ export function HeroCustomizeButton() {
   const projectId = useStore(workspaceProjectId);
   const prefs = useHeroWidgetPrefs();
   const board = useHeroBoard();
-  const customized = !isDefaultHeroWidgetPrefs(prefs) || heroItemsFor(board, projectId).length > 0;
+  const customized = !isDefaultHeroWidgetPrefs(prefs) || heroBoardChanged(board, projectId);
   const title = tr("workspace.herocustomize.title");
   return (
     <>

@@ -507,6 +507,7 @@ export const uk: AgentsMessages = {
   "agents.scriptWouldSkipValue": "Пропустив би (подій: {count}, {ms} мс)",
   "agents.navSection": "Агенти",
   "agents.navOpenValue": "Відкрити агента {name}",
+  "agents.rowDescription": "Усі агенти в одному ряду. Дотик відкриває розмову",
   "agents.navNewValue": "Нових: {count}",
   "agents.navNeedsYou": "Потребує вас",
   "agents.workingNow": "Працює зараз",

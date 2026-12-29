@@ -56,3 +56,6 @@ node "$SCRIPT_DIR/configure-ios-live-activity.mjs"
 # Companion Apple Watch app (watchOS target embedded in the iOS app) plus the
 # iPhone-side bridge it talks to. POLYTH_IOS_WATCH=0 builds the app without it.
 node "$SCRIPT_DIR/configure-ios-watch.mjs"
+# Watch face complications and Smart Stack: the watch app's widget extension.
+# POLYTH_IOS_WATCH_WIDGETS=0 builds the watch app without it.
+node "$SCRIPT_DIR/configure-ios-watch-widgets.mjs"

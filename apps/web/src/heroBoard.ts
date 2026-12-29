@@ -83,12 +83,24 @@ export function normalizeHeroBoard(value: unknown): HeroBoard {
   return { items, order };
 }
 
+/** Catalog widgets that are on the screen from the start (`setHeroHomeWidgets`). */
+let homeWidgets: readonly HeroBoardWidget[] = [];
+
+/** On the screen from the start, not added by the person. */
+export const isHeroHomeItem = (item: HeroBoardItem): boolean => homeWidgets.some((widget) => widget.id === item.widget);
+
 /** The screen's order: the stored one, then built-ins it lacks (in their own
- *  order), then items it lacks. Unknown ids are dropped. */
+ *  order), then items it lacks. A home widget nobody has moved stands right
+ *  above Recent, the list that takes the rest. Unknown ids are dropped. */
 export function heroOrder(board: HeroBoard, builtinOrder: readonly string[] = HERO_WIDGET_IDS): string[] {
   const itemIds = board.items.map((item) => item.id);
   const known = new Set([...builtinOrder, ...itemIds]);
-  return [...new Set([...board.order.filter((id) => known.has(id)), ...builtinOrder, ...itemIds])];
+  const order = [...new Set([...board.order.filter((id) => known.has(id)), ...builtinOrder, ...itemIds])];
+  const home = board.items.filter((item) => isHeroHomeItem(item) && !board.order.includes(item.id)).map((item) => item.id);
+  const rest = order.filter((id) => !home.includes(id));
+  const recent = rest.indexOf("recent");
+  rest.splice(recent < 0 ? rest.length : recent, 0, ...home);
+  return rest;
 }
 
 /** Items that render in `projectId` (hidden ones only while editing). */
@@ -156,6 +168,28 @@ export function removeHeroBoardItem(board: HeroBoard, id: string): HeroBoard {
   return { items: board.items.filter((item) => item.id !== id), order: board.order.filter((entry) => entry !== id) };
 }
 
+/** Whether `projectId`'s screen differs from the shipped one: an added widget
+ *  shows, or a home widget was switched off, set up or moved. */
+export function heroBoardChanged(board: HeroBoard, projectId: string | null): boolean {
+  const shipped = (value: HeroBoard) => heroOrder(value)
+    .filter((id) => !board.items.some((item) => item.id === id && !isHeroHomeItem(item))).join();
+  return shipped(board) !== shipped({ ...board, order: [] })
+    || heroItemsFor(board, projectId, true).some((item) => !isHeroHomeItem(item)
+      ? !item.hidden
+      : item.hidden || item.projectId || Object.keys(item.config).length > 0);
+}
+
+/** The shipped screen again: added widgets hide and keep their settings, home
+ *  widgets come back as they came. */
+export function resetHeroBoard(board: HeroBoard, projectId: string | null): HeroBoard {
+  const shown = new Set(heroItemsFor(board, projectId).map((item) => item.id));
+  return {
+    items: board.items.filter((item) => !isHeroHomeItem(item))
+      .map((item) => shown.has(item.id) ? { ...item, hidden: true } : item),
+    order: [],
+  };
+}
+
 interface LegacyHeroPlacement {
   /** Widget-layout instance id. */
   instanceId: string;
@@ -185,16 +219,38 @@ function read(): HeroBoard {
   catch { return { items: [], order: [] }; }
 }
 
-let board = read();
+let stored = read();
+let board = stored;
 
+/** Home widgets are read in, not stored: the account's record changes only
+ *  when the person changes the screen, never because someone looked at it. */
+function publish(): void {
+  const missing = homeWidgets.filter((widget) => !stored.items.some((item) => item.widget === widget.id));
+  board = missing.reduce((next, widget) => addHeroBoardItem(next, widget).board, stored);
+  for (const listener of [...listeners]) listener();
+}
+
+/** The board as the screen shows it. */
 export function getHeroBoard(): HeroBoard {
   return board;
 }
 
+/** Only what the person changed: the account's record. */
+export function getStoredHeroBoard(): HeroBoard {
+  return stored;
+}
+
+export function setHeroHomeWidgets(widgets: readonly HeroBoardWidget[]): void {
+  const ids = (list: readonly HeroBoardWidget[]) => list.map((widget) => widget.id).join();
+  if (ids(widgets) === ids(homeWidgets)) return;
+  homeWidgets = widgets;
+  publish();
+}
+
 export function setHeroBoard(value: HeroBoard): void {
-  board = normalizeHeroBoard(value);
-  try { localStorage.setItem(HERO_BOARD_KEY, JSON.stringify(board)); } catch { /* private mode */ }
-  for (const listener of [...listeners]) listener();
+  stored = normalizeHeroBoard(value);
+  try { localStorage.setItem(HERO_BOARD_KEY, JSON.stringify(stored)); } catch { /* private mode */ }
+  publish();
 }
 
 export function updateHeroBoard(update: (current: HeroBoard) => HeroBoard): void {

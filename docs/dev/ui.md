@@ -3733,6 +3733,9 @@ project — `scope: "all"`, no `projectId` — under its action row when that ro
 is shown, otherwise at the top of the list above Team and the projects
 (`placement: "navigator"`, `NavigatorTopSections.tsx`): the desktop tree and
 Project rail sessions column, the compact drawer and the phone Navigator alike.
+Whatever that switch says, the same sections also stand on top of the new-chat
+project list (`placement: "picker"`, `scope: "all"`, `query` from the list's own
+search; `onNavigate` closes the list).
 The choices are device-local under `polyth.sidebar.navigatorSections`
 (`{hidden, folded, top}`, `navigatorState.ts`; Reset in the list options clears
 `top` too); the host never names the package
@@ -4305,9 +4308,9 @@ switch hides it and keeps its settings. *Add widget* at the end of the group
 folds out every widget that supports `session.empty.widgets`, grouped by
 package, with search above four; a non-duplicatable widget already shown
 reads *Added*, and a new item opens its options; *Composer* — Project and branch (the fresh
-composer's `SessionContextBar`), its Isolate switch (disabled while the row is
-hidden; hiding never changes `workInIsolation`, so the project default
-applies), and the composer's `composer.leading/trailing` mini-widgets.
+composer's `SessionContextBar`), Other projects (the icons beside it) and its
+Isolate switch (both disabled while the row is hidden; hiding never changes
+`workInIsolation`, so the project default applies), and the composer's `composer.leading/trailing` mini-widgets.
 Capability launcher widgets stay with the rail editor's one-home rule. Composer
 widgets are the project's shared widget layout, and the panel says so. Phones
 show an *Arrange* row instead; it closes the sheet and asks the fresh-chat
@@ -4315,12 +4318,36 @@ composer to enter its rail editor (`requestMobileRailEdit` in
 `composer/mobileRail.ts`). Clear screen hides the greeting and every screen
 widget (board items of this project included) but leaves the composer alone.
 Reset restores the shipped screen (`defaultHeroWidgetPrefs`, which keeps
-Recent's chosen projects; board items are hidden with their settings kept and
-the board order cleared) and does not touch composer widgets. Screen choices live in `heroWidgetPrefs`
-(`hidden`/`order`, `recent`, `chrome: {greeting, location, isolation}`,
+Recent's chosen projects; board items are hidden with their settings kept, a
+widget whose home is this screen returns to its place, and the board order is
+cleared) and does not touch composer widgets. Screen choices live in `heroWidgetPrefs`
+(`hidden`/`order`, `recent`, `chrome: {greeting, location, projects, isolation}`,
 `apps: {ids, labels}`) and sync with `core.hero-widgets`; a synced value
 without `recent`, `chrome` or `apps` keeps local choices, and a stored order
 missing a newer built-in gets it appended.
+
+**New Chat project row** (`SessionContextBar`, directly above the field): the
+current project with its repositories, branch and Isolate switch is one lit field
+at the start; every other project follows as its icon (a monogram without one),
+most recently active first, and a tap makes it the current one. The line is one
+sideways strip (`.context-strip`, the shared `ui-scroll-tabs`) that returns to
+its start when the project changes; `⋯` stays at its end and opens the full
+list, the same one the project chip opens: packages' navigator-top sections
+above the projects, one search for both. On phones the field drops the carets
+and the Isolate caption, and the lock itself is the switch. Projects written to
+on their own page (`newChatProjects`) are not offered. With one project, or with
+*Other projects* off, only the chips are drawn. Pinned in
+`apps/web/test/projectRow.test.ts`.
+
+**New Chat Agents** (`schedule.row`, `packages/agents/widgets/AgentsRow.tsx`):
+the Agents package's home widget on this screen, and its section on top of the
+project list. Every agent is a face in one sideways row: who waits for the person
+first (amber dot), then who has news (blue dot), then the rest, paused and draft
+last and dimmed. An agent has one conversation, so a tap opens it at the newest
+(`requestAgentPage(…, "conversation", …, true)`) and never addresses the
+composer to it. No agents, no row. Like the rest of the package it is absent in
+a typed project the package is not relevant to. Pinned in
+`packages/agents/test/agentsRow.test.ts`.
 
 **New Chat Apps** (`builtin.hero-apps`, `components/mobile/HeroApps.tsx`):
 package windows the user pins onto the screen as icon tiles (rail glyph on an

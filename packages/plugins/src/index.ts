@@ -76,6 +76,8 @@ export {
   guideText,
   SESSION_ATTENTION_SERVICE,
   type ServerSessionAttention,
+  SERVER_SESSION_WAITS,
+  type ServerSessionWaits,
   SESSION_PURPOSES,
   SESSION_START_STEPS,
   SERVER_BEHAVIOR_SECTIONS,

@@ -29,6 +29,8 @@ import {
   type ServerPersonNotices,
 } from "@polyth/plugins";
 import { createTunnelStore, grantsForProfile, type TunnelDeviceRecord, type TunnelStore } from "./index.ts";
+import { createWatchCodes, type WatchCodes } from "./watches.ts";
+import type { TunnelWatchCodeDto, TunnelWatchDto, TunnelWatchesDto } from "./watchesDto.ts";
 import { tunnelLocales } from "./i18n/index.ts";
 import { startLinkHost, randomIngressSecret, unpackQrModules, type LinkHostClient } from "./host.ts";
 import { createLinkHostLifecycle } from "./hostLifecycle.ts";
@@ -59,34 +61,73 @@ export function companionGrants(device: Pick<TunnelDeviceRecord, "grants">): str
   return WATCH_COMPANION_GRANTS.filter((grant) => full || device.grants.includes(grant));
 }
 
-const COMPANION_TOKEN_ID = /^companion:([0-9a-f]{32}):([0-9a-f]{16})$/;
+const COMPANION_TOKEN_ID = /^(companion|watch):([0-9a-f]{32}):([0-9a-f]{16})$/;
 
-/** The tunnel's side of companion tokens, for `attachCompanionResolver`. */
-export function companionResolver(store: TunnelStore, now: () => number = Date.now) {
+/** The tunnel's side of companion tokens, for `attachCompanionResolver`: the
+ *  ones a paired phone asked for on behalf of its watch, and the ones a watch
+ *  got itself with a one-time code. */
+export function companionResolver(store: TunnelStore, options: {
+  now?: () => number;
+  codes?: WatchCodes;
+  /** A watch was connected with this person's code, or gave that up. */
+  connected?: (watch: { id: string; userId: string }) => void;
+  released?: (watch: { id: string; userId: string }) => void;
+} = {}) {
+  const now = options.now ?? Date.now;
   const touched = new Map<string, number>();
-  const principal = (device: TunnelDeviceRecord, tag: string): AuthPrincipal => ({
-    kind: "access-token",
-    tokenId: `companion:${device.id}:${tag}`,
-    tokenKind: "companion",
-    grants: Object.freeze(companionGrants(device)),
-    userId: device.ownerUserId,
+  const principal = (tokenId: string, userId: string, grants: readonly string[]): AuthPrincipal => ({
+    kind: "access-token", tokenId, tokenKind: "companion", grants: Object.freeze([...grants]), userId,
   } as AuthPrincipal);
+  // No phone narrows a watch connected with a code: it may do what a watch
+  // does, and the core still cuts that down to the account's own limits.
+  const ofPhone = (device: TunnelDeviceRecord, tag: string): AuthPrincipal =>
+    principal(`companion:${device.id}:${tag}`, device.ownerUserId, companionGrants(device));
+  const ofWatch = (watch: { id: string; ownerUserId: string }, tag: string): AuthPrincipal =>
+    principal(`watch:${watch.id}:${tag}`, watch.ownerUserId, WATCH_COMPANION_GRANTS);
+  /** Last use is for the Link page: once a minute is precise enough, but the
+   *  first use of a new token counts at once (it ends the one before it). */
+  const touch = (key: string, write: () => void): void => {
+    const at = now();
+    if ((touched.get(key) ?? 0) + 60_000 > at) return;
+    if (touched.size >= 512) touched.clear();
+    touched.set(key, at);
+    write();
+  };
   return {
     resolve(token: string): AuthPrincipal | null {
-      const found = store.companionByToken(token);
-      if (!found) return null;
-      // Last use is for the Link page; once a minute is precise enough.
-      const at = now();
-      if ((touched.get(found.device.id) ?? 0) + 60_000 <= at) {
-        touched.set(found.device.id, at);
-        store.touchCompanion(found.device.id);
+      const phone = store.companionByToken(token);
+      if (phone) {
+        touch(`${phone.device.id}:${phone.tag}`, () => store.touchCompanion(phone.device.id, phone.tag));
+        return ofPhone(phone.device, phone.tag);
       }
-      return principal(found.device, found.tag);
+      const own = store.watchByToken(token);
+      if (!own) return null;
+      touch(own.watch.id, () => store.touchWatch(own.watch.id));
+      return ofWatch(own.watch, own.tag);
     },
     refresh(tokenId: string): AuthPrincipal | null {
-      const match = COMPANION_TOKEN_ID.exec(tokenId);
-      const device = match ? store.companionByTag(match[1]!, match[2]!) : undefined;
-      return device ? principal(device, match![2]!) : null;
+      const [, kind, id, tag] = COMPANION_TOKEN_ID.exec(tokenId) ?? [];
+      if (!kind || !id || !tag) return null;
+      if (kind === "watch") {
+        const watch = store.watchByTag(id, tag);
+        return watch ? ofWatch(watch, tag) : null;
+      }
+      const device = store.companionByTag(id, tag);
+      return device ? ofPhone(device, tag) : null;
+    },
+    /** A watch shows the code its person made: it gets a token of its own. */
+    claim(input: { code: string; label: string }): { userId: string; token: string } | null {
+      const userId = options.codes?.take(input.code);
+      if (!userId) return null;
+      const { watch, token } = store.addWatch(userId, input.label);
+      options.connected?.({ id: watch.id, userId });
+      return { userId, token };
+    },
+    /** The watch itself ends its connection. A phone's token is not a watch's
+     *  to end: it lives and dies with the phone. */
+    release(token: string): void {
+      const own = store.watchByToken(token);
+      if (own && store.removeWatch(own.watch.id)) options.released?.({ id: own.watch.id, userId: own.watch.ownerUserId });
     },
   };
 }
@@ -244,8 +285,9 @@ export async function restoreInvitations(store: TunnelStore, host: LinkHostClien
   }
 }
 
-/** Ends a removed account's Link access: every phone it paired is revoked
- *  and disconnected. A host that cannot be reached learns it from the next
+/** Ends a removed account's Link access: its watches are forgotten, and every
+ *  phone it paired is revoked and disconnected. A host that cannot be reached
+ *  learns it from the next
  *  trust sync. The phone keeps its identity and may pair under another
  *  account. Returns the revoked device ids. */
 export async function revokeAccountDevices(userId: string, deps: {
@@ -255,6 +297,7 @@ export async function revokeAccountDevices(userId: string, deps: {
   host: LinkHostClient | null;
   events: TunnelEventBus;
 }): Promise<string[]> {
+  for (const watch of deps.store.watches(userId)) deps.store.removeWatch(watch.id);
   const revoked = deps.store.trustList(userId)
     .filter((device) => !device.revokedAt)
     .map((device) => deps.store.revoke(device.id))
@@ -300,7 +343,15 @@ export function tunnelRoutes(deps: {
   isSpaceMember?: (userId: string, spaceId: string) => boolean;
   /** This server's public HTTPS origin, or null when it has none. */
   publicOrigin?: () => string | null;
+  /** One-time codes that connect an Apple Watch without a phone. */
+  watchCodes?: WatchCodes;
 }): RouteHandler {
+  const watchCodes = deps.watchCodes ?? createWatchCodes();
+  /** The server's public address as a person types it on a watch. */
+  const publicAddress = (): string | null => {
+    const origin = deps.publicOrigin?.() ?? null;
+    return origin ? new URL(origin).host : null;
+  };
   const fallbackName = deps.fallbackServerName ?? "Polyth";
   const serverNameDto = (owner: boolean): TunnelServerNameDto => ({
     name: deps.store.serverName(),
@@ -679,6 +730,47 @@ export function tunnelRoutes(deps: {
       }
     }
 
+    if (path === "/api/tunnel/watches" && method === "GET") {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
+      const userId = request.space.userId;
+      const labels = shownLabels(userId);
+      const watches: TunnelWatchDto[] = [
+        ...deps.store.watches(userId).map((watch) => ({
+          id: watch.id, label: watch.label, createdAt: watch.createdAt,
+          ...(watch.lastUsedAt ? { lastUsedAt: watch.lastUsedAt } : {}),
+        })),
+        ...deps.store.companionsOf(userId).map(({ device, createdAt, lastUsedAt }) => ({
+          id: device.id, label: "Apple Watch", createdAt, lastUsedAt, phone: labels.get(device.id) ?? device.label,
+        })),
+      ];
+      json(200, { address: publicAddress(), codeExpiresAt: watchCodes.pending(userId), watches } satisfies TunnelWatchesDto);
+      return true;
+    }
+
+    if (path === "/api/tunnel/watches/code" && (method === "POST" || method === "DELETE")) {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelPairingManage);
+      const userId = request.space.userId;
+      if (method === "DELETE") {
+        watchCodes.drop(userId);
+        json(200, { ok: true });
+        return true;
+      }
+      deps.store.audit("watch-code-issued");
+      json(200, { ...watchCodes.issue(userId), address: publicAddress() } satisfies TunnelWatchCodeDto);
+      return true;
+    }
+
+    const watchMatch = path.match(/^\/api\/tunnel\/watches\/([0-9a-f]{32})$/);
+    if (watchMatch && method === "DELETE") {
+      request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
+      const id = watchMatch[1]!;
+      if (deps.store.watch(id)?.ownerUserId !== request.space.userId) throw notFound("unknown watch");
+      deps.store.removeWatch(id);
+      deps.events.emit("tunnel/watch-removed", { id }, request.space.userId);
+      json(200, { ok: true });
+      return true;
+    }
+
     if (path === "/api/tunnel/devices" && method === "GET") {
       request.requireCapability(REMOTE_CAPABILITY.tunnelDevicesManage);
       const devices = deps.store.list(request.space.userId);
@@ -844,6 +936,8 @@ export function tunnelRoutes(deps: {
       }
       const revokedIds = deps.store.revokeAll();
       for (const id of revokedIds) dropDevicePrincipals(id);
+      for (const watch of deps.store.watches()) deps.store.removeWatch(watch.id);
+      watchCodes.clear();
       try {
         const result = await host.request("identity.rotate");
         // The host forgets the invitations and their tickets name the old
@@ -1008,10 +1102,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   host.attachPairedDeviceResolver(resolvePaired);
   // A disabled tunnel trusts no device, so neither its watches.
   let companionsLive = false;
-  const companions = companionResolver(store);
+  const watchCodes = createWatchCodes();
+  const companions = companionResolver(store, {
+    codes: watchCodes,
+    connected: ({ id, userId }) => events.emit("tunnel/watch-connected", { id }, userId),
+    released: ({ id, userId }) => events.emit("tunnel/watch-removed", { id }, userId),
+  });
   host.attachCompanionResolver({
     resolve: (token) => companionsLive ? companions.resolve(token) : null,
     refresh: (tokenId) => companionsLive ? companions.refresh(tokenId) : null,
+    claim: (input) => companionsLive ? companions.claim(input) : null,
+    release: (token) => companions.release(token),
   });
 
   const liveSnapshot = async (userId: string): Promise<TunnelLiveSnapshot> => {
@@ -1221,6 +1322,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     fallbackServerName: fallbackName,
     publishServerName: (name) => publishServerName(lifecycle.ready ? linkHost : null, name),
     publicOrigin: () => host.services.get(SERVER_APPLICATION_SURFACE)?.publicOrigin?.() ?? null,
+    watchCodes,
     isSpaceMember: (userId, spaceId) => host.services
       .get(serverServiceKey<{ hasAccess(userId: string, spaceId: string): boolean }>("tenancy.membership"))
       ?.hasAccess(userId, spaceId) === true,
@@ -1235,6 +1337,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       for (const ctx of httpContexts) attachEvents(ctx);
       accountRemoval?.dispose();
       accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(async ({ userId }) => {
+        watchCodes.drop(userId);
         await revokeAccountDevices(userId, {
           store,
           connections,
@@ -1256,6 +1359,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       accountRemoval = undefined;
       eventsEnabled = false;
       companionsLive = false;
+      watchCodes.clear();
       for (const stop of detachers.values()) stop();
       detachers.clear();
       void linkContribution?.dispose();

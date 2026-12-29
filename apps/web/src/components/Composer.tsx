@@ -5657,7 +5657,7 @@ function ComposerBody({
           in an open session the location is fixed, and picking here silently
           switched project or spawned a new session instead of retargeting. */}
       {!session && !creatingSession && !soloPersonal && heroChrome.location && (
-        <SessionContextBar {...contextBar} showIsolation={heroChrome.isolation} />
+        <SessionContextBar {...contextBar} showProjects={heroChrome.projects} showIsolation={heroChrome.isolation} />
       )}
       {/* Widget-areas (WA4): the project/branch meta row is a widget area. */}
       <SlotHost slot="composer.meta" context={slotContext} customizable />

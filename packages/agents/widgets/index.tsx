@@ -12,6 +12,7 @@ import { defineWebPackage, type NavigatorSectionSlotMeta } from "@polyth/web-sdk
 import { onPackageIntent } from "@polyth/web-sdk/package-intents";
 import AgentsPage from "./AgentsPage.tsx";
 import AgentNavSection, { type AgentNavContext } from "./AgentNavSection.tsx";
+import AgentsRow from "./AgentsRow.tsx";
 import MakeAgentAction from "./MakeAgentAction.tsx";
 import AgentSessionChip, { AgentPageBack } from "./AgentSessionChip.tsx";
 import AgentFutureApproval, { type PolicyEffect } from "./AgentFutureApproval.tsx";
@@ -53,6 +54,16 @@ export default defineWebPackage((host) => () => {
         supportedSlots: ["workspace.main", "workspace.bottom"],
         defaultSize: { w: 12, h: 6 },
         render: () => <AgentsPage host={host} resource={null} />,
+      }, {
+        // On the new-chat screen from the start; moved or switched off there.
+        id: "schedule.row",
+        title: tr("agents.navSection"),
+        description: tr("agents.rowDescription"),
+        kind: "mini-widget",
+        defaultSlot: "session.empty.widgets",
+        supportedSlots: ["session.empty.widgets"],
+        defaultVisible: true,
+        render: ({ editing }) => <AgentsRow host={host} editing={editing} />,
       }],
     }),
     // Agents live among a project's sessions, above its pinned chats. The list
@@ -70,7 +81,10 @@ export default defineWebPackage((host) => () => {
           navigatorTop: true,
         } satisfies NavigatorSectionSlotMeta,
       },
-      render: (context) => createElement(AgentNavSection, { host, context: context as AgentNavContext }),
+      // Above the new chat's full project list there is room for one row only.
+      render: (context) => context.placement === "picker"
+        ? createElement(AgentsRow, { host, query: context.query as string, onNavigate: context.onNavigate as () => void })
+        : createElement(AgentNavSection, { host, context: context as AgentNavContext }),
     }),
     // An agent's own session, opened in Chat, leads its header with Back to
     // the agent: the host's Back control, named and marked as the agent.

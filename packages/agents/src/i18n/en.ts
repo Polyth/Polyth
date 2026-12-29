@@ -509,6 +509,7 @@ export const en = {
   "agents.scriptWouldSkipValue": "Would skip (events: {count}, {ms} ms)",
   "agents.navSection": "Agents",
   "agents.navOpenValue": "Open agent {name}",
+  "agents.rowDescription": "Every agent in one row. A tap opens its conversation",
   "agents.navNewValue": "{count} new",
   "agents.navNeedsYou": "Needs you",
   "agents.workingNow": "Working now",

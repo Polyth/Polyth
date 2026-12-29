@@ -4,11 +4,21 @@ import {
   addHeroBoardItem,
   adoptLegacyHeroPlacements,
   duplicateHeroBoardItem,
+  getHeroBoard,
+  getStoredHeroBoard,
+  heroBoardChanged,
   heroItemDefaultSize,
   heroItemsFor,
   heroOrder,
+  hideHeroEntry,
+  moveHeroEntry,
   normalizeHeroBoard,
   removeHeroBoardItem,
+  resetHeroBoard,
+  setHeroBoard,
+  setHeroHomeWidgets,
+  subscribeHeroBoard,
+  updateHeroBoard,
   updateHeroBoardItem,
   type HeroBoard,
 } from "../src/heroBoard.ts";
@@ -75,4 +85,39 @@ test("synced values are read tolerantly", () => {
   });
   assert.deepEqual(board, { items: [{ id: "a", widget: "w", size: "wide", config: {} }], order: ["a"] });
   assert.deepEqual(normalizeHeroBoard("junk"), { items: [], order: [] });
+});
+
+test("a widget whose home is this screen is on it from the start, and is stored only once the person changes it", () => {
+  setHeroBoard(empty);
+  let told = 0;
+  const off = subscribeHeroBoard(() => { told += 1; });
+  setHeroHomeWidgets([{ id: "agents.row" }]);
+  setHeroHomeWidgets([{ id: "agents.row" }]);
+  assert.equal(told, 1, "the same widgets again are no news");
+  const shown = () => heroItemsFor(getHeroBoard(), "p1").map((item) => item.id);
+  assert.deepEqual(shown(), ["agents.row"]);
+  assert.deepEqual(getStoredHeroBoard(), empty, "looking at the screen writes nothing to the account");
+  assert.deepEqual(heroOrder(getHeroBoard(), ["apps", "starters", "recent"]), ["apps", "starters", "agents.row", "recent"],
+    "right above the chats, wherever the person keeps them");
+  assert.equal(heroBoardChanged(getHeroBoard(), "p1"), false, "the shipped screen is not a customized one");
+
+  hideHeroEntry("agents.row");
+  assert.deepEqual(shown(), []);
+  assert.equal(getStoredHeroBoard().items[0]?.hidden, true, "switched off, it stays off on every device");
+  assert.equal(heroBoardChanged(getHeroBoard(), "p1"), true);
+  updateHeroBoard((board) => resetHeroBoard(board, "p1"));
+  assert.deepEqual(shown(), ["agents.row"], "Reset brings it back");
+  assert.equal(heroBoardChanged(getHeroBoard(), "p1"), false);
+
+  moveHeroEntry("agents.row", 0);
+  assert.equal(heroOrder(getHeroBoard())[0], "agents.row");
+  assert.equal(heroBoardChanged(getHeroBoard(), "p1"), true, "moved counts as changed");
+  updateHeroBoard((board) => resetHeroBoard(addHeroBoardItem(board, clock).board, "p1"));
+  assert.deepEqual(heroOrder(getHeroBoard()), ["starters", "agents.row", "recent", "apps", "glance.clock"]);
+  assert.equal(getStoredHeroBoard().items.find((item) => item.widget === clock.id)?.hidden, true, "Reset still only hides added widgets");
+
+  setHeroHomeWidgets([]);
+  assert.deepEqual(shown(), [], "gone with its package");
+  off();
+  setHeroBoard(empty);
 });

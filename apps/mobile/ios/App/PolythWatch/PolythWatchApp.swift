@@ -2,58 +2,111 @@ import SwiftUI
 import UserNotifications
 import WatchKit
 
-/// Polyth on the wrist: see what your agents are doing, read a chat, answer
-/// by voice, start a new one. A companion of Polyth for iPhone: it talks to
-/// the server directly when the server has a public origin, and through the
-/// iPhone otherwise (see `WatchLink`).
+/// Polyth on the wrist: the coach, the agents and the chats, what waits for
+/// the person, and a microphone on every page. It reaches the server by itself
+/// and needs the iPhone only to be handed its way there once (`WatchLink`).
 @main
 struct PolythWatchApp: App {
     @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate
-    @StateObject private var store = WatchStore.shared
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack(path: $store.path) {
-                ChatsView()
-                    .navigationDestination(for: Route.self) { route in
-                        switch route {
-                        case .chat(let id):
-                            // A tapped notification may swap one chat for
-                            // another in place: each chat is its own view.
-                            ChatView(chatID: id).id(id)
-                        case .newChat:
-                            NewChatView()
-                        }
-                    }
-            }
-            .environmentObject(store)
+            RootView().environment(AppModel.shared)
         }
     }
 }
 
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        @Bindable var navigator = app.navigator
+        NavigationStack(path: $navigator.path) {
+            HomeView().navigationDestination(for: Route.self) { page($0) }
+        }
+        .fullScreenCover(item: $navigator.talk) { talk in
+            VoiceStage(
+                title: tr("To: %@", talk.to.name), words: talk.words, send: tr("Send"),
+                atOnce: app.preferences.sendsAtOnce, link: app.link
+            ) { words, spoken in
+                app.tell(talk.to, words, spoken: spoken)
+            } close: {
+                app.navigator.talk = nil
+            }
+        }
+        // A new language draws every text again.
+        .id(app.language)
+        .environment(\.locale, WatchLanguage.locale)
+        .environment(\.openURL, OpenURLAction { url in
+            if app.navigator.open(url) { return .handled }
+            guard url.scheme == "https" || url.scheme == "http" else { return .systemAction }
+            WebPage.open(url)
+            return .handled
+        })
+        .tint(Theme.sky)
+        .onOpenURL { _ = app.navigator.open($0) }
+        .onChange(of: phase, initial: true) { _, now in
+            if now == .active { app.wake() } else { app.rest() }
+        }
+        .onChange(of: app.navigator.pending, initial: true) { app.fulfil() }
+        .onChange(of: app.home.loadedAt) { app.fulfil() }
+    }
+
+    @ViewBuilder
+    private func page(_ route: Route) -> some View {
+        switch route {
+        // A tapped notification may swap one page for another of its kind in
+        // place: each is a view of its own.
+        case .chat(let id): ChatView(model: app.chat(id)).id(route)
+        case .sent(let id): SentView(id: id).id(route)
+        case .agent(let id): AgentView(model: app.agent(id)).id(route)
+        case .message(let chat, let seq):
+            WholeView { [link = app.link] from in try await link.whole(chat, seq, from: from) }.id(route)
+        case .report(let agent, let run):
+            WholeView { [link = app.link] from in try await link.report(agent, run, from: from) }.id(route)
+        case .chats: ChatsView()
+        case .agents: AgentsView()
+        case .coach: CoachView()
+        case .newChat: NewChatView()
+        case .settings: SettingsView()
+        case .connect: ConnectView()
+        case .faces: FacesView()
+        }
+    }
+}
+
+@MainActor
 final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
-        WatchLink.shared.start()
+        AppModel.shared.start()
         UNUserNotificationCenter.current().delegate = self
     }
 
+    func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
+        for task in backgroundTasks {
+            if let task = task as? WKWatchConnectivityRefreshBackgroundTask {
+                AppModel.shared.hold(task)
+            } else {
+                task.setTaskCompletedWithSnapshot(false)
+            }
+        }
+    }
+
     /// Polyth's notifications reach the watch through the iPhone. A tap opens
-    /// the chat the notification is about.
-    func userNotificationCenter(
+    /// what the notification is about.
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let payload = response.notification.request.content.userInfo
-        if let id = payload["notificationId"] as? String, !id.isEmpty {
-            Task { @MainActor in
-                await WatchStore.shared.open(notification: id)
-            }
+        if let id = response.notification.request.content.userInfo["notificationId"] as? String, !id.isEmpty {
+            Task { @MainActor in AppModel.shared.open(notification: id) }
         }
         completionHandler()
     }
 
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void

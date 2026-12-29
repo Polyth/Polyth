@@ -13428,7 +13428,10 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Centred while it fits; taller content starts at the top, where it can be
+     scrolled to, instead of losing its first lines above the edge. */
   justify-content: center;
+  justify-content: safe center;
   gap: var(--space-4);
   padding: var(--space-6) var(--screen-gutter) var(--space-5);
 }
@@ -13503,6 +13506,8 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
 }
 .hero-widget-host > * { grid-column: 1 / -1; order: 999; min-width: 0; }
 .hero-widget { min-width: 0; }
+/* A widget with nothing to show takes no row, and no gap. */
+.hero-widget:empty, .hero-board-actions:empty { display: none; }
 .hero-widget[data-size="compact"] { grid-column: span 1; }
 .hero-widget[data-size="standard"] { grid-column: span 2; }
 .hero-widget[data-size="large"] { min-height: calc(5 * var(--control-h-lg)); }
@@ -14246,7 +14251,54 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
 .hero-dock > * { width: 100%; margin-inline: auto; }
 
 /* ---- project / branch context bar (§5/§6/§8) ---------------------------- */
-.session-context-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.session-context-bar,
+.context-here { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+/* The other projects follow the current one on the same line. The line scrolls
+   sideways; ⋯, the full list, stays at its end. */
+.context-strip {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: calc(var(--scroll-affordance) * -1);
+}
+/* Where the chat goes is one lit field. Long names give way before the first
+   other project does, but never down to a letter on the narrowest phones. */
+.context-here {
+  flex: none;
+  max-width: max(calc(100% - var(--tap)), 216px);
+  border-radius: var(--radius-control);
+  background: var(--surface-activity);
+}
+.context-here .context-isolation-control { padding-inline-end: var(--space-2); }
+.context-strip > .ui-tooltip-host { flex: none; }
+/* The strip clips what leaves its box, so focus rings are drawn inside. */
+.context-strip :focus-visible { outline-offset: -3px; }
+.context-project {
+  display: grid;
+  place-items: center;
+  width: max(var(--control-h-sm), var(--hit-min));
+  height: max(var(--control-h-sm), var(--hit-min));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+.context-project:active { transform: scale(.94); }
+.context-selector-all { flex: none; }
+.context-selector-all .picker-chip { justify-content: center; padding-inline: 0; }
+.context-selector-all .picker-trigger-icon {
+  align-items: center;
+  justify-content: center;
+  width: var(--context-tile, 26px);
+  height: var(--context-tile, 26px);
+  border-radius: calc(var(--radius-control) - 2px);
+  background: var(--surface-activity);
+}
+.context-selector-all :is(.picker-chip-text, .picker-caret) { display: none; }
+.context-picker-sections { flex: none; border-bottom: 1px solid var(--hair); }
+.context-picker-sections:empty { display: none; }
 /* No hard half-width cap: a short project name stays compact while a long
    branch name can use the remaining space, and flex shrinking truncates the
    pair when both are long instead of stretching two full-width fields. */
@@ -14293,14 +14345,13 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   letter-spacing: -0.012em;
 }
 .context-selector-project .picker-trigger-icon { color: var(--text-dim); }
-.context-selector-project .picker-trigger-icon .project-glyph {
-  width: 26px;
-  height: 26px;
+:is(.context-selector-project .picker-trigger-icon, .context-project) .project-glyph {
+  width: var(--context-tile, 26px);
+  height: var(--context-tile, 26px);
   border-radius: calc(var(--radius-control) - 2px);
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
-.context-selector-project .picker-trigger-icon .project-glyph img,
-.context-selector-project .picker-trigger-icon .project-glyph-mask { width: 18px; height: 18px; }
+:is(.context-selector-project .picker-trigger-icon, .context-project) .project-glyph :is(img, .project-glyph-mask) { width: 18px; height: 18px; }
 .context-selector-project .picker-trigger-icon .project-remote-marker svg { width: 10px; height: 10px; }
 .context-picker-pop {
   /* Popover content is portalled to body, so scope its geometry with a class
@@ -14349,7 +14400,7 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
     line-height: var(--font-meta-lh);
   }
 }
-.session-context-bar > .ui-tooltip-host {
+:is(.session-context-bar, .context-here) > .ui-tooltip-host {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -14433,6 +14484,17 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   /* The lock glyph + switch still read as isolation; the hidden caption keeps
      naming the switch through aria-labelledby. */
   .session-context-bar-repos .context-isolation-label { display: none; }
+  /* Beside the other projects the row keeps the names and drops the furniture:
+     a chip is its own target without a caret, and the lock itself is the switch. */
+  .context-strip,
+  .context-selector-all { --context-tile: 32px; }
+  .context-strip { gap: 0; }
+  .context-here { gap: 0; }
+  .context-here :is(.picker-caret, .context-isolation-label) { display: none; }
+  .context-here .context-isolation-control { position: relative; justify-content: center; width: var(--tap); padding: 0; }
+  .context-here .switch { position: absolute; inset: 0; min-width: 100%; min-height: 100%; }
+  .context-here .switch-track { visibility: hidden; }
+  .context-here .context-isolation-control[data-active] .context-isolation-icon { color: var(--accent-text); }
   .stage-new { --dock-bg: color-mix(in srgb, var(--bg) 94%, var(--elevated)); }
   .hero-body { padding: var(--space-5) var(--screen-gutter) var(--space-4); }
   /* Last-resort guard: on a very short band (small phone + tall keyboard)

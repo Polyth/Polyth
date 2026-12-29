@@ -91,7 +91,7 @@ import {
   replaceHeroWidgetPrefs,
   subscribeHeroWidgetPrefs,
 } from "./heroWidgetPrefs.ts";
-import { getHeroBoard, replaceHeroBoard, subscribeHeroBoard } from "./heroBoard.ts";
+import { getStoredHeroBoard, replaceHeroBoard, subscribeHeroBoard } from "./heroBoard.ts";
 import {
   getProjectIconPrefs,
   replaceProjectIconPrefs,
@@ -1058,7 +1058,7 @@ function registerCorePreferences(): void {
   // Its own id, not a `core.hero-widgets` field: a client that predates the
   // board keeps the unknown id instead of erasing it.
   register("core.hero-board", {
-    read: getHeroBoard,
+    read: getStoredHeroBoard,
     write: replaceHeroBoard,
     subscribe: subscribeHeroBoard,
   });

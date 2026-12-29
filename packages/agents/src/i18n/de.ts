@@ -507,6 +507,7 @@ export const de: AgentsMessages = {
   "agents.scriptWouldSkipValue": "Würde überspringen ({count} Ereignisse, {ms} ms)",
   "agents.navSection": "Agenten",
   "agents.navOpenValue": "Agent {name} öffnen",
+  "agents.rowDescription": "Alle Agenten in einer Reihe. Ein Tippen öffnet das Gespräch",
   "agents.navNewValue": "{count} neu",
   "agents.navNeedsYou": "Braucht Sie",
   "agents.workingNow": "Arbeitet gerade",

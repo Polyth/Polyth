@@ -30,6 +30,8 @@ export interface HeroChromePrefs {
   greeting: boolean;
   /** The project / repositories / checkout row above a fresh composer. */
   location: boolean;
+  /** The other projects in that row, one tap away. */
+  projects: boolean;
   /** The Isolate switch in that row (shown only when the project offers it).
    *  Hiding it never changes the value: the project's default still applies. */
   isolation: boolean;
@@ -64,7 +66,7 @@ export const HERO_RECENT_DEFAULTS: HeroRecentPrefs = {
   projectIds: [],
   size: "md",
 };
-export const HERO_CHROME_DEFAULTS: HeroChromePrefs = { greeting: true, location: true, isolation: true };
+export const HERO_CHROME_DEFAULTS: HeroChromePrefs = { greeting: true, location: true, projects: true, isolation: true };
 /** No apps pinned: the widget renders nothing until the user picks some. */
 export const HERO_APPS_DEFAULTS: HeroAppsPrefs = { ids: [], labels: true };
 const FILTERS: readonly HeroRecentFilter[] = ["all", "active", "unread"];
@@ -113,7 +115,7 @@ export function normalizeHeroRecentPrefs(value: unknown): HeroRecentPrefs {
 export function normalizeHeroChromePrefs(value: unknown): HeroChromePrefs {
   const raw = value && typeof value === "object" ? value as Partial<Record<keyof HeroChromePrefs, unknown>> : {};
   const flag = (key: keyof HeroChromePrefs) => typeof raw[key] === "boolean" ? raw[key] as boolean : HERO_CHROME_DEFAULTS[key];
-  return { greeting: flag("greeting"), location: flag("location"), isolation: flag("isolation") };
+  return { greeting: flag("greeting"), location: flag("location"), projects: flag("projects"), isolation: flag("isolation") };
 }
 
 function normalizeHeroAppsPrefs(value: unknown): HeroAppsPrefs {

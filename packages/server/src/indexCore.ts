@@ -93,6 +93,7 @@ import {
   SERVER_VOICE_NOTICES,
   SERVER_CALENDAR_SOURCES,
   SERVER_SELF_UPDATE,
+  SERVER_SESSION_WAITS,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   SESSION_START_STEPS,
@@ -157,9 +158,10 @@ import { browseRoutes } from "./routes/browse.ts";
 import { iconifyRoutes } from "./routes/iconify.ts";
 import { releasesRoutes } from "./routes/releases.ts";
 import { authRequestLike, createAuthService, publicHttpIngress } from "./auth.ts";
-import { createSessionEventWaiters } from "./sessionEventWaiters.ts";
+import { createSessionEventWaiters, MAX_LONG_POLL_MS } from "./sessionEventWaiters.ts";
 import { createServerApplicationSurface } from "./applicationSurface.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { watchClaimRoutes } from "./routes/watchClaim.ts";
 import { createLimitAnnouncements, createPushNotifier, createPushService, plainTextExcerpt, type PushPayload } from "./push.ts";
 import { pushRoutes } from "./routes/push.ts";
 import {
@@ -3101,6 +3103,10 @@ export async function boot(opts: BootOptions = {}) {
   // before the silence stop.
   const toolQuiet = createToolQuietBus({ projection: (sessionId) => store.projection(sessionId) });
   services.provide(SERVER_TOOL_QUIET_BUS, toolQuiet.service);
+  services.provide(SERVER_SESSION_WAITS, {
+    event: (sessionId, ms, signal) => eventWaiters.waitForEvent(sessionId, Math.min(ms, MAX_LONG_POLL_MS), signal),
+    projection: (ms, signal) => eventWaiters.waitForProjection(Math.min(ms, MAX_LONG_POLL_MS), signal),
+  });
   const accountLifecycle = createAccountLifecycle();
   services.provide(SERVER_ACCOUNT_ACCESS, accountLifecycle.access);
   services.provide(SERVER_ACCOUNT_REMOVAL_BUS, accountLifecycle.removal);
@@ -4058,6 +4064,7 @@ export async function boot(opts: BootOptions = {}) {
         if (failed > 0) console.error(`[polyth] ${failed} item(s) of a removed account's private data could not be erased`);
       },
     }),
+    watchClaimRoutes(auth),
     accountDeletionRoutes({ erase: erasePerson }),
     privateDataRoutes({
       erase: erasePerson,

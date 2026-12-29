@@ -26,6 +26,8 @@ export interface ProjectPickerProps {
   triggerIcon?: ReactNode;
   /** Trigger text shown when nothing is selected (e.g. "No project"). */
   placeholder?: string;
+  /** More to choose from above the projects (see Picker). */
+  leading?: (query: string, close: () => void) => ReactNode;
   /** Secondary row text; defaults to the project path (blank when unnamed). */
   itemDetail?: (project: ProjectPickerEntry) => string;
 }
@@ -44,6 +46,7 @@ export default function ProjectPicker({
   searchPlaceholder,
   triggerIcon,
   placeholder,
+  leading,
   itemDetail,
 }: ProjectPickerProps) {
   // Projects are recognised by their own glyph (icon + color), so the chip
@@ -68,6 +71,7 @@ export default function ProjectPicker({
       {...(emptyMessage !== undefined ? { emptyMessage } : {})}
       {...(searchPlaceholder !== undefined ? { searchPlaceholder } : {})}
       {...(placeholder !== undefined ? { placeholder } : {})}
+      {...(leading ? { leading } : {})}
     />
   );
 }

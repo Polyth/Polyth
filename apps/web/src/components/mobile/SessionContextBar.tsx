@@ -6,14 +6,21 @@
 // A multi-repository project adds its repository scope between the two, so
 // the row reads in the order the choices depend on each other:
 // project › repositories › checkout of the execution repository › isolation.
-import { useId } from "react";
+// The other projects follow as icons, one tap away; ⋯ holds the full list.
+import { useEffect, useId, useRef } from "react";
 import type { Project } from "@polyth/contracts";
 import Picker from "../Picker.tsx";
 import Switch from "../ui/Switch.tsx";
 import Tooltip from "../ui/Tooltip.tsx";
 import ProjectPicker from "../ui/ProjectPicker.tsx";
-import { LockIcon, RepositoriesIcon, UnlockIcon } from "../ui/icons.ts";
+import { LockIcon, MoreIcon, RepositoriesIcon, UnlockIcon } from "../ui/icons.ts";
+import ProjectGlyph from "../ProjectGlyph.tsx";
+import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
+import { useNavigatorSections } from "../sidebar/navigatorSections.ts";
+import { tapFeedback } from "../../haptics.ts";
 import { Icon } from "../../icons.tsx";
+import { motionIsReduced } from "../../motionPresence.ts";
+import { projectMonogram } from "../../pinnedSessions.ts";
 import { tr } from "../../i18n/index.ts";
 import {
   ALL_REPOSITORIES,
@@ -170,6 +177,8 @@ export interface SessionContextBarProps {
   projectId?: string;
   projects: ProjectContextChoice[];
   onPickProject: (id: string) => void;
+  /** The other projects stand beside the current one. */
+  showProjects?: boolean;
   /** Present only for projects with two or more repositories. */
   repositories?: RepositoryContextChoice[];
   /** The new chat's repository scope; omitted means every repository. */
@@ -209,6 +218,7 @@ export default function SessionContextBar({
   projectId,
   projects,
   onPickProject,
+  showProjects = true,
   repositories,
   repositoryIds,
   primaryRepositoryId,
@@ -230,27 +240,41 @@ export default function SessionContextBar({
 }: SessionContextBarProps) {
   const isolationLabelId = useId();
   const multiRepository = !!repositories && repositories.length > 1 && !!onPickRepositories;
-  return (
-    <div
-      className={`session-context-bar${multiRepository ? " session-context-bar-repos" : ""}`}
-      aria-label={tr("mobile.sessioncontextbar.chatLocation")}
-    >
+  const sections = useNavigatorSections().sections.filter((section) => section.navigatorTop);
+  const entries = projects.map((choice) => ({
+    id: choice.id,
+    name: choice.label,
+    path: choice.detail ?? choice.label,
+    // Every project without an icon would show the same folder.
+    icon: choice.icon || projectMonogram(choice.label),
+    color: choice.color,
+    remote: choice.remote,
+  }));
+  const others = showProjects ? entries.filter((project) => project.id !== projectId) : [];
+  const picker = {
+    popoverClassName: "context-picker-pop",
+    label: tr("mobile.sessioncontextbar.project"),
+    projects: entries,
+    value: projectId ?? "",
+    onPick: onPickProject,
+    // One search for everything the list holds.
+    ...(sections.length ? { searchPlaceholder: tr("sidebar.searchSessionsShort") } : {}),
+    leading: (query: string, close: () => void) => (
+      <NavigatorTopSections sections={sections} placement="picker" className="context-picker-sections" context={{ query, onNavigate: close }} />
+    ),
+  };
+  // Where the chat goes is read at the row's start, so a pick brings it there.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.scrollTo({ left: 0, behavior: motionIsReduced() ? "auto" : "smooth" });
+  }, [projectId]);
+  const here = (
+    <>
       <ProjectPicker
+        {...picker}
         className="context-selector context-selector-project"
-        popoverClassName="context-picker-pop"
-        label={tr("mobile.sessioncontextbar.project")}
         ariaLabel={tr("mobile.sessioncontextbar.projectCurrentValue", { projectName })}
         placeholder={projectName}
-        projects={projects.map((choice) => ({
-          id: choice.id,
-          name: choice.label,
-          path: choice.detail ?? choice.label,
-          icon: choice.icon,
-          color: choice.color,
-          remote: choice.remote,
-        }))}
-        value={projectId ?? ""}
-        onPick={onPickProject}
       />
       <span className="context-sep" aria-hidden="true" />
       {multiRepository && (
@@ -301,6 +325,36 @@ export default function SessionContextBar({
             />
           </span>
         </Tooltip>
+      )}
+    </>
+  );
+  return (
+    <div
+      className={`session-context-bar${multiRepository ? " session-context-bar-repos" : ""}`}
+      aria-label={tr("mobile.sessioncontextbar.chatLocation")}
+    >
+      {others.length === 0 ? here : (
+        <>
+          <div className="context-strip ui-scroll-tabs" ref={strip}>
+            <div className="context-here">{here}</div>
+            {others.map((project) => (
+              <Tooltip key={project.id} content={project.name}>
+                <button
+                  type="button"
+                  className="context-project"
+                  aria-label={tr("mobile.sessioncontextbar.writeInValue", { project: project.name })}
+                  onClick={() => { tapFeedback(); onPickProject(project.id); }}
+                ><ProjectGlyph project={project} /></button>
+              </Tooltip>
+            ))}
+          </div>
+          <ProjectPicker
+            {...picker}
+            className="context-selector context-selector-all"
+            ariaLabel={tr("sidebar.allProjects")}
+            triggerIcon={<MoreIcon />}
+          />
+        </>
       )}
     </div>
   );

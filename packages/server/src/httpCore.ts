@@ -71,6 +71,7 @@ import { createSessionOnce, sessionCreateOperationStatus, sessionIdForCreateOper
 import { accountScopedClientOperationId } from "@polyth/session/create-operation";
 import { clampWaitMs, type SessionEventWaiters } from "./sessionEventWaiters.ts";
 import type { HttpAdmission } from "./httpAdmission.ts";
+import { WATCH_CLAIM_PATH } from "./routes/watchClaim.ts";
 
 const MIME: Record<string, string> = {
   ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
@@ -487,7 +488,10 @@ export interface HttpDeps {
 
 // Public even when a password is set: the SPA lock screen must be able to
 // learn that auth is required and then mint a session.
-const AUTH_PUBLIC = new Set(["/api/auth/status", "/api/auth/login"]);
+// A watch without a phone likewise trades its one-time code for a token.
+const AUTH_PUBLIC = new Set(["/api/auth/status", "/api/auth/login", WATCH_CLAIM_PATH]);
+/** Nothing a stranger may send is longer than this. */
+const PUBLIC_BODY_BYTES = 16 * 1024;
 /** What the control socket still answers outside `local-trusted`. */
 const CONTROL_SOCKET_RESTRICTED_ALLOW = new Set(["/api/health", "/api/agent"]);
 
@@ -825,7 +829,7 @@ async function dispatchHttp(
       // added later cannot forget to.
       if (path.startsWith("/api/") && !AUTH_PUBLIC.has(path)) space();
 
-      let bodyLimit = MAX_BODY_BYTES;
+      let bodyLimit = AUTH_PUBLIC.has(path) ? PUBLIC_BODY_BYTES : MAX_BODY_BYTES;
       let bodyCache: Record<string, unknown> | undefined;
       const loadBody = async () => (bodyCache ??= await readBody(req, bodyLimit));
 

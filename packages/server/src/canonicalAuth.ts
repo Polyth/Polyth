@@ -38,6 +38,8 @@ export interface CanonicalAuthGateway {
   refreshPrincipal(principal: AuthPrincipal): AuthPrincipal | null;
   attachPairedDeviceResolver(resolver: PairedDeviceResolver): void;
   attachCompanionResolver(resolver: CompanionTokenResolver): void;
+  claimCompanion(input: { code: string; label: string }): string | null;
+  releaseCompanion(token: string): void;
   userIdForPrincipal(principal: AuthPrincipal): string | undefined;
   accountExists(userId: string): boolean;
   /** Current owner-set guardrails of an account; null = unrestricted. Read
@@ -183,6 +185,12 @@ export function createCanonicalAuthGateway(options: {
     cookieName: () => options.cookieName,
     attachPairedDeviceResolver(resolver) { pairedResolver = resolver; },
     attachCompanionResolver(resolver) { companionResolver = resolver; },
+    claimCompanion(input) {
+      const claimed = companionResolver?.claim?.(input) ?? null;
+      // Held to the same standing as every later request with that token.
+      return claimed && accountExists(claimed.userId) && !changePending(claimed.userId) ? claimed.token : null;
+    },
+    releaseCompanion(token) { companionResolver?.release?.(token); },
     accountExists,
     guardrailsFor,
     userIdForPrincipal: directUser,

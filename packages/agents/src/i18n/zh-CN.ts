@@ -507,6 +507,7 @@ export const zhCN: AgentsMessages = {
   "agents.scriptWouldSkipValue": "会跳过（{count} 个事件，{ms} 毫秒）",
   "agents.navSection": "代理",
   "agents.navOpenValue": "打开代理 {name}",
+  "agents.rowDescription": "所有代理排成一行，点一下打开对话",
   "agents.navNewValue": "{count} 条新内容",
   "agents.navNeedsYou": "需要你处理",
   "agents.workingNow": "正在工作",

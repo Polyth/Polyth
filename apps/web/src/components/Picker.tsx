@@ -80,6 +80,9 @@ interface PickerProps {
   displayValue?: ReactNode;
   /** Leading visual for a row (e.g. a project's own glyph). Decorative. */
   itemIcon?: (item: PickerItem) => ReactNode;
+  /** More to choose from above the rows, narrowed by the same search. Call
+   *  `close` once something there was opened. */
+  leading?: (query: string, close: () => void) => ReactNode;
   /** Replaces the default "no matches" copy when the filtered list is empty. */
   emptyMessage?: string;
   /** Optional action shown under the empty message (e.g. Retry). */
@@ -111,6 +114,7 @@ export default function Picker({
   triggerIcon,
   displayValue,
   itemIcon,
+  leading,
   mobileSheet,
   searchable = true,
   align = "start",
@@ -265,6 +269,7 @@ export default function Picker({
               {...(popoverToggle.hint ? { description: popoverToggle.hint } : {})}
             />
           )}
+          {leading?.(q, close)}
           <div role="listbox" aria-label={label} aria-multiselectable={multi || undefined}>
             {shown.map((it, n) => (
               <Fragment key={it.id || "(default)"}>
@@ -353,6 +358,7 @@ export default function Picker({
             />
             </div>
             )}
+            {leading?.(q, close)}
             <div
               id={listId}
               className="picker-list"

@@ -507,6 +507,7 @@ export const ar: AgentsMessages = {
   "agents.scriptWouldSkipValue": "كان سيتخطى ({count} أحداث، {ms} مللي ثانية)",
   "agents.navSection": "الوكلاء",
   "agents.navOpenValue": "فتح الوكيل {name}",
+  "agents.rowDescription": "كل الوكلاء في صف واحد. لمسة واحدة تفتح المحادثة",
   "agents.navNewValue": "جديد: {count}",
   "agents.navNeedsYou": "يحتاجك",
   "agents.workingNow": "يعمل الآن",

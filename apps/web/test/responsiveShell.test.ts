@@ -248,7 +248,7 @@ test("composer bar exposes the two-tier semantic groups without forking send", a
     2,
     "fresh and existing sessions instantiate the same default composer",
   );
-  assert.ok(composer.includes("<SessionContextBar {...contextBar} showIsolation={heroChrome.isolation} />"), "the shared composer owns both location selectors");
+  assert.ok(composer.includes("<SessionContextBar {...contextBar} showProjects={heroChrome.projects} showIsolation={heroChrome.isolation} />"), "the shared composer owns both location selectors");
   assert.ok(!surfaces.includes("SessionContextBar"), "no chat surface assembles a partial composer");
   assert.ok(!composer.includes("composer-hero"), "the composer has no fresh-session visual fork");
   assert.ok(!surfaces.includes('variant="hero"'), "the session surface does not request a fresh-session variant");

@@ -335,7 +335,8 @@ function buildDays(store: CoachStore, today: LocalDate, timeZone: string, deltas
 
 export function buildCoachHome(
   store: CoachStore,
-  opts: { now?: number } = {},
+  /** `visible` widens today's two lists past the page's cap, for a caller with its own. */
+  opts: { now?: number; visible?: number } = {},
 ): CoachHomeProjection {
   const now = opts.now ?? Date.now();
   const profile = store.profile();
@@ -350,7 +351,7 @@ export function buildCoachHome(
     const hold = activeHoldFor(holds, item.id, dateKey);
     return { ...item, ...(hold ? { held: heldView(hold) } : {}) };
   };
-  const actions = store.listBucket("today", day, TODAY_VISIBLE).map((item) => withHeld(item, todayDate.key));
+  const actions = store.listBucket("today", day, opts.visible ?? TODAY_VISIBLE).map((item) => withHeld(item, todayDate.key));
   const heldTodayCommitments = store.listBucket("today", day, 500)
     .filter((item) => activeHoldFor(holds, item.id, todayDate.key)).length;
   const todayTotal = Math.max(0, store.countBucket("today", day) - heldTodayCommitments);
@@ -362,7 +363,7 @@ export function buildCoachHome(
   const allActiveGoals = store.listGoals("active");
   const allDueRoutines = store.listRoutines("active")
     .filter((routine) => dueToday(routine, todayDate, timeZone));
-  const dueRoutines = allDueRoutines.slice(0, ROUTINES_VISIBLE);
+  const dueRoutines = allDueRoutines.slice(0, opts.visible ?? ROUTINES_VISIBLE);
   const resolved = new Map(
     store.listOccurrencesForDay(todayDate.key)
       .map((occurrence) => [occurrence.routineId, occurrence.status] as const),
