@@ -16,7 +16,6 @@ import {
   setOverlay,
   setSidebarOpen,
   setUiError,
-  startFreshSession,
   useStore,
 } from "../../store.ts";
 import {
@@ -89,7 +88,7 @@ import SlotHost from "../slots/SlotHost.ts";
 import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
 import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
-import { foreignLeadingSections, pressProjectHome, projectFoldId, projectHomeNavigator, projectHomePending, projectShowsOpen, startProjectChat, useProjectNavigatorVersion } from "../../projectNavigator.ts";
+import { foreignLeadingSections, pressProjectHome, projectFoldId, projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, useProjectNavigatorVersion } from "../../projectNavigator.ts";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
 import {
   filterRepositoriesOf, newChatOptions, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilters,
@@ -1988,7 +1987,7 @@ export default function MobileNavigator() {
               onStartChat={() => {
                 const home = projects.find((candidate) => candidate.id === activeProjectId) ?? projects[0];
                 if (!home) return;
-                if (getState().activeSessionId !== null) startFreshSession(home.id, newChatOptions(home));
+                if (getState().activeSessionId !== null || projectHomeNavigator(home)) startNewChat(home.id, newChatOptions(home));
                 setSidebarOpen(false);
               }}
               renderChats={(roomId, hidden) => {

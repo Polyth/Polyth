@@ -454,6 +454,22 @@ function catalogState(kind: "commands" | "snippets", state: CatalogState<unknown
   return { count: state.items.length };
 }
 
+/** The tiles every composer's Add menu begins with. `off`: why none may be
+ *  added now. */
+export function attachMenuRows({ off, canCapturePhoto }: { off: string | undefined; canCapturePhoto?: boolean | undefined }): AddMenuRow[] {
+  const attach = (id: AddMenuAction, label: string, description: string): AddMenuRow => ({
+    id, kind: "item", tile: true, label, description, action: id,
+    ...(off ? { disabledReason: off } : {}),
+  });
+  return [
+    ...(canCapturePhoto
+      ? [attach("camera", tr("composer.discovery.camera"), tr("composer.discovery.takePhoto"))]
+      : []),
+    attach("photos", tr("composer.discovery.photos"), tr("composer.discovery.choosePhotos")),
+    attach("upload", tr("composer.files"), tr("composer.discovery.uploadFiles")),
+  ];
+}
+
 export function addMenuRows(input: {
   hasProject: boolean;
   hasSession: boolean;
@@ -470,13 +486,6 @@ export function addMenuRows(input: {
   const needsProject = input.hasProject ? undefined : OPEN_PROJECT_FIRST;
   const shellBlock = needsProject
     ?? (input.draftText.trim() !== "" ? SHELL_DRAFT_BLOCK : undefined);
-  // Every attach source lands in the same project `_inbox`, so only a missing
-  // project blocks them; an agent that cannot reach the files never does.
-  const attachBlock = needsProject;
-  const attach = (id: AddMenuAction, label: string, description: string): AddMenuRow => ({
-    id, kind: "item", tile: true, label, description, action: id,
-    ...(attachBlock ? { disabledReason: attachBlock } : {}),
-  });
   const contributed = (contribution: AddMenuContributionRow): AddMenuRow => ({
     id: `contribution:${contribution.id}`,
     kind: "item",
@@ -489,13 +498,9 @@ export function addMenuRows(input: {
   const context = (input.contributions ?? []).filter((contribution) => contribution.section !== "agent");
   // Rows carry one short line each; the longer outcome stays in `description`,
   // which the menu offers as the row's tooltip and accessible description.
-  const rows: AddMenuRow[] = [
-    ...(input.canCapturePhoto
-      ? [attach("camera", tr("composer.discovery.camera"), tr("composer.discovery.takePhoto"))]
-      : []),
-    attach("photos", tr("composer.discovery.photos"), tr("composer.discovery.choosePhotos")),
-    attach("upload", tr("composer.files"), tr("composer.discovery.uploadFiles")),
-  ];
+  // Every attach source lands in the same project `_inbox`, so only a missing
+  // project blocks them; an agent that cannot reach the files never does.
+  const rows = attachMenuRows({ off: needsProject, canCapturePhoto: input.canCapturePhoto });
   if (agent.length > 0) {
     // What the agent of this chat may use comes first: it changes every turn.
     rows.push({ id: "group-agent", kind: "group", label: tr("composer.discovery.agent") }, ...agent.map(contributed));

@@ -18,12 +18,11 @@ import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
 import { AgentBreak } from "./AgentBreak.tsx";
 import { agentName, dropWakeNote, pauseAgent, runAgent } from "./agentActions.ts";
 import { agentAttention, endedBadly, failureTitle, runCause } from "./agentFailure.ts";
-import { backupOf } from "./agentModel.ts";
 import { AgentFiles } from "./AgentFiles.tsx";
 import { NeedAnswers, NeedWords, useNeeds } from "./AgentNeeds.tsx";
 import { RequestView } from "./AgentRequests.tsx";
-import { pinnedHarnessOf } from "./agentSignIn.tsx";
 import { LetterView } from "./AgentLetter.tsx";
+import { useNotice } from "./agentNotice.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
 import { formatWake } from "./agentTime.ts";
 import { isToday, timeOf } from "./agentDates.ts";
@@ -226,43 +225,19 @@ function NoteView({ entry }: StandingEntryProps) {
 
 /** Why it does not wake, or could not work: said as its own words, with the one thing to do about it. */
 function NoticeView({ entry }: StandingEntryProps) {
-  const { agent, host, openSession, main, live, last } = useAgentPage();
-  const [busy, setBusy] = useState(false);
+  const { agent, live, last } = useAgentPage();
   const { key, runId } = entry.data as { key: string; runId?: string };
   const item = agentAttention(agent).find((one) => one.key === key);
-  if (!item || item.kind === "need") return null;
-  let title: string;
-  let detail: string;
-  let answers: StandingAnswer[] = [];
-  const accent = main === key;
-  const harness = item.kind === "route" ? (item.run.light && !item.run.backup ? agent.beatModel?.harnessId : agent.fallbackModels?.[backupOf(item.run, agent) - 1]?.harnessId) ?? pinnedHarnessOf(agent) : undefined;
-  if (item.kind === "stopped") {
-    const budget = item.reason === "budget";
-    title = budget ? tr("agents.trippedBudget") : tr("agents.attention.stoppedTitleValue", { count: item.count });
-    detail = budget ? `${item.detail ?? ""} ${tr("agents.attention.budgetDetail")}`.trim() : tr("agents.attention.stoppedDetail");
-    if (!budget) answers = [{ id: "resume", label: tr("agents.resume"), main: accent }];
-  } else if (item.kind === "route") {
-    title = tr("agents.attention.routeTitle");
-    detail = item.detail;
-    if (host && harness) answers = [{ id: "harness", label: tr("agents.signIn.settings"), main: accent }];
-  } else {
-    title = tr("agents.attention.approvalMissed");
-    detail = "";
-    answers = [{ id: "again", label: tr("agents.attention.runAgain"), main: accent }, ...(item.run.sessionId ? [{ id: "open", label: tr("agents.openSession"), skip: true }] : [])];
-  }
-  const act = (id: string): void => {
-    if (id === "harness") { host?.navigation.openSettingsPage("harnesses", { itemId: harness! }); return; }
-    if (id === "open" && item.kind === "approval") { openSession(item.run.sessionId!); return; }
-    setBusy(true);
-    void (id === "resume" ? pauseAgent(agent, false) : runAgent(agent)).finally(() => setBusy(false));
-  };
+  const notice = useNotice(item?.kind === "need" ? undefined : item);
+  if (!notice) return null;
+  const { title, detail, answers, busy, act } = notice;
   return (
     <div className="standing-exchange">
       <StandingTurn entry={entry} text={[title, detail].filter(Boolean).join("\n")} label={title} always={!!runId && runId === last && !live.running}>
         <p className={detail ? "standing-headline" : undefined}>{title}</p>
         {detail && <p dir="auto">{detail}</p>}
       </StandingTurn>
-      <StandingReplies own={false} disabled={busy} answers={answers} onAnswer={({ id }) => act(id)} />
+      <StandingReplies own={false} disabled={busy} answers={answers} onAnswer={({ id }) => void act(id)} />
     </div>
   );
 }

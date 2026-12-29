@@ -33,7 +33,11 @@ export function pageScriptExpression(script: string, origin: string): string {
   // nothing of the script may run anywhere else.
   const guard = `if (location.origin !== ${JSON.stringify(origin)}) throw new Error("The page moved to another address before the script ran");`;
   const wrap = (body: string): string => `${guard}\n(async () => {${body}\n})().then((v) => JSON.stringify(v, ${PLAIN}))`;
-  const expression = wrap(`return (${script.trim().replace(/;+$/, "")}\n);`);
+  const trimmed = script.trim();
+  let end = trimmed.length;
+  // Not /;+$/: that is quadratic on a long run of semicolons.
+  while (trimmed[end - 1] === ";") end -= 1;
+  const expression = wrap(`return (${trimmed.slice(0, end)}\n);`);
   if (syntaxError(expression) === null) return expression;
   const statements = wrap(`\n${script}`);
   const problem = syntaxError(statements);

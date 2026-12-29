@@ -24,6 +24,11 @@
   color: var(--muted);
 }
 
+/* A request Stop cancelled: one line, however long the command was. */
+.request-cancelled { flex-wrap: nowrap; }
+.request-cancelled > .turn-incomplete-fact { flex: none; }
+.request-cancelled-what { min-width: 0; color: var(--muted); }
+
 .turn-incomplete-continue {
   position: relative;
   flex: none;

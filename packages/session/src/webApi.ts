@@ -944,8 +944,9 @@ export interface AgentFieldsDto {
    *  and a small-model topic check); the person never picks one. Absent =
    *  manual. */
   conversations?: "manual" | "auto";
-  /** The model and harness can be chosen in the agent's own composer. Absent = off. */
-  composerRoute?: boolean;
+  /** The person writes to it in one plain field, without the choice of model
+   *  and harness. Absent = the composer of every chat. */
+  simpleComposer?: boolean;
   warmPings?: number[];
   heartbeat?: AgentHeartbeatDto;
   /** Durable notes the agent keeps; the person may edit them. */
@@ -2266,6 +2267,9 @@ export const api = {
   /** Set something aside for the agent's next wake; no run starts now. */
   scheduleNextWake: (id: string, text: string) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/next-wake`, json("POST", { text })),
+  /** The same request in other words; 404 once a run has taken it. */
+  scheduleNextWakeChange: (id: string, noteId: string, text: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/next-wake/${encodeURIComponent(noteId)}`, json("PATCH", { text })),
   scheduleNextWakeDrop: (id: string, noteId: string) =>
     jfetch<ScheduleTaskDto>(
       `/api/schedule/${encodeURIComponent(id)}/next-wake/${encodeURIComponent(noteId)}`,

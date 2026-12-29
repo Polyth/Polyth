@@ -13,7 +13,7 @@ import { primaryPointerIsFine, useShellMode } from "../../../apps/web/src/respon
 import { motionIsReduced } from "../../../apps/web/src/motionPresence.ts";
 import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
 import Sheet from "../../../apps/web/src/components/mobile/Sheet.tsx";
-import type { LeanComposerProps } from "../../../apps/web/src/components/LeanComposer.tsx";
+import type { ThreadWordsProps } from "../../../apps/web/src/components/composer/threadWords.ts";
 import { useWindowBack } from "../../../apps/web/src/components/ui/windowBack.ts";
 import { BackIcon, ChevronDownIcon, BranchIcon, CloseIcon, Icon, IconButton, Menu, MoreIcon, ReplyIcon, SearchIcon, useSidePage, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
 import { dayOf, shiftDay, startOfDay } from "../src/days.ts";
@@ -422,9 +422,10 @@ export function Standing(props: StandingProps) {
       setPeeked({ entry, sessionId, from, ...(passage ? { passage } : {}) });
     } : null;
   }, [acting]);
+  const chatField = !!own?.chat;
   const value = useMemo<StandingContextValue>(
-    () => ({ stream, who, kinds, labels, projectId, say, compose, hint: setHint, jump: (to, back) => jump(to, back), openHistory, hold, asking, acting, whole, detailed, bubbles }),
-    [stream, who, kinds, labels, projectId, say, compose, jump, openHistory, hold, asking, acting, whole, detailed, bubbles],
+    () => ({ stream, who, kinds, labels, projectId, say, compose, hint: setHint, jump: (to, back) => jump(to, back), openHistory, hold, asking, acting, whole, detailed, bubbles, chatField }),
+    [stream, who, kinds, labels, projectId, say, compose, jump, openHistory, hold, asking, acting, whole, detailed, bubbles, chatField],
   );
 
   // ---- keys ----
@@ -520,7 +521,7 @@ export function Standing(props: StandingProps) {
   }, [ownChip]);
   const [missed, setMissed] = useState(false);
   const branch = tr(matters?.informal ? "standing.aim.new.informal" : "standing.aim.new");
-  const menuOf = (): LeanComposerProps["menu"] => {
+  const menuOf = (): ThreadWordsProps["menu"] => {
     if (!matters) return own?.menu;
     const entry: MenuEntry = {
       id: "matter", icon: BranchIcon, label: branch, ...(files.length ? { disabled: true, detail: tr("standing.aim.noFiles") } : {}),
@@ -538,12 +539,12 @@ export function Standing(props: StandingProps) {
       setFiles(with_); setAim(to ? { matter: to.matter.id } : "new"); setMissed(true);
     });
   };
-  const input: LeanComposerProps = {
+  const input: ThreadWordsProps = {
     value: draft, onChange: setDraft, inputRef: field, label: placeholder,
     placeholder: hint ?? (questions > 0 ? tr("standing.ownWords") : placeholder),
     ...(maxLength ? { maxLength } : {}),
     ...(inbox ? { files: { ...inbox, ...(aim === "new" ? { off: tr("standing.aim.noFiles") } : {}), value: files, onChange: setFiles, dropOn: root } } : {}),
-    ...(menuOf() ? { menu: menuOf()! } : {}), ...(own?.lastSent ? { lastSent: own.lastSent } : {}), ...(own?.controls ? { controls: own.controls } : {}),
+    ...(menuOf() ? { menu: menuOf()! } : {}), ...(own?.lastSent ? { lastSent: own.lastSent } : {}),
     chip: aims
       ? { icon: aimed ? ReplyIcon : BranchIcon, label: aimed?.matter.title ?? branch, removeLabel: tr("standing.aim.off"), onRemove: () => { setAim(null); setMissed(false); } }
       : own?.chip ?? null, disabled: own?.disabled ?? false,
@@ -735,7 +736,7 @@ export function Standing(props: StandingProps) {
                 <StandingDock
                   latest={!listed && place.endHidden && (place.left || news > 0)} news={news} onLatest={() => scroll.current?.toEnd()} away={bar}
                   awaited={awaits && toAwaited && above && !listed ? { label: awaits.label, onGo: toAwaited } : null}
-                  talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} entryActions={entryActions} details={details}
+                  talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} config={own?.chat?.config} entryActions={entryActions} details={details}
                 />
               </div>
             )}

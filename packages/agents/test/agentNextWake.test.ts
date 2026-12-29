@@ -129,6 +129,10 @@ test("the person keeps and takes back requests; a refused start keeps them for t
   assert.deepEqual(kept.nextWake!.map((note) => [note.text, note.by]), [["Make a stable release too", "user"]]);
   const extra = svc.setAsideForNextWake(agent.id, "Bump the changelog header");
   const extraId = extra.nextWake![1]!.id;
+  const reworded = svc.changeWakeNote(agent.id, extraId, "  Bump the changelog header twice ").nextWake!;
+  assert.deepEqual(reworded.map((note) => [note.id, note.text]), [[kept.nextWake![0]!.id, "Make a stable release too"], [extraId, "Bump the changelog header twice"]], "in its place, under its own id");
+  assert.throws(() => svc.changeWakeNote(agent.id, extraId, "  "), /say what to do/);
+  assert.throws(() => svc.changeWakeNote(agent.id, "nope", "x"), { code: "not-found" });
   assert.deepEqual(svc.dropWakeNote(agent.id, extraId).nextWake!.map((note) => note.text), ["Make a stable release too"]);
   assert.throws(() => svc.dropWakeNote(agent.id, extraId), /request not found/);
 
@@ -201,6 +205,10 @@ test("only the agent's owner may set aside or take back a request", async (t) =>
   const kept = await call(as("usr_ada"), `/api/schedule/${agent.id}/next-wake`, "POST", { text: "Stable release too" });
   assert.equal(kept.status, 200);
   const noteId = kept.payload.nextWake![0]!.id;
+  assert.equal((await call(as("usr_bob"), `/api/schedule/${agent.id}/next-wake/${noteId}`, "PATCH", { text: "hijack" })).status, 404);
+  assert.equal((await call(as("usr_ada"), `/api/schedule/${agent.id}/next-wake/${noteId}`, "PATCH", { text: " " })).status, 400);
+  assert.equal((await call(as("usr_ada"), `/api/schedule/${agent.id}/next-wake/nope`, "PATCH", { text: "x" })).status, 404);
+  assert.equal((await call(as("usr_ada"), `/api/schedule/${agent.id}/next-wake/${noteId}`, "PATCH", { text: "Stable release, then the notes" })).payload.nextWake![0]!.text, "Stable release, then the notes");
   assert.equal((await call(as("usr_bob"), `/api/schedule/${agent.id}/next-wake/${noteId}`, "DELETE")).status, 404);
   assert.equal((await call(as("usr_ada"), `/api/schedule/${agent.id}/next-wake/nope`, "DELETE")).status, 404);
   const dropped = await call(as("usr_ada"), `/api/schedule/${agent.id}/next-wake/${noteId}`, "DELETE");

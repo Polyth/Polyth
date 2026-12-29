@@ -44,6 +44,7 @@ function fixture() {
     get: async (id: string) => id === "p" ? { id: "p", name: "p", path: "/tmp", spaceId: "space", createdAt: 0 } : undefined,
     list: async () => [],
   } as unknown as ProjectService;
+  const starts: string[] = [];
   const stops: string[] = [];
   const completions: string[] = [];
   const sessions = createSessionService({
@@ -53,7 +54,7 @@ function fixture() {
     permissions: { evaluate: () => "allow" } as unknown as PermissionService,
     broadcast: { event() {}, projection() {} },
     queue: store,
-    notify: { attention() {}, turnStopped(sessionId, reason) { stops.push(`${sessionId}:${reason}`); } },
+    notify: { attention() {}, turnStarted(_sessionId, turnId) { starts.push(turnId); }, turnStopped(sessionId, reason) { stops.push(`${sessionId}:${reason}`); } },
     hooks: { onTurnCompleted(sessionId, text) { completions.push(`${sessionId}:${text}`); } },
   });
   const finish = async (sessionId: string, text: string) => {
@@ -61,7 +62,7 @@ function fixture() {
     emit(sessionId, { type: "turn/stopped", turnId: `turn-${turns}`, reason: "completed" });
     await waitUntil(async () => (await store.projection(sessionId))?.status === "idle");
   };
-  return { store, sessions, stops, completions, finish, emit, turn: () => `turn-${turns}` };
+  return { store, sessions, starts, stops, completions, finish, emit, turn: () => `turn-${turns}` };
 }
 
 const LIMIT_STOP = {
@@ -95,6 +96,7 @@ test("a keep-alive turn is maintenance: hidden, silent and not the latest turn",
   await f.finish(session.id, "more");
   await waitUntil(() => f.completions.length === 2);
   assert.equal(f.stops.length, 2);
+  assert.deepEqual(f.starts, ["turn-1", "turn-3"], "packages hear of every turn's start but the keep-alive's");
   await f.store.close();
 });
 

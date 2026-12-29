@@ -9,10 +9,13 @@ import { useSyncExternalStore } from "react";
 import type { ProjectComposition } from "@polyth/contracts";
 import { getExpandedProjects, setExpandedProjects } from "./expandedProjects.ts";
 import { getPage, pagesVersion, subscribePages } from "./pages.ts";
+import { rootProjects } from "./privateRoom.ts";
+import { rankProjectsByRecentSessions, spaceActivity, withSpaceActivity } from "./projectRecency.ts";
 import { getProjectTemplate, projectTemplatesVersion, subscribeProjectTemplates } from "./projectTemplates.ts";
 import { newChatOptions } from "./repositoryFilter.ts";
 import { listingClaimsPending, subscribeSessionListing } from "./sessionListing.ts";
 import { listSlots } from "./slots.ts";
+import { getSpacesState } from "./spaces.ts";
 import { activateProject, getState, openPage, startFreshSession } from "./store.ts";
 
 /** The page resource New chat opens a home-navigator project with. */
@@ -110,6 +113,34 @@ export function startChatInProject(projectId: string): void {
   const project = getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   if (openProjectHome(project, PROJECT_HOME_COMPOSE)) return;
   startFreshSession(projectId);
+}
+
+/** The projects the new-chat screen offers. A home-navigator project is
+ *  written to on its own page, which is another screen, so it is never one of
+ *  them, nor is a project whose package has yet to say which it is. */
+export function newChatProjects<T extends TemplateProject>(projects: readonly T[]): T[] {
+  return projects.filter((project) => !projectHomeNavigator(project) && !projectHomePending(project));
+}
+
+/** New chat that names no project (the command and its shortcut, a chat with a
+ *  person) is always an ordinary one: in the project the person is in, or from
+ *  a home-navigator project in the ordinary one used last, the first the
+ *  new-chat screen lists. With no ordinary project it opens the page's own
+ *  composer. `options` are for the project it was asked from. */
+export function startNewChat(
+  projectId: string | null = getState().activeProjectId,
+  options: Parameters<typeof startFreshSession>[1] = {},
+): void {
+  if (!projectId) return;
+  const { projectRegistry: { projects }, sessions } = getState();
+  if (newChatProjects(projects).some((project) => project.id === projectId)) {
+    startFreshSession(projectId, options);
+    return;
+  }
+  const recent = withSpaceActivity(sessions, spaceActivity(getSpacesState().activeSpaceId ?? ""));
+  const target = rankProjectsByRecentSessions(newChatProjects(rootProjects(projects)), recent)[0];
+  if (target) startFreshSession(target.id, newChatOptions(target));
+  else startChatInProject(projectId);
 }
 
 function subscribe(listener: () => void): () => void {

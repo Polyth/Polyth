@@ -2009,6 +2009,14 @@ Host-owned (`apps/web`), not a package seam.
   `sendMessage` (never `hiddenUserMessage`). Its hit area reaches `--hit-min`
   on coarse pointers without moving the line. Unknown fields are ignored and
   an unknown `kind` renders nothing.
+- **Cancelled request.** Stop closes unanswered requests (`*/expired`, reason
+  `turn-stopped`). The card leaves, and the conversation keeps its outcome: an
+  approval or Vault form becomes a `request-cancelled` notice
+  (`RequestCancelledNotice.tsx`), the same footnote with the redacted request on
+  one ellipsized line; a question's record reads "Cancelled: the work was
+  stopped". The call that waited is marked `neverRan`, so the activity header
+  never counts it as run ("Not run"), and a cancelled block's mark is muted:
+  red stays for failures. A subagent's mirrored approval is told in its own chat.
 
 ### 3.1 Host catalog pickers
 
@@ -2557,6 +2565,9 @@ instead. The hero stays whenever `newChatWasChosen` holds: a `newSessionIntent`
 for the project (New chat, a seed, a start from an answer, a title, a restored
 draft), a first send in flight, a chat being opened, or stored unsent words or
 attachments (read asynchronously, so until it is known the hero shows). An explicitly opened page still wins, and an open chat shows Chat.
+At launch, while the template's package is still loading (`projectHomePending`),
+the canvas waits with a spinner: the hero, which the page would replace, shows
+only for unsent words.
 Pinned by `apps/web/test/packagePages.test.ts` and `projectSetupFlow.test.ts`.
 
 **Navigator entry.** A template with `navigator: "home"` (and a registered
@@ -2578,8 +2589,11 @@ A project without an icon of its own shows the template's `mark` where others
 show a folder. Every New chat button of that project (the navigators'
 `startProjectChat` and the phone header's `startChatInProject`) opens the page
 with resource `"compose"` (`PROJECT_HOME_COMPOSE`) in place of the new-chat
-screen, so the page decides where the person writes. The `cmd.new` command and
-its hotkey still start a plain chat in the project. Entering the project from
+screen, so the page decides where the person writes. The new-chat screen never
+offers the project (`newChatProjects`) and never stands empty for it: an intent
+that carries nothing shows the page. The `cmd.new` command, its hotkey and a
+chat started from Team are plain chats, so from this project they open in the
+ordinary one used last (`startNewChat`). Entering the project from
 the wide rail opens the page too. A search lists the project's
 chats as any other project's, the status pills on the row still count them,
 and the package must keep every chat reachable from its page. A template
@@ -6047,12 +6061,14 @@ and `online`; a 4xx is final. On the server the read uses the indexed newest
 `turn/stopped` fact instead of loading the session's whole log, and runs its
 independent Git reads together; the latency contract is
 `packages/git/test/isolationCardLatency.test.ts`. An idle read keeps only the
-held tail position described above. Only a turn's last answer
-carries the response footer (model identity and quick actions), also while the
-turn still works: hiding it until the turn ended made the model line and actions
-vanish during every run. An interim answer that tools, a question or more prose
-of the same turn follow shows none; a row per interim answer was noise and set
-the activity rows apart from the prose. The streaming answer has none yet.
+held tail position described above. A completed, stopped or
+failed turn has one response footer (model identity and quick actions) and it is
+the turn's last line: under its last answer, or a row of its own
+(`TurnFooterRow`) when activity or other rows of the turn follow that answer, so
+it never parts prose from the work under it. Only an open question stays below
+it. The working turn has none; earlier turns keep theirs while a new turn works.
+An answer a stop cut short gets the footer without Pin, which needs the
+answer's final row.
 A bare file name in an answer resolves against the files its turn's edit tools
 changed (`ToolMsg.changedFiles`, deduplicated and normalised against the
 session's workspace roots); the changed files themselves are listed only above
@@ -6856,7 +6872,8 @@ or unanswerable.
   true the window's Back steps back to the list and the content hides its own
   back control; it returns false on a wide window or outside one, and the
   content keeps its control. The edge swipe stays the window's pop and rests
-  while the content holds the Back (`components/ui/windowBack.ts`).
+  while the content holds the Back (`components/ui/windowBack.ts`). Levels nest:
+  a page under a page lends the Back too, and the one lent last is left first.
 
 A package **page** is different: it is an object of the navigator that opens
 *in place of Chat*, the way a chat does — an agent's own screen. Register it
@@ -6956,34 +6973,56 @@ A new agent has the same rows and is saved as a whole by its own buttons.
 #### The planner beside an agent's conversation
 
 The head of an agent's page has two signs: the conversation and the planner
-(`packages/agents/widgets/AgentPlan.tsx`). The three dots open one page in place
+(`packages/agents/widgets/AgentTasks.tsx`). The three dots open one page in place
 of a menu (`more` in `StandingViews`, see the next section); Memory is a page
 under it.
 The planner is the view `beside` the conversation: it lies over it, so the
 reader's place and a begun message stay, and on a phone a swipe leads there and
 back.
 
-It shows the next wake with the tasks set aside for it (`nextWake`; they can be
-added and taken back there), the schedule's own fields, the next seven days, and
-one day at a time: what the agent's wakes brought, where the day stands now, and
-what is still to come. "All agents" tells the same for every agent of the Space,
-with the soonest wake in the card. What wakes an agent on a day is decided in
-`widgets/agentPlan.ts` (DOM-free, `packages/agents/test/agentPlan.test.ts`): more
-than four wakes in a day are one line, light checks are told by their active
-hours, and an answer to the person's words is conversation, not a planned task.
-Cron runs come from `POST /api/schedule/preview` with `until`, counted by the
-same path that fires them.
+It is one list of what the agent does and one field for all of it. From the top:
 
-Under the card stands what the agent **always looks after**
-(`ScheduleTask.duties`, rules in `packages/agents/src/agentDuties.ts`, page in
-`widgets/AgentDuties.tsx`): things with no date and no end, kept out of the
-charter. A press on one opens its words, and only there can it be taken off the
-list. The whole list goes with every wake of the agent's own (schedule,
+1. **What waits for the person**, one stack with the most urgent of it in sight
+   and the others under it. It is the page's only surface, and it is not there
+   when nothing waits. A press opens the cards (see the next section).
+2. **The hour and how often** (`wakeWords` in `widgets/agentTasks.ts`), with the
+   sign that runs the agent now, stops it or resumes it. Under it is what is done
+   then: its role, which leads to the settings, and the tasks set aside for that
+   wake (`nextWake`). An agent that will not wake by itself says why there. While
+   a run works, the list holds what that run has in hand, and the tasks for the
+   next wake stand under a heading of their own.
+3. **Always**: what the agent looks after at every wake (`ScheduleTask.duties`,
+   rules in `packages/agents/src/agentDuties.ts`), things with no date and no
+   end, kept out of the charter.
+4. **Add a task**, at the page's lower edge. Only the open field asks when: at
+   the next wake, always, or now.
+
+A row is one sign and its words. A press opens the task on a card
+(`AgentTaskCard.tsx`): its words are changed in place, it is moved between the
+next wake and always, done now, or taken off. What was changed is saved as the
+card goes and given up with Escape; what the server refused brings the card back
+with the words in it. A one-time task done now leaves the list once its run has
+begun; a run that could not begin says why and leaves it there. The next wake is the scheduled one (`taskWake`): a light
+check before it leaves the tasks to the schedule.
+
+The whole list of duties goes with every wake of the agent's own (schedule,
 heartbeat, event, Run now), which decides what is due; a conversation with the
 person only names it, and a list that was emptied is said to be empty once. The
 agent changes the list itself with `Look after:` and `Let go:` lines, only in a
 run that carries the person's words, and `polyth_agents` sets it as `duties`.
-The list wakes nobody: an agent that never wakes by itself says so there.
+The list wakes nobody.
+
+The schedule is a page under the hour (`AgentPlan.tsx`), and each Back leads from
+it to the tasks. It holds the schedule's own fields, the next seven days, and one
+day at a time: what the agent's wakes brought, where the day stands now, and what
+is still to come. "All agents" tells the same for every agent of the Space, with
+the soonest wake in the card, and lists what each of them always looks after.
+What wakes an agent on a day is decided in `widgets/agentPlan.ts` (DOM-free,
+`packages/agents/test/agentPlan.test.ts`): more than four wakes in a day are one
+line, light checks are told by their active hours, and an answer to the person's
+words is conversation, not a planned task. Cron runs come from
+`POST /api/schedule/preview` with `until`, counted by the same path that fires
+them.
 
 #### What waits for the person on an agent's page
 
@@ -6999,6 +7038,18 @@ with the number when there are several; only "Waiting for you" on a phone). A
 press on the header's words, like one on the pill, leads to the request itself
 and lights it up, not to the report it closes, also in an earlier day. While
 the agent works the header speaks of the work and leads nowhere.
+
+The planner has the same requests as cards, one at a time (`AgentAsks.tsx` in the
+frame of `AgentCards.tsx`; their order and places in `widgets/agentTasks.ts`,
+DOM-free, `packages/agents/test/agentTasks.test.ts`): what a run stands still for,
+then what stopped the newest one, then what the reports asked. A swipe, the arrow
+keys or the signs lead to the next card, whose edge shows that there is one. An
+answer goes out the way it does in the conversation, the card says it was given,
+and the next one that waits comes by itself; one that did not go out stays on its
+card. A card that was answered keeps its place until the cards are put away. What
+a press cannot answer (a form, a key, a letter, a version nobody has reviewed)
+leads to the conversation. The cards go back down by their sign, a pull, a press
+beside them, Escape or the device's Back.
 
 The page is as wide as every chat: Settings → Chat → Width, also behind the
 three dots, under Fine-tuning, where the window has room for it. The agent's message takes
@@ -7050,6 +7101,35 @@ count, and, on the newest run of an agent that will wake again, when it
 starts from what this run left. Only the row's mark is red; the words stay
 in the page's ink. A report reached after a continuation or after the
 person redirected the run says so beside its time.
+
+#### The composer on an agent's page
+
+It is the chat's composer (`ThreadComposer.tsx`, chosen in
+`packages/standing-chat/widgets/Composer.tsx`): the same card, places, sizes and
+themes, on a phone the same resting row that opens into the card. Its few own
+rules are in `composerAdaptive.css`; a style that only packages reach is not
+loaded, so it has no sheet of its own. A new rule for the chat's composer is
+written for `.composer`, not for `.composer-chat`, when the agent's should have it.
+
+- **The model line** (`packages/agents/widgets/AgentComposerRoute.tsx`) shows and
+  changes the agent's saved route, the same one as in its settings, so the choice
+  holds for its next wakes too. The effort is there when the chosen model offers
+  one. An agent kept in a repository has no line: its file says the route.
+- **The plus** has the files of the chat's Add menu and the agent's own ways to
+  pass the words on ("With the next check", "As a matter of its own"). The
+  chosen way stands over the words as a chip; Backspace or Escape in an empty
+  field leaves it.
+- **Send is Stop** while the agent works and nothing is written. With words it is
+  Send, and they wait for the run to end; the line that says what the agent is
+  doing keeps a Stop of its own for that time.
+- **A matter's page** has the same composer without the line: a matter goes on
+  with the route it began with.
+
+"Simplified message box" in the agent's settings, under Model (`simpleComposer`,
+absent means the chat's composer), leaves one plain field without that choice:
+`LeanComposer.tsx`, which Personal Coach and packages have too. Its words stand
+between the plus and Send while they fit on one line; more of them take the whole
+width and the buttons go under.
 
 #### Letters of an agent
 
@@ -9145,8 +9225,10 @@ and the chat's presentation primitives a package conversation reuses so it reads
 like Chat: the attachment pill row (`AttachmentPills`, with `uploadInboxFile`
 in `attachments.ts` for a composer that keeps its own pills), the live line swap
 (`ActivityTicker`) and the step presentation and glyph (`execution.ts`,
-`ExecutionIcon`). The clipboard helpers are shared too: `copyText` (`utils.ts`)
-and Copy image (`imageClipboard.ts`).
+`ExecutionIcon`). The drag that puts a sheet away (`sheetDrag.ts`) is shared with
+a surface that is a sheet and cannot be the host's `Sheet`: an agent's cards. The
+clipboard helpers are shared too: `copyText` (`utils.ts`) and Copy image
+(`imageClipboard.ts`).
 Workflow history may observe only `listSurfaces` and `useSurfaceVersion` to wait
 for its lazy surface; package code does not gain registry mutation access.
 The reverse rule is enforced too: `apps/web` imports feature packages only

@@ -1105,3 +1105,17 @@ action off a narrow phone's composer. */
   from { --context-liquid-swell: -1.2%; }
   to { --context-liquid-swell: 1.2%; }
 }
+
+/* The chat's composer on a thread that keeps its own words (ThreadComposer.tsx).
+   Every part is the chat's, the density's space over and under the card
+   included; its owner gives it the width. */
+.composer.thread-composer {
+  min-width: 0;
+  padding-inline: 0;
+}
+/* Dictation switched off hides its mic and leaves no empty place on the rail. */
+body[data-dictate="false"] .thread-composer .mobile-composer-cell[data-launcher-id="voice"] { display: none; }
+/* A resting row with no Add to lead it: the words begin where the open card has them. */
+.thread-composer.composer-mobile.composer-collapsed .composer-card:not(:has(.composer-add-trigger)) {
+  --composer-row-inset-start: calc(var(--space-4) - var(--space-1));
+}

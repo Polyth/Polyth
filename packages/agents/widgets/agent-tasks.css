@@ -1,0 +1,117 @@
+/* The agent's tasks beside its conversation: what waits for the person as one
+   stack, what the agent does and when, and one field for all of it. */
+.agent-tasks { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; min-block-size: calc(100cqb - var(--space-4)); margin-block-end: calc(var(--space-6) * -1); isolation: isolate; }
+.agent-tasks :where(h2, p, ul) { margin: 0; padding: 0; list-style: none; }
+.agent-tasks > section { display: flex; flex-direction: column; gap: var(--space-1); min-inline-size: 0; }
+.agent-tasks > section > :is(h2, p), .agent-tasks-when { line-height: 1.3; }
+.agent-tasks > section > h2, .agent-tasks-when { font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; }
+.agent-tasks > section > p { color: var(--muted); font-size: var(--font-body); text-wrap: pretty; }
+/* The schedule, a page under the hour. */
+.agent-tasks > .agent-plan { padding-block-end: var(--space-6); }
+
+/* ---- what waits for the person: the page's only surface ---------------------- */
+.agent-asks { position: relative; display: grid; gap: 2px; padding: var(--space-3) var(--space-4) var(--space-4); border: 0; border-radius: var(--radius-surface); background: color-mix(in srgb, var(--text) 9%, var(--standing-surface)); color: var(--text); font: inherit; text-align: start; }
+.agent-asks > small { display: flex; gap: var(--space-2); color: var(--amber); font-size: var(--font-body); font-weight: 600; line-height: 1.5; }
+.agent-asks > small > span { color: var(--muted); font-weight: 450; }
+.agent-asks > strong { font-size: var(--font-heading); font-weight: 600; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
+/* The others, under it. */
+.agent-asks[data-under="1"] { margin-block-end: var(--space-2); }
+.agent-asks[data-under="2"] { margin-block-end: var(--space-4); }
+.agent-asks::before, .agent-asks::after { position: absolute; inset-inline: 10px; inset-block-end: calc(var(--space-2) * -1); z-index: -1; block-size: 24px; border-radius: inherit; background: color-mix(in srgb, var(--text) 6%, var(--standing-surface)); }
+.agent-asks::after { inset-inline: 20px; inset-block-end: calc(var(--space-4) * -1); z-index: -2; background: color-mix(in srgb, var(--text) 3.5%, var(--standing-surface)); }
+.agent-asks:is([data-under="1"], [data-under="2"])::before, .agent-asks[data-under="2"]::after { content: ""; }
+
+/* ---- the hour, and what is done then ------------------------------------------ */
+.agent-tasks-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: max(var(--control-h-lg), var(--hit-min)); }
+.agent-tasks-head > h2 { min-inline-size: 0; }
+.agent-tasks-head > .ui-icon-btn { flex: none; margin-inline-end: calc(var(--space-2) * -1); color: var(--text-dim); }
+.agent-tasks-when { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); max-inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; background: none; color: var(--text); font-family: inherit; text-align: start; }
+.agent-tasks-when > b { font-weight: inherit; }
+.agent-tasks-when > span { overflow: hidden; min-inline-size: 0; max-inline-size: calc(100% - var(--space-6)); color: var(--muted); font-size: var(--font-body); font-weight: 450; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+.agent-tasks-when > .ui-icon { flex: none; color: var(--muted); }
+.agent-tasks-when > .ui-icon:dir(rtl) { scale: -1 1; }
+/* A task: one sign and its words. The field at the edge never covers it. */
+.agent-tasks li { scroll-margin-block-end: 9rem; }
+.agent-task { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; column-gap: var(--space-3); inline-size: calc(100% + 2 * var(--space-2)); min-block-size: max(var(--control-h-lg), var(--hit-min)); margin-inline: calc(var(--space-2) * -1); padding: 9px var(--space-2); border: 0; border-radius: var(--radius-card); background: none; color: var(--text); font: inherit; text-align: start; }
+.agent-task > .ui-icon { justify-self: center; block-size: calc(var(--font-input) * 1.35); color: var(--text-dim); }
+.agent-task-once { justify-self: center; inline-size: 14px; block-size: 14px; margin-block-start: calc(var(--font-input) * .675 - 7px); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-dim); }
+.agent-task > span { display: grid; gap: 1px; min-inline-size: 0; }
+.agent-task strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--font-input); font-weight: 450; line-height: 1.35; overflow-wrap: anywhere; }
+.agent-task small { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.agent-task:active:where(:not(:disabled)) { background: var(--surface-overlay-strong); }
+@media (hover: hover) { .agent-task:hover:where(:not(:disabled)):where(:not(:active)) { background: var(--surface-overlay-hover); } }
+
+/* ---- the one field, at the page's lower edge ------------------------------------ */
+.agent-tasks-add { position: sticky; inset-block-end: 0; z-index: 2; display: grid; gap: var(--space-2); margin-block-start: auto; padding-block: var(--space-4) max(var(--space-4), var(--safe-bottom, 0px)); background: linear-gradient(transparent, var(--standing-surface) var(--space-4)); }
+.agent-tasks-field { display: flex; align-items: center; gap: var(--space-3); min-block-size: 56px; padding-inline: var(--space-4) var(--space-2); border-radius: var(--radius-composer); background: color-mix(in srgb, var(--text) 5%, var(--standing-surface)); box-shadow: inset 0 0 0 1px var(--borderless-edge); }
+.agent-tasks-field > .ui-icon { flex: none; color: var(--muted); }
+.agent-tasks-to { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.agent-tasks-to > button { flex: none; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-round); background: var(--surface-overlay-strong); color: var(--text-dim); font: inherit; font-size: var(--font-body); }
+.agent-tasks-to > button:disabled { opacity: .5; }
+.agent-tasks-to > button[aria-checked="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+/* Its frame answers for the focus: the words have no edge of their own. */
+:is(.agent-tasks-field, .agent-card-own):focus-within { box-shadow: inset 0 0 0 1px var(--accent-line); }
+:is(.agent-tasks-field, .agent-card-own, .agent-card-said) > textarea { flex: 1; field-sizing: content; box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-block-size: 9em; padding: var(--space-3) 0; border: 0; border-radius: 0; outline: 0; resize: none; background: none; box-shadow: none; color: var(--text); font: inherit; font-size: var(--font-input); line-height: 1.4; }
+:is(.agent-tasks-field, .agent-card-own, .agent-card-said) > textarea::placeholder { color: var(--muted); opacity: 1; }
+
+/* ---- cards over the page, one at a time ------------------------------------------ */
+.agent-cards { position: absolute; inset: 0; z-index: var(--z-overlay, 4); display: flex; flex-direction: column; justify-content: flex-end; }
+.agent-cards :where(h2, p) { margin: 0; }
+.agent-cards-veil { position: absolute; inset: 0; background: var(--scrim); animation: agent-cards-dim var(--motion-stack) var(--motion-ease); }
+.agent-cards-row { position: relative; display: flex; align-items: flex-end; gap: var(--space-2); box-sizing: border-box; min-block-size: 0; padding: max(var(--space-4), calc(var(--safe-top, 0px) + var(--space-2))) var(--space-4) max(var(--space-4), var(--safe-bottom, 0px)); overflow: auto hidden; overscroll-behavior: contain; scroll-padding-inline: var(--space-4); scroll-snap-type: x mandatory; scrollbar-width: none; animation: agent-cards-rise var(--motion-stack) var(--motion-stack-ease); }
+/* Its own words scroll up and down; a move across is the row's. */
+.agent-card { position: relative; display: flex; flex: 0 0 100%; flex-direction: column; gap: var(--space-5); box-sizing: border-box; max-block-size: 100%; padding: var(--space-5); border-radius: var(--radius-sheet); background: var(--elevated); box-shadow: inset 0 0 0 1px var(--borderless-edge), var(--shadow-md); overflow: hidden auto; overscroll-behavior-block: contain; scroll-snap-align: start; scroll-snap-stop: always; }
+.agent-card:focus { outline: 0; }
+/* The edge of the next one says that there is one. */
+.agent-cards-row[data-many] > .agent-card { flex-basis: calc(100% - var(--space-4)); }
+.agent-cards[data-leaving] { pointer-events: none; }
+.agent-cards[data-leaving] > .agent-cards-veil { animation: agent-cards-clear var(--sheet-settle, var(--motion-stack)) var(--motion-ease) both; }
+.agent-cards[data-leaving] > .agent-cards-row { animation: agent-cards-sink var(--sheet-settle, var(--motion-stack)) var(--motion-stack-ease) both; }
+@keyframes agent-cards-dim { from { opacity: 0; } }
+@keyframes agent-cards-clear { to { opacity: 0; } }
+@keyframes agent-cards-rise { from { transform: translate3d(0, 100%, 0); } }
+@keyframes agent-cards-sink { from { transform: translate3d(0, var(--sheet-from, 0px), 0); } to { transform: translate3d(0, 100%, 0); } }
+
+/* What it says. */
+.agent-card-signs { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); display: flex; color: var(--muted); }
+.agent-card-said { display: grid; gap: var(--space-2); }
+.agent-card-kicker { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-block-size: calc(max(var(--control-h-lg), var(--hit-min)) - 2 * var(--space-3)); padding-inline-end: 44px; color: var(--amber); font-size: var(--font-body); font-weight: 600; line-height: 1.4; }
+.agent-card-kicker > span { color: var(--muted); font-weight: 450; }
+.agent-card-kicker[data-quiet] { color: var(--muted); font-weight: 450; }
+.agent-card-said > h2, .agent-card-said > .agent-card-words { padding: 0; font-size: clamp(var(--font-heading), calc(var(--font-response) * 1.5), var(--font-title)); font-weight: 650; letter-spacing: -.015em; line-height: 1.25; overflow-wrap: anywhere; }
+.agent-card-said > h2 { text-wrap: balance; }
+.agent-card-said > .agent-card-words { max-block-size: none; }
+/* A long one is read, not announced. It scrolls by itself and fades where it goes on; the rest stays in reach. */
+.agent-card-said[data-long] { display: flex; flex-direction: column; min-block-size: 6rem; margin-block-end: calc(var(--space-4) * -1); }
+.agent-card-said[data-long] > .agent-card-words { flex: 0 1 auto; margin-block-start: calc(var(--space-2) * -1); padding-block: var(--space-2) var(--space-4); scroll-padding-block: var(--space-2) var(--space-4); font-size: var(--font-input); font-weight: 450; letter-spacing: 0; line-height: 1.45; mask: linear-gradient(transparent, #000 var(--space-2) calc(100% - var(--space-4)), transparent); }
+.agent-card-why { color: var(--text-dim); font-size: max(16px, var(--font-response)); line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.agent-card-facts { max-block-size: 12em; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); background: var(--surface-overlay-hover); color: var(--text-dim); font-family: var(--mono, ui-monospace, monospace); font-size: var(--font-meta); line-height: 1.5; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.agent-card-note { color: var(--muted); font-size: var(--font-body); }
+.agent-card-from { display: inline-flex; align-items: center; justify-self: start; gap: 2px; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--font-body); }
+.agent-card-from > .ui-icon:dir(rtl), .agent-card-turn > svg:dir(rtl) { scale: -1 1; }
+@media (hover: hover) { .agent-card-from:hover:where(:not(:disabled)) { color: var(--text); } }
+
+/* What can be said back. */
+.agent-card-answers { display: grid; gap: var(--space-2); margin-block-start: auto; }
+.agent-card-answers .ui-btn { inline-size: 100%; }
+/* Side by side while both have room for their words. */
+.agent-card-pair { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.agent-card-pair > .ui-btn { flex: 1 0 0; min-inline-size: max-content; }
+.agent-card-own { display: flex; align-items: center; min-block-size: max(var(--control-h-lg), var(--hit-min)); padding-inline: var(--space-4) var(--space-1); border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--borderless-edge); }
+.agent-card-given { display: flex; align-items: center; gap: var(--space-3); min-block-size: max(var(--control-h-lg), var(--hit-min)); margin-block-start: auto; font-size: var(--font-input); font-weight: 550; overflow-wrap: anywhere; }
+.agent-card-given > .ui-icon { flex: none; color: var(--green); }
+.agent-card-given > .ui-icon-btn { flex: none; margin-inline-start: auto; }
+.agent-card-mishap { color: var(--danger); font-size: var(--font-body); }
+.agent-card-when > * { flex: 1; }
+/* A finger swipes; a pointer has the signs, and a keyboard reaches them on both. */
+@media (pointer: coarse) { .agent-card-turn:not(:focus-visible) { position: absolute; clip-path: inset(50%); } }
+
+/* Room on every side: the cards stand in the middle of it and come up in place. */
+@container standing (min-width: 45rem) {
+  .agent-cards { align-items: center; justify-content: center; }
+  .agent-cards-row { gap: var(--space-6); inline-size: min(34rem, 100%); padding-block: var(--space-6); animation-name: agent-cards-appear; }
+  .agent-cards-row[data-many] > .agent-card { flex-basis: 100%; }
+  .agent-cards[data-leaving] > .agent-cards-row { animation-name: agent-cards-vanish; }
+  @keyframes agent-cards-appear { from { transform: translateY(var(--space-5)); opacity: 0; } }
+  @keyframes agent-cards-vanish { to { transform: translateY(var(--space-5)); opacity: 0; } }
+}

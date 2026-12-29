@@ -75,6 +75,8 @@ export function activityTitle(group: Pick<ActivityGroup, "items">): string {
       return;
     }
     if (item.kind !== "tool") return;
+    // Stopped before it was approved: the header must not claim it happened.
+    if (item.neverRan) return;
     const mcp = effectiveToolCall(item.tool, item.input).mcp;
     // A plan update is bookkeeping and already shows as task rows.
     if (mcp && isPolythMcpCall(mcp) && mcp.tool === "polyth_todo") return;
@@ -97,6 +99,7 @@ export function activityTitle(group: Pick<ActivityGroup, "items">): string {
     .slice(0, MAX_PHRASES)
     .sort(([, a], [, b]) => a.first - b.first);
   if (kept.length === 0) {
+    if (group.items.some((item) => item.kind === "tool" && item.neverRan)) return tr("timeline.activityNeverRan");
     const reasoned = group.items.some((item) => item.kind === "assistant" && item.reasoning.trim() !== "");
     return reasoned ? sentence(tr("timeline.activityReasoning")) : tr("timeline.activity");
   }

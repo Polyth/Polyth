@@ -59,17 +59,13 @@ test("replay is deterministic", () => {
 
 const selected = { providerID: "anthropic", modelID: "sonnet" };
 
-test("footer identity: a settled answer without a record ignores the session selection", () => {
-  assert.equal(answerModelRef({}, undefined, selected, false), undefined);
-  assert.equal(answerModelRef({}, {}, selected, false), undefined);
+test("footer identity: an answer without a record stays unrecorded", () => {
+  assert.equal(answerModelRef({}, undefined), undefined);
+  assert.equal(answerModelRef({}, {}), undefined);
 });
 
-test("footer identity: a recorded model wins over the selection and the turn", () => {
-  assert.deepEqual(answerModelRef({ model: opus }, { model: selected }, selected, false), opus);
-  assert.deepEqual(answerModelRef({}, { model: opus }, selected, false), opus);
-  assert.deepEqual(answerModelRef({ model: opus }, undefined, selected, true), opus);
-});
-
-test("footer identity: an in-flight answer without a record may use the selection", () => {
-  assert.deepEqual(answerModelRef({}, undefined, selected, true), selected);
+test("footer identity: a recorded model wins over the turn's", () => {
+  assert.deepEqual(answerModelRef({ model: opus }, { model: selected }), opus);
+  assert.deepEqual(answerModelRef({}, { model: opus }), opus);
+  assert.deepEqual(answerModelRef({ model: opus }, undefined), opus);
 });

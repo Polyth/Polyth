@@ -7,10 +7,11 @@ import { closeSessionSplit, getSessionSplit, splitOtherSessionId, swapSessionSpl
 import { shellModeForViewport } from "./responsiveShell.ts";
 import { MOD } from "./format.ts";
 import {
-  focusComposer, getState, openPalette, openWorktreeSessionDialog, setOverlay, startFreshSession,
+  focusComposer, getState, openPalette, openWorktreeSessionDialog, setOverlay,
   toggleRailPlugin, toggleWorkspacePane,
   type RailPlugin,
 } from "./store.ts";
+import { startNewChat } from "./projectNavigator.ts";
 import { getGroupingMode, listGroupings, setGroupingMode, type GroupingDescriptor } from "./sidebarPrefs.ts";
 import { getUiSettings, setUiSettings } from "./uiPrefs.ts";
 import { announce } from "./components/a11y/announce.ts";
@@ -191,7 +192,7 @@ export function installShell(): void {
   registerCommand({
     id: "cmd.new", label: tr("shell.newSession"), hint: hintOf("newSession"), group: tr("shell.session"),
     when: () => !!getState().activeProjectId,
-    run: () => { const id = getState().activeProjectId; if (id) startFreshSession(id); },
+    run: () => startNewChat(),
   });
   registerCommand({
     id: "cmd.newWorktree", label: tr("shell.newSessionInWorktree"), group: tr("shell.session"),
@@ -251,10 +252,7 @@ const ACTIONS: Record<HotkeyAction, () => void | false> = {
   searchWorkspace: () => { runCommand("capability.workspace-search"); },
   notificationCentre: () => toggleRailPlugin("slot:notification-centre"),
   settings: () => setOverlay("settings"),
-  newSession: () => {
-    const id = getState().activeProjectId;
-    if (id) startFreshSession(id);
-  },
+  newSession: () => startNewChat(),
   focusComposer,
   // Declines on the phone shell and with nothing to pair, so the browser keeps the key.
   splitView: () => (splitViewAvailable() && toggleSessionSplit() ? undefined : false),

@@ -1,6 +1,6 @@
-// Mounted check: only a turn's last answer renders its footer (model identity
-// and quick actions), also while its turn still works; an answer that tools,
-// an answered question or more text of the same turn follow shows none.
+// Mounted check: only the last answer of a finished or stopped turn renders its
+// footer (model identity and quick actions); the working turn's answers, and an
+// answer that tools, an answered question or more text follow, show none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -90,7 +90,7 @@ test("only the last answer of a turn has a footer", async () => {
       assert.equal(footer(text) === null, true, `${text} has no footer`);
     }
 
-    // A live turn: its latest answer has the footer, also with tools under it.
+    // A live turn: its latest answer has no footer, with or without tools under it.
     await act(async () => {
       for (const ev of [
         event("user/message", { text: "Third." }),
@@ -104,9 +104,11 @@ test("only the last answer of a turn has a footer", async () => {
     const live = [...host.querySelectorAll<HTMLElement>(".msg.assistant")]
       .find((row) => row.querySelector(".bubble")?.textContent === "Live interim.");
     assert.ok(live);
-    assert.ok(live.querySelector(".chat-response-footer .chat-response-identity"), "the latest answer keeps its footer while tools run");
+    assert.equal(live.querySelector(".chat-response-footer") === null, true, "no footer while tools run under the answer");
+    const finished = [...host.querySelectorAll<HTMLElement>(".msg.assistant")]
+      .find((row) => row.querySelector(".bubble")?.textContent === "Final.");
+    assert.ok(finished?.querySelector(".chat-response-footer"), "the previous turn's answer keeps its footer while a new turn works");
 
-    // The live tail's finished answer has its footer too.
     await act(async () => {
       for (const ev of [
         event("tool/result", { callId: "c2", tool: "read", output: "y" }),
@@ -117,8 +119,75 @@ test("only the last answer of a turn has a footer", async () => {
     const tail = [...host.querySelectorAll<HTMLElement>(".msg.assistant")]
       .find((row) => row.querySelector(".bubble")?.textContent === "Tail interim.");
     assert.ok(tail);
-    assert.ok(tail.querySelector(".chat-response-footer .chat-response-identity"), "the tail answer keeps its footer while the turn runs");
-    assert.equal(live.querySelector(".chat-response-footer") === null, true, "a later answer took the footer from the interim one");
+    assert.equal(tail.querySelector(".chat-response-footer") === null, true, "the tail answer has no footer while the turn runs");
+
+    // Stopping the turn brings the footer to its last answer only.
+    await act(async () => {
+      applyEvent(event("turn/stopped", { turnId: "t3", reason: "aborted" }));
+      idle();
+      root.render(createElement(Timeline, { model: reduceSessionModel(sessionId, getState().events[sessionId] ?? []) }));
+    });
+    assert.ok(tail.querySelector(".chat-response-footer .chat-response-identity"), "a stopped turn's last answer gets its footer");
+    assert.equal(live.querySelector(".chat-response-footer") === null, true, "the interim answer has none");
+
+    // Stopped in the middle of a command: the footer closes the turn, under
+    // its activity and not between the answer and that work.
+    const show = () => root.render(createElement(Timeline, { model: reduceSessionModel(sessionId, getState().events[sessionId] ?? []) }));
+    const working = () => setSessions("p", [{ id: sessionId, projectId: "p", title: "Chat", status: "working", createdAt: 1, updatedAt: 1 }]);
+    const rowsAfter = (text: string) => {
+      const rows = [...host.querySelectorAll<HTMLElement>(".timeline > .msg, .msg.user, .msg.assistant, .activity-group, .response-footer-row")]
+        .filter((row) => row.parentElement?.closest(".msg, .activity-group") == null);
+      return rows.slice(rows.findIndex((row) => row.querySelector(".bubble")?.textContent === text))
+        .map((row) => row.matches(".response-footer-row") ? "footer" : row.matches(".activity-group") ? "activity"
+          : row.matches(".msg.user") ? "prompt" : row.querySelector(".chat-response-footer") ? "answer+footer" : "answer");
+    };
+    await act(async () => {
+      for (const ev of [
+        event("user/message", { text: "Fourth." }),
+        event("turn/started", { turnId: "t4" }),
+        event("assistant/message", { partId: "a7", text: "Looking." }),
+        event("tool/call", { callId: "c3", tool: "bash", input: { command: "ls" } }),
+      ]) applyEvent(ev);
+      working();
+      show();
+    });
+    assert.deepEqual(rowsAfter("Looking."), ["answer", "activity"]);
+    await act(async () => {
+      applyEvent(event("turn/stopped", { turnId: "t4", reason: "aborted" }));
+      idle();
+      show();
+    });
+    assert.deepEqual(rowsAfter("Looking."), ["answer", "activity", "footer"]);
+
+    // The next turn leaves it there; stopped mid-sentence, its cut answer has
+    // a footer as well, without the pin the server would refuse.
+    await act(async () => {
+      for (const ev of [
+        event("user/message", { text: "Fifth." }),
+        event("turn/started", { turnId: "t5" }),
+        event("assistant/chunk", { partId: "a8", text: "Cut off" }),
+      ]) applyEvent(ev);
+      working();
+      show();
+    });
+    assert.deepEqual(rowsAfter("Looking."), ["answer", "activity", "footer", "prompt", "answer"]);
+    await act(async () => {
+      applyEvent(event("turn/stopped", { turnId: "t5", reason: "aborted" }));
+      idle();
+      show();
+    });
+    assert.deepEqual(rowsAfter("Looking."), ["answer", "activity", "footer", "prompt", "answer+footer"]);
+
+    // A turn that starts without a prompt works below the finished one's footer.
+    await act(async () => {
+      for (const ev of [
+        event("turn/started", { turnId: "t6" }),
+        event("tool/call", { callId: "c4", tool: "bash", input: { command: "ls" } }),
+      ]) applyEvent(ev);
+      working();
+      show();
+    });
+    assert.deepEqual(rowsAfter("Cut off"), ["answer+footer", "activity"]);
   } finally {
     await act(async () => {
       activateSession(null);

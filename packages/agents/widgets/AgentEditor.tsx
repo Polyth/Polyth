@@ -5,7 +5,7 @@ import type { HarnessSelection, Project } from "@polyth/contracts";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { api, type AgentEventSourceDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import ModelPicker, { modelChipDisplay } from "@polyth/models/model-picker";
-import { useRuntimeCatalog } from "@polyth/models/runtime-catalog";
+import { useHarnessColors, useOtherHarnessModels, useRuntimeCatalog } from "@polyth/models/runtime-catalog";
 import { useStore } from "../../../apps/web/src/store.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
@@ -68,7 +68,7 @@ const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="rang
 const isText = (target: EventTarget | null): boolean => target instanceof Element && target.matches(TEXT);
 
 /** The models an agent's route can choose from. */
-function useRouteCatalog(projectId: string, spaceId: string | undefined, route: AgentRoute) {
+export function useRouteCatalog(projectId: string, spaceId: string | undefined, route: AgentRoute) {
   const globalModels = useStore((state) => state.models);
   const globalAgents = useStore((state) => state.agents);
   const chosenHarnessId = routeHarnessId(route);
@@ -101,12 +101,20 @@ export function AgentRoutePicker({ projectId, spaceId, route, onChange, host, di
   pinned?: boolean;
 }) {
   const { models, harnessId, loading } = useRouteCatalog(projectId, spaceId, route);
+  const otherHarnesses = useOtherHarnessModels({
+    ...(spaceId ? { spaceId } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(harnessId ? { excludeHarnessId: harnessId } : {}),
+  });
+  const harnessColors = useHarnessColors(projectId || undefined, spaceId);
   return (
     <ModelPicker
       models={models}
+      otherHarnesses={otherHarnesses}
+      harnessColors={harnessColors}
       triggerStyle={triggerStyle}
       {...(harnessId ? { harnessId } : {})}
-      {...(route.model ? { value: route.model } : {})}
+      {...(route.model ? { value: route.model, thinking: route.model.variant || null } : {})}
       emptyLabel={emptyLabel}
       direction={direction}
       catalogLoading={loading}
@@ -403,8 +411,8 @@ export default function AgentEditor({
             </div>
             {/* A repository agent's route is written in its file. */}
             {!readOnly && (
-              <AgentLine label={tr("agents.composerRoute")} hint={tr("agents.composerRouteHint")}>
-                <Switch checked={draft.composerRoute} label={tr("agents.composerRoute")} onChange={(on) => set("composerRoute", on)} />
+              <AgentLine label={tr("agents.simpleComposer")} hint={tr("agents.simpleComposerHint")}>
+                <Switch checked={draft.simpleComposer} label={tr("agents.simpleComposer")} onChange={(on) => set("simpleComposer", on)} />
               </AgentLine>
             )}
             <BackupModels

@@ -445,6 +445,42 @@ test("space history pages prompts and composer-shell calls in one newest-first o
   await store.close();
 });
 
+test("space history of a person with few prompts lets the server breathe while it looks through everyone's", async () => {
+  const store = tmpStore();
+  await store.upsertProjection(proj({ id: "own", projectId: "p", spaceId: "sp" }));
+  for (const id of ["rewound", "o1", "o2", "o3"]) await store.upsertProjection(proj({ id, projectId: "p", spaceId: "sp" }));
+  const mine = { userId: "u1", name: "First" };
+  const theirs = { userId: "u2", name: "Second" };
+  await store.append("own", "user/message", { text: "first", author: mine });
+  await store.append("own", "tool/call", { callId: "a", tool: "shell", input: { command: "agent" } });
+  await store.append("own", "tool/call", { callId: "b", tool: "shell", input: { command: "ls" } }, { producerPlugin: "composer-shell" });
+  const start = await store.append("rewound", "user/message", { text: "taken back", author: mine });
+  await store.append("rewound", "session/rewound", { atSeq: start.seq });
+  await store.append("own", "user/message", { text: "second", author: mine });
+  await store.append("own", "user/message", { text: "not mine", author: theirs });
+  for (let i = 0; i < 600; i++) {
+    const id = `o${(i % 3) + 1}`;
+    await store.append(id, "user/message", { text: `theirs ${i}`, author: theirs });
+    await store.append(id, "tool/call", { callId: `c${i}`, tool: "read", input: {} });
+  }
+  // Written before authorship was recorded: only access keeps it out.
+  await store.append("o1", "user/message", { text: "no author" });
+
+  for (const visible of [(id: string) => id === "own" || id === "rewound", (id: string) => id !== "o1"]) {
+    let breaths = 0;
+    let reading = true;
+    const breathe = (): void => { if (reading) { breaths += 1; setImmediate(breathe); } };
+    setImmediate(breathe);
+    const got = await store.listPromptHistory({ spaceId: "sp", limit: 40, personId: "u1", visible });
+    reading = false;
+    assert.deepEqual(got.map((entry) => entry.text), ["first", "!ls", "second"]);
+    assert.ok(breaths >= 15, `the event loop turned ${breaths} times`);
+  }
+  assert.deepEqual((await store.listPromptHistory({ spaceId: "sp", limit: 2, personId: "u1", visible: (id) => id === "own" }))
+    .map((entry) => entry.text), ["!ls", "second"]);
+  await store.close();
+});
+
 test("agent-sent prompts are skipped by navigation only while a person wrote one, and never recalled", async () => {
   const store = tmpStore();
   try {

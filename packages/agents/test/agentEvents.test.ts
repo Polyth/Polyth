@@ -282,7 +282,7 @@ test("a request nobody answered in time: a permission is denied, a credential fo
 
 test("through the package: a failed session in the project wakes the agent, its own sessions do not, and the preview counts wakes", async (t) => {
   const { default: registerPackage } = await import("../src/serverEntry.ts");
-  const { RUNTIME_SYSTEM_PRINCIPAL_ID, SERVER_TURN_STOPPED_BUS, serverServiceKey } = await import("@polyth/plugins");
+  const { RUNTIME_SYSTEM_PRINCIPAL_ID, SERVER_TURN_STARTED_BUS, SERVER_TURN_STOPPED_BUS, serverServiceKey } = await import("@polyth/plugins");
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-bus-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = { id: "prj", path: dir, name: "P", createdAt: 1, spaceId: "spc" };
@@ -311,8 +311,11 @@ test("through the package: a failed session in the project wakes the agent, its 
     },
   };
   const listeners = new Set<(event: { sessionId: string; reason: "completed" | "aborted" | "error" }) => Promise<void> | void>();
+  const starts = new Set<(event: { sessionId: string; turnId: string }) => Promise<void> | void>();
   const services = new Map<string, unknown>([[SERVER_TURN_STOPPED_BUS.id, {
     subscribe: (listener: never) => { listeners.add(listener); return { dispose: () => listeners.delete(listener) }; },
+  }], [SERVER_TURN_STARTED_BUS.id, {
+    subscribe: (listener: never) => { starts.add(listener); return { dispose: () => starts.delete(listener) }; },
   }]]);
   const host = {
     pluginId: "agents",
@@ -371,6 +374,13 @@ test("through the package: a failed session in the project wakes the agent, its 
   append(own, "turn/stopped", { reason: "error", error: "agent failed" });
   await stop(own, "error");
   assert.equal(sent.length, 1, "the agent's own session never wakes it");
+
+  // Written straight into its session: the agent's page follows that turn too.
+  append(own, "user/message", { text: "Look once more", sentBySessionId: "user-1" });
+  append(own, "turn/started", { turnId: "direct" });
+  for (const listener of starts) await listener({ sessionId: own, turnId: "direct" });
+  const [direct] = agents.runsOf(agent.id);
+  assert.deepEqual([direct!.status, direct!.outside, direct!.input, direct!.sessionId], ["running", "chat", "Look once more", own]);
 
   const routes = pkg.routes!;
   let status = 0;

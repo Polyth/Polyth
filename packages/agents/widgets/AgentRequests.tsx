@@ -14,7 +14,7 @@ import {
   permissionWords, quickAsk, StandingForm, StandingIcon, StandingMishap, StandingReplies, StandingTurn, StandingUnder, StandingWait, StandingYou, useChatLog, useNow, useStanding,
   type StandingAnswer, type StandingEntryProps,
 } from "@polyth/standing-chat/widgets";
-import { shortDuration } from "./agentLive.ts";
+import { shortDuration, type AgentLive } from "./agentLive.ts";
 import { timeOf } from "./agentDates.ts";
 import { useAgentPage } from "./agentPage.tsx";
 
@@ -28,34 +28,88 @@ export const unansweredWords = (task: ScheduleTaskDto, since: number): string =>
   : "");
 
 /** How long it has waited, and what comes of it without an answer. */
-const waitLine = (task: ScheduleTaskDto, { since }: Waiting, now: number): string =>
+export const requestNote = (task: ScheduleTaskDto, { since }: Waiting, now: number): string =>
   [now - since >= 60_000 ? tr("agents.waitingForValue", { duration: shortDuration(now - since, UNITS()) }) : "", unansweredWords(task, since)].filter(Boolean).join(", ");
 
-export function RequestView({ entry }: StandingEntryProps) {
-  const { agent, live, host, openSession, answered: answers, setAnswered: keep } = useAgentPage();
-  const { labels } = useStanding();
-  const now = useNow(true);
-  const { requestId } = entry.data as { requestId: string };
-  const waits = live.waiting.find(({ request }) => request.requestId === requestId);
+type PermissionWords = ReturnType<typeof permissionWords>;
+
+interface AskedRequest {
+  request: Waiting;
+  sessionId: string;
+  /** Its own chat is still being read. */
+  reading: boolean;
+  question: Parameters<typeof quickAsk>[0] | null;
+  /** The question a press can answer. */
+  quick: ReturnType<typeof quickAsk>;
+  words: PermissionWords | undefined;
+  /** What a press can answer; empty for what takes more than that. */
+  answers: readonly StandingAnswer[];
+  answer(answer: StandingAnswer): void;
+  /** What it was answered with, in this visit. */
+  answered: string | undefined;
+  failed: boolean;
+  /** The run says the rest itself, a moment later. */
+  resolved: boolean;
+}
+
+/** A request of a run at work: what it asks, and what a press can answer. It
+ *  keeps what it was once the run goes on. `waits`: what is known of it already. */
+export function useRequest(requestId: string, waits?: AgentLive["waiting"][number]): AskedRequest | null {
+  const { live, answered: said, setAnswered: keep } = useAgentPage();
   const kept = useRef(waits);
-  if (waits) kept.current = waits;
+  kept.current = live.waiting.find(({ request }) => request.requestId === requestId) ?? kept.current;
   const shown = kept.current;
   const sessionId = shown?.run.sessionId ?? null;
   const { feed, model } = useChatLog(sessionId);
   const guardrails = useGuardrails();
-  const answered = answers.get(requestId);
   const [failed, setFailed] = useState(false);
   if (!shown || !sessionId) return null;
   const { request } = shown;
-  const send = (words: string, work: Promise<unknown>): void => {
-    keep(requestId, words);
-    setFailed(false);
-    work.catch(() => { keep(requestId, null); setFailed(true); });
+  const asked = model.messages.find((message) => message.kind === "question" && message.requestId === requestId);
+  const question = asked?.kind === "question" ? asked : null;
+  const quick = question && quickAsk(question);
+  const permission = model.permissions.find((one) => one.requestId === requestId);
+  const words = permission && permissionWords(permission);
+  let answers: StandingAnswer[] = [];
+  if (quick) answers = quick.options!.map(({ value, label }, index) => ({ id: value, label: withoutSessionLinks(label), main: index === 0 }));
+  // A letter, somebody else's request or one that may not be answered here: the whole card says more than a line can.
+  else if (permission && !permission.outgoing && !permission.sourceSessionId && !permission.delegated && guardedMayAllow(guardrails)) {
+    // "Always" is this very thing in this project, and only where that is one thing.
+    const always = !permission.manual && !words!.risky && permission.patterns.length > 0 && !permission.patterns.some((pattern) => pattern.trim() === "*")
+      && !!permission.allowedScopes?.includes("project") && guardedMayAlways(guardrails);
+    answers = [
+      { id: "once", label: tr("agents.request.once"), main: true },
+      ...(always ? [{ id: "always", label: tr("agents.request.always") }] : []),
+      { id: "reject", label: tr("agents.request.no"), skip: true },
+    ];
+  }
+  return {
+    request, sessionId, question, quick, words, answers, failed,
+    reading: feed === "loading",
+    answered: said.get(requestId),
+    resolved: (permission ?? model.secrets.find((one) => one.requestId === requestId))?.status === "resolved",
+    answer({ id, label }: StandingAnswer): void {
+      keep(requestId, label);
+      setFailed(false);
+      const sent = quick ? api.answerQuestion(sessionId, requestId, { [quick.id]: id } as JsonObject)
+        : api.replyPermission(sessionId, requestId, id as "once" | "always" | "reject", id === "always" ? "project" : undefined);
+      sent.catch(() => { keep(requestId, null); setFailed(true); });
+    },
   };
+}
+
+export function RequestView({ entry }: StandingEntryProps) {
+  const { agent, host, openSession } = useAgentPage();
+  const { labels } = useStanding();
+  const now = useNow(true);
+  const { requestId } = entry.data as { requestId: string };
+  const shown = useRequest(requestId);
+  if (!shown) return null;
+  const { request, sessionId, question, quick, words, answers, answered } = shown;
   const mine = answered && <StandingYou entry={{ id: `${entry.id}:answer`, kind: "you", at: entry.at, text: answered }} />;
-  const note = waitLine(agent, request, now || Date.now());
+  const note = requestNote(agent, request, now || Date.now());
   const label = `${tr(request.kind === "question" ? "agents.requestQuestion" : "agents.requestPermission")}, ${labels.time(entry.at)}`;
-  const mishap = failed && <StandingMishap>{tr("standing.notSent")}</StandingMishap>;
+  const mishap = shown.failed && <StandingMishap>{tr("standing.notSent")}</StandingMishap>;
   const card = (slot: "session.permission.requests" | "session.secret.requests") => (
     <>
       {host && <div className="standing-card"><host.ui.Slot slot={slot} context={{ sessionId, requestIds: [requestId] }} /></div>}
@@ -63,68 +117,48 @@ export function RequestView({ entry }: StandingEntryProps) {
     </>
   );
 
-  if (request.kind === "secret") {
-    // Saved or dismissed: the run says so itself, a moment later.
-    return model.secrets.find((one) => one.requestId === requestId)?.status === "resolved" ? null : card("session.secret.requests");
-  }
+  if (request.kind === "secret") return shown.resolved ? null : card("session.secret.requests");
 
   if (request.kind === "question") {
-    const question = model.messages.find((message) => message.kind === "question" && message.requestId === requestId);
-    const asked = question?.kind === "question" ? question : null;
-    const quick = asked && quickAsk(asked);
-    if (asked && !quick) return <StandingForm question={asked} sessionId={sessionId} />;
+    if (question && !quick) return <StandingForm question={question} sessionId={sessionId} />;
     return (
       <>
         <StandingTurn entry={entry} text={quick?.prompt ?? request.title} label={label} always {...(answered ? {} : { note })}>
           <p dir="auto"><TextWithChats text={quick?.prompt ?? request.title} /></p>
-          {quick && !answered && (
-            <StandingReplies
-              own={false}
-              answers={quick.options!.map(({ value, label: words }, index): StandingAnswer => ({ id: value, label: withoutSessionLinks(words), main: index === 0 }))}
-              onAnswer={({ id, label: words }) => send(words, api.answerQuestion(sessionId, requestId, { [quick.id]: id } as JsonObject))}
-            />
-          )}
-          {!asked && feed !== "loading" && <StandingReplies own={false} answers={[{ id: "open", label: tr("agents.answerInSession"), main: true }]} onAnswer={() => openSession(sessionId)} />}
+          {quick && !answered && <StandingReplies own={false} answers={answers} onAnswer={shown.answer} />}
+          {!question && !shown.reading && <StandingReplies own={false} answers={[{ id: "open", label: tr("agents.answerInSession"), main: true }]} onAnswer={() => openSession(sessionId)} />}
         </StandingTurn>
         {mine}{mishap}
       </>
     );
   }
 
-  const known = model.permissions.find((one) => one.requestId === requestId);
-  if (!known && feed === "loading") return <StandingWait lines={2} />;
-  if (known?.status === "resolved" || answered) return known ? <><Asked words={permissionWords(known)} entry={entry} label={label} />{mine}</> : null;
-  // A letter, somebody else's request or one that may not be answered here: the whole card says more than a line can.
-  if (!known || known.outgoing || known.sourceSessionId || known.delegated || !guardedMayAllow(guardrails)) return card("session.permission.requests");
-  const words = permissionWords(known);
-  // "Always" is this very thing in this project, and only where that is one thing.
-  const always = !known.manual && !words.risky && known.patterns.length > 0 && !known.patterns.some((pattern) => pattern.trim() === "*")
-    && !!known.allowedScopes?.includes("project") && guardedMayAlways(guardrails);
+  if (!words && shown.reading) return <StandingWait lines={2} />;
+  if (shown.resolved || answered) return words ? <><Asked words={words} entry={entry} label={label} />{mine}</> : null;
+  if (!words || !answers.length) return card("session.permission.requests");
   return (
     <>
-      <Asked words={words} entry={entry} label={label} note={note}>
-        <StandingReplies
-          own={false}
-          answers={[
-            { id: "once", label: tr("agents.request.once"), main: true },
-            ...(always ? [{ id: "always", label: tr("agents.request.always") }] : []),
-            { id: "reject", label: tr("agents.request.no"), skip: true },
-          ]}
-          onAnswer={({ id, label: said }) => send(said, api.replyPermission(sessionId, requestId, id as "once" | "always" | "reject", id === "always" ? "project" : undefined))}
-        />
-      </Asked>
+      <Asked words={words} entry={entry} label={label} note={note}><StandingReplies own={false} answers={answers} onAnswer={shown.answer} /></Asked>
       {mishap}
     </>
   );
 }
 
-function Asked({ words, entry, label, note, children }: { words: ReturnType<typeof permissionWords>; entry: StandingEntryProps["entry"]; label: string; note?: string; children?: ReactNode }) {
-  const { title, facts, risky } = words;
+/** A permission as a question: "May I push the branch?" */
+export const mayWords = ({ title }: PermissionWords): string =>
+  (title ? tr("standing.matter.mayI", { what: title }) : tr("standing.matter.mayIDo"));
+
+/** Every line of what it would do: what is asked for is never shortened. */
+export const factLines = ({ facts }: PermissionWords): string =>
+  facts.map(({ name, value }) => (name ? `${name}: ${value}` : value)).join("\n");
+
+function Asked({ words, entry, label, note, children }: { words: PermissionWords; entry: StandingEntryProps["entry"]; label: string; note?: string; children?: ReactNode }) {
+  const lines = factLines(words);
   return (
-    <StandingTurn entry={entry} text={[title, ...facts.map(({ name, value }) => (name ? `${name}: ${value}` : value))].filter(Boolean).join("\n")} label={label} always {...(note ? { note } : {})}>
-      <p dir="auto">{title ? tr("standing.matter.mayI", { what: title }) : tr("standing.matter.mayIDo")}</p>
-      {facts.length > 0 && <pre className="standing-command" dir="ltr">{facts.map(({ name, value }) => (name ? `${name}: ${value}` : value)).join("\n")}</pre>}
-      {risky && <p className="standing-ask-why">{tr("standing.matter.risky")}</p>}
+    <StandingTurn entry={entry} text={[words.title, lines].filter(Boolean).join("\n")} label={label} always {...(note ? { note } : {})}>
+      <p dir="auto">{mayWords(words)}</p>
+      {lines && <pre className="standing-command" dir="ltr">{lines}</pre>}
+      {words.risky && <p className="standing-ask-why">{tr("standing.matter.risky")}</p>}
       {children}
     </StandingTurn>
   );

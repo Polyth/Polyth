@@ -19,6 +19,7 @@ const { publishToolSilence, resetToolSilenceForTest } = await import("../src/too
 const { applyEvents } = await import("../src/store.ts");
 const { default: TurnIncompleteNotice, continueIncompleteTurn, CONTINUE_PROMPT } = await import("../src/components/TurnIncompleteNotice.tsx");
 const { buildModel } = await import("../src/reduce.ts");
+const { activityTitle } = await import("../src/activityTitle.ts");
 const { messageMarkdown } = await import("../src/utils.ts");
 
 class FakeSocket {
@@ -450,4 +451,52 @@ test("a call Polyth saw working says so and counts its new window, never as a pe
   assert.match(again, /tool-pulse-keep/);
   const model = buildModel([ev(0, "user/message", { text: "go" }), ...log(now, "sx")]);
   assert.equal((model.messages.find((m) => m.kind === "tool") as { keptRunning?: boolean }).keptRunning, undefined);
+});
+
+test("a request Stop cancelled leaves one line naming it; an answered one, a subagent's and another expiry do not", () => {
+  const notices = (requested: Record<string, unknown>, ...after: Array<[string, Record<string, unknown>]>) => buildModel([
+    ev(1, "user/message", { text: "publish it" }),
+    ev(2, "turn/started", { turnId: "t1" }),
+    ev(3, "permission/requested", {
+      requestId: "r1", permission: "bash", patterns: ["npm publish --token raw"],
+      preview: { title: "bash", lines: ["npm publish --token [redacted]"] }, ...requested,
+    }),
+    ...after.map(([type, data], index) => ev(4 + index, type, { requestId: "r1", ...data })),
+  ]).messages.filter((message) => message.kind === "notice");
+  const stop: [string, Record<string, unknown>] = ["permission/expired", { reason: "turn-stopped" }];
+
+  const [notice, ...more] = notices({}, stop, stop);
+  assert.equal(more.length, 0);
+  assert.equal(notice?.topic, "request-cancelled");
+  assert.equal(messageMarkdown(notice!), "Request cancelled · npm publish --token [redacted]");
+
+  assert.deepEqual(notices({}, ["permission/resolved", { reply: "once" }], stop), [], "already answered");
+  assert.deepEqual(notices({ sourceSessionId: "child" }, stop), [], "told in the subagent's chat");
+  assert.deepEqual(notices({}, ["permission/expired", { reason: "runtime-request-not-found" }]), []);
+});
+
+test("a question Stop cancelled says so instead of reading as unanswered", () => {
+  const status = (reason: string) => {
+    const [question] = buildModel([
+      ev(1, "question/asked", { requestId: "q1", questions: [{ question: "Which port?" }] }),
+      ev(2, "question/expired", { requestId: "q1", reason }),
+    ]).messages;
+    return question?.kind === "question" ? [question.status, question.cancelled] : [];
+  };
+  assert.deepEqual(status("turn-stopped"), ["rejected", true]);
+  assert.deepEqual(status("source-request-closed"), ["rejected", undefined]);
+});
+
+test("a command stopped before its approval is not counted as run", () => {
+  const title = (...calls: string[]) => {
+    const { messages } = buildModel([
+      ...["c1", "c2"].map((callId, index) => ev(1 + index, "tool/started", { callId, tool: "bash", input: { command: "make" } })),
+      ...calls.map((tool, index) => ev(3 + index, "permission/requested", { requestId: `r-${tool}`, permission: "bash", patterns: [], tool })),
+      ...calls.map((tool, index) => ev(5 + index, "permission/expired", { requestId: `r-${tool}`, reason: "turn-stopped" })),
+      ev(7, "turn/stopped", { turnId: "t1", reason: "aborted" }),
+    ]);
+    return activityTitle({ items: messages.filter((message) => message.kind === "tool") });
+  };
+  assert.equal(title("c2"), "Ran 1 command");
+  assert.equal(title("c1", "c2"), "Not run");
 });

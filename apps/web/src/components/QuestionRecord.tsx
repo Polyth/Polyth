@@ -136,7 +136,7 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
   const motion = `${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`;
   const showAnswer = m.status === "answered" && (m.answerRewindMarkerSeq === undefined || answerLeaving);
   const status = showAnswer ? null : m.status === "rejected"
-    ? tr("questioncards.noAnswerGiven")
+    ? tr(m.cancelled ? "questioncards.cancelled" : "questioncards.noAnswerGiven")
     : m.answerRewindMarkerSeq !== undefined
       ? m.answerReplaced ? tr("questioncards.answerReplaced") : tr("questioncards.answerReverted")
       : null;

@@ -106,6 +106,8 @@ export interface ToolMsg {
   keptRunning?: true;
   /** A judge, not a person, kept it (`tool/keep-running` with `via: "judge"`). */
   keptBy?: "judge";
+  /** Stopped while it still waited for approval: it never did anything. */
+  neverRan?: true;
   /** See UserMsg.rev. */
   rev?: number;
 }
@@ -144,11 +146,13 @@ export interface NoticeMsg {
   kind: "notice";
   id: string;
   eventSeq: number;
-  topic: "isolation-merged" | "isolation-discarded" | "isolation-started" | "project-moved" | "turn-incomplete" | "turn-stopped-by-chat" | "person-left";
+  topic: "isolation-merged" | "isolation-discarded" | "isolation-started" | "project-moved" | "turn-incomplete" | "turn-stopped-by-chat" | "request-cancelled" | "person-left";
   /** Person left: who it was, as the event named them. */
   person?: string;
   /** Turn stopped by chat: the agent chat that cancelled this turn. */
   bySessionId?: string;
+  /** Request cancelled: what the agent had asked for, as its card named it. */
+  request?: string;
   /** Turn incomplete: no reply (`empty`) or the output limit (`length`). */
   incompleteKind?: "empty" | "length";
   /** Turn incomplete: Polyth already sent its one hidden continuation. */
@@ -178,6 +182,8 @@ export interface QuestionMsg {
   requestId: string;
   questions: JsonObject[];
   status: "pending" | "answered" | "rejected";
+  /** Rejected because the work was stopped, not because a person declined. */
+  cancelled?: true;
   answers?: JsonObject;
   answeredSeq?: number;
   answeredAt?: number;

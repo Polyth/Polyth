@@ -240,11 +240,11 @@ test("writing to the agent starts a run with the words; its memory is editable i
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
   await act(async () => { await delay(60); });
 
-  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  const box = view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
   assert.match(box.placeholder, /Write to the agent|Message the agent/);
   assert.equal(document.activeElement === box, false, "the box does not grab focus on open");
   await act(async () => { typeInto(box, "Check PR #412 again"); await delay(0); });
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
   const sent = writes.find((write) => write.url.endsWith("/run"))!;
   assert.equal(sent.body.input, "Check PR #412 again");
   assert.match(String(sent.body.clientId), /\S+/, "the submission id goes with it");
@@ -283,11 +283,11 @@ test("the words leave the box the moment they are sent, not when the server admi
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
   try {
     await act(async () => { await delay(60); });
-    const box = () => view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
-    const submitButton = () => view.container.querySelector<HTMLButtonElement>(".lean-composer-send")!;
+    const box = () => view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
+    const submitButton = () => view.container.querySelector<HTMLButtonElement>(".standing-compose .send")!;
     await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
     assert.equal(submitButton().disabled, false);
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
     const sent = writes.find((write) => write.url.endsWith("/run"))!;
     const clientId = String(sent.body.clientId);
     assert.equal([...view.container.querySelectorAll(".standing-you")].at(-1)?.textContent, "Check PR #412 again", "the stream already carries the words");
@@ -319,9 +319,9 @@ test("a refused message stays in the stream with its way to try again", async ()
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
   try {
     await act(async () => { await delay(60); });
-    const box = () => view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const box = () => view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
     await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
     assert.equal(box().value, "");
     await act(async () => { admission.answer(refusal()); await delay(50); });
     const failed = view.container.querySelector('.standing-under-line[data-side="you"]')!;
@@ -346,9 +346,9 @@ test("a message refused after the person moved to another agent does not land in
   const refusal = () => response({ error: "unavailable", message: "The agent could not start" }, 503);
   try {
     await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-1" })); await delay(60); });
-    const box = () => container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const box = () => container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
     await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
-    await act(async () => { container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    await act(async () => { container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(30); });
     await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-2" })); await delay(60); });
     assert.equal(container.querySelector(".standing-name")!.textContent, "CI keeper");
     await act(async () => { admission.answer(refusal()); await delay(50); });

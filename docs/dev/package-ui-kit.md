@@ -398,11 +398,14 @@ shapes the chat's composer shapes it too, so draw no card, glass, shadow or fade
 around it. It is controlled (`value`, `onChange`; clear `value` after a send),
 `onSend(text)` gets the trimmed draft on Enter or Send and Send waits for a
 returned promise; Shift+Enter breaks the line and composing text never sends.
+Words that do not fit on one line take the card's whole width with the buttons
+under them, and a quoted line is drawn as a quote.
 It has no model picker, attachments or slash commands; the chat's own composer
 stays bound to the open chat. `conversation.View` writes in the same one.
-`composer.voice` is the slot for a microphone control beside Send in a one-field
-composer (the chat's lean composer and `Composer`); the host mounts it and a
-package contributes its button there.
+`composer.voice` is the slot for a microphone control in a composer that is not
+the chat's own: beside Send in `Composer` and the other one-field composers, on
+the rail of an agent's. The host mounts it and a package contributes its button
+there.
 
 ## Theme, preferences and tokens
 

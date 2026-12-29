@@ -1,5 +1,5 @@
-// The model and harness in an agent's composer: a choice of its settings, off
-// until asked for. What is chosen there is the agent's saved route.
+// The model and harness in an agent's composer: there as in every chat, until the
+// agent's settings ask for a plain field. What is chosen there is its saved route.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -52,15 +52,15 @@ const agent = (over: Partial<ScheduleTaskDto> = {}): ScheduleTaskDto => ({
 });
 
 const NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
-const MODELS: Record<string, Array<[string, string, string]>> = {
-  "claude-code": [["anthropic", "opus", "Claude Opus"], ["anthropic", "sonnet", "Claude Sonnet"]],
+const MODELS: Record<string, Array<[string, string, string, string[]?]>> = {
+  "claude-code": [["anthropic", "opus", "Claude Opus", ["low", "high"]], ["anthropic", "sonnet", "Claude Sonnet"]],
   codex: [["openai", "gpt-codex", "GPT Codex"]],
 };
 const snapshot = (id: string) => ({
   identity: { id, name: NAMES[id], integration: "native" },
   availability: { harnessId: id, installed: true, authenticated: true, healthy: true, state: "ready", checkedAt: Date.now() },
   policy: { enabled: true, priority: 0, autoSelect: true }, context: {},
-  catalog: { models: MODELS[id]!.map(([providerID, modelID, name]) => ({ harnessId: id, providerID, modelID, name, connected: true })), agents: [] },
+  catalog: { models: MODELS[id]!.map(([providerID, modelID, name, variants]) => ({ harnessId: id, providerID, modelID, name, connected: true, ...(variants ? { variants } : {}) })), agents: [] },
 });
 
 type Write = { method: string; url: string; body: Record<string, unknown> };
@@ -91,15 +91,21 @@ async function agentPage(start: ScheduleTaskDto, patch: (body: Record<string, un
       const refused = await patch(body);
       if (refused) return refused;
       const next = Object.fromEntries(Object.entries({ ...task, ...body }).filter(([, value]) => value !== null)) as unknown as ScheduleTaskDto;
-      if (!next.composerRoute) delete next.composerRoute;
+      if (!next.simpleComposer) delete next.simpleComposer;
       task = next;
     }
     return response(task);
   }) as typeof fetch;
   // The harness tabs as their package calls back; only what it is told matters here.
   const header: { context?: Record<string, unknown> } = {};
+  /** What packages beside the model are told of it. */
+  const line: { context?: Record<string, unknown> } = {};
   const host = {
-    ui: { Slot: ({ slot, context }: { slot: string; context: Record<string, unknown> }) => { if (slot === "modelPicker.header") header.context = context; return null; } },
+    ui: { Slot: ({ slot, context }: { slot: string; context: Record<string, unknown> }) => {
+      if (slot === "modelPicker.header") header.context = context;
+      if (slot === "composer.config") line.context = context;
+      return null;
+    } },
     store: { subscribe: () => () => {}, getSnapshot: () => ({ activePage: null }) },
     navigation: { openPage: () => true, closePage: () => {} },
     conversation: { openSession: async () => undefined },
@@ -111,16 +117,15 @@ async function agentPage(start: ScheduleTaskDto, patch: (body: Record<string, un
   await act(async () => { root.render(createElement(AgentsPage, { host, resource: task.id })); await delay(120); });
   const settle = (ms = 40) => act(async () => { await delay(ms); });
   return {
-    container, writes, settle,
+    container, writes, settle, line,
     saved: () => task,
     patches: () => writes.filter(({ method }) => method === "PATCH").map(({ body }) => body),
-    trigger: () => container.querySelector<HTMLButtonElement>(".lean-composer .model-picker-trigger"),
+    trigger: () => container.querySelector<HTMLButtonElement>(".standing-compose .model-picker-trigger"),
     async pickModel(name: string) {
       await act(async () => { this.trigger()!.click(); await delay(40); });
       const row = [...document.querySelectorAll<HTMLElement>(".model-picker-row")].find((item) => item.textContent?.includes(name))!;
       assert.ok(row, `the picker lists ${name}`);
-      const press = row.matches("button") ? row : row.querySelector<HTMLElement>("button") ?? row;
-      await act(async () => { press.click(); await delay(0); });
+      await act(async () => { row.click(); await delay(0); });
     },
     async pickHarness(id: string) {
       await act(async () => { this.trigger()!.click(); await delay(40); });
@@ -154,7 +159,7 @@ const settingSwitch = (root: ParentNode) => root.querySelector<HTMLButtonElement
 const button = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === name);
 
 test("the setting is kept by create and update, comes back in the list, and is absent until asked for", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "polyth-composer-route-"));
+  const dir = mkdtempSync(join(tmpdir(), "polyth-simple-composer-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project: Project = { id: "prj_a", path: "/a", name: "A", createdAt: 1, spaceId: "spc_a" };
   const file = join(dir, "schedule.json");
@@ -173,30 +178,30 @@ test("the setting is kept by create and update, comes back in the list, and is a
   const input = { projectId: project.id, prompt: "Watch", kind: "every", everyMinutes: 60 };
 
   const plain = await call("POST", "/api/schedule", input);
-  assert.equal("composerRoute" in await listed(plain.id), false, "off is absent, as in every task saved before");
-  const on = await call("POST", "/api/schedule", { ...input, composerRoute: true });
-  assert.equal((await listed(on.id)).composerRoute, true);
+  assert.equal("simpleComposer" in await listed(plain.id), false, "off is absent, as in every task saved before");
+  const on = await call("POST", "/api/schedule", { ...input, simpleComposer: true });
+  assert.equal((await listed(on.id)).simpleComposer, true);
 
-  await call("PATCH", `/api/schedule/${plain.id}`, { composerRoute: true });
+  await call("PATCH", `/api/schedule/${plain.id}`, { simpleComposer: true });
   await call("PATCH", `/api/schedule/${plain.id}`, { title: "Renamed" });
-  await call("PATCH", `/api/schedule/${plain.id}`, { composerRoute: "no" });
-  assert.equal((await listed(plain.id)).composerRoute, true, "another change, or a value that is none, leaves it");
-  assert.equal(createScheduleService({ file, runner: { async run() {} } }).get(plain.id)!.composerRoute, true, "it outlives a restart");
-  await call("PATCH", `/api/schedule/${plain.id}`, { composerRoute: false });
-  assert.equal("composerRoute" in await listed(plain.id), false);
+  await call("PATCH", `/api/schedule/${plain.id}`, { simpleComposer: "no" });
+  assert.equal((await listed(plain.id)).simpleComposer, true, "another change, or a value that is none, leaves it");
+  assert.equal(createScheduleService({ file, runner: { async run() {} } }).get(plain.id)!.simpleComposer, true, "it outlives a restart");
+  await call("PATCH", `/api/schedule/${plain.id}`, { simpleComposer: false });
+  assert.equal("simpleComposer" in await listed(plain.id), false);
 });
 
 test("the settings draft carries it both ways, and a file neither holds nor drops it", () => {
-  assert.equal(emptyDraft("p").composerRoute, false);
-  assert.equal(draftFromTask(agent(), "en").composerRoute, false);
-  const draft = draftFromTask(agent({ composerRoute: true, cadence: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" } }), "en");
-  assert.equal(draft.composerRoute, true);
-  assert.equal(draftToInput(draft, true).composerRoute, true);
-  assert.equal(draftToInput({ ...draft, composerRoute: false }, true).composerRoute, false, "turning it off is said, not left out");
+  assert.equal(emptyDraft("p").simpleComposer, false);
+  assert.equal(draftFromTask(agent(), "en").simpleComposer, false);
+  const draft = draftFromTask(agent({ simpleComposer: true, cadence: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" } }), "en");
+  assert.equal(draft.simpleComposer, true);
+  assert.equal(draftToInput(draft, true).simpleComposer, true);
+  assert.equal(draftToInput({ ...draft, simpleComposer: false }, true).simpleComposer, false, "turning it off is said, not left out");
   const written = draftToSpec(draft, "stock");
   assert.ok("spec" in written);
-  assert.equal("composerRoute" in written.spec, false);
-  assert.equal(specToDraft(written.spec, draft, "en").composerRoute, true);
+  assert.equal("simpleComposer" in written.spec, false);
+  assert.equal(specToDraft(written.spec, draft, "en").simpleComposer, true);
 });
 
 test("another harness lets go of the model it cannot run", () => {
@@ -206,29 +211,49 @@ test("another harness lets go of the model it cannot run", () => {
   assert.deepEqual(routeWithModel(route, undefined), { harness: { mode: "pinned", harnessId: "claude-code" } }, "the default model of the same harness");
 });
 
-test("off, the composer is as lean as before; the setting turned on brings the picker with the agent's route", async () => {
+test("the composer is the one every chat has, with the agent's route; its settings may ask for a plain field", async () => {
   const page = await agentPage(agent());
   try {
-    assert.ok(page.container.querySelector(".lean-composer"));
-    assert.equal(page.trigger(), null);
-    assert.equal(page.container.querySelector(".lean-composer-controls"), null, "no row is kept for it");
+    assert.ok(page.container.querySelector(".standing-compose .composer"), "the chat's own");
+    assert.match(page.trigger()!.textContent ?? "", /Claude Opus/);
+    assert.equal((page.line.context!.model as { name: string }).name, "Claude Opus", "packages are told of the model beside it, as in a chat");
+    await page.type(".standing-compose textarea", "What is low?");
 
     await page.open("model");
     const toggle = settingSwitch(page.container)!;
     assert.ok(toggle, "it stands in the ordinary settings");
     assert.equal(toggle.getAttribute("aria-checked"), "false");
     await act(async () => { toggle.click(); await delay(60); });
-    assert.deepEqual(page.patches(), [{ composerRoute: true }], "it saves itself, alone");
-    assert.equal(page.saved().composerRoute, true);
+    assert.deepEqual(page.patches(), [{ simpleComposer: true }], "it saves itself, alone");
+    assert.equal(page.saved().simpleComposer, true);
     assert.equal(settingSwitch(page.container)!.getAttribute("aria-checked"), "true");
 
     await page.talk();
-    assert.match(page.trigger()!.textContent ?? "", /Claude Opus/);
+    assert.ok(page.container.querySelector(".standing-compose .lean-composer"));
+    assert.equal(page.trigger(), null, "a plain field has no choice of model or harness");
+    assert.equal(page.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!.value, "What is low?", "the words begun stay");
+  } finally { await page.close(); }
+});
+
+test("how hard the model thinks is chosen beside it and kept in the route", async () => {
+  const page = await agentPage(agent());
+  const effort = () => page.container.querySelector<HTMLButtonElement>(".standing-compose .composer-effort-trigger");
+  try {
+    assert.equal(effort()!.textContent, "Auto");
+    await act(async () => { effort()!.click(); await delay(20); });
+    const high = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find((item) => item.textContent === "High")!;
+    await act(async () => { high.click(); await delay(40); });
+    assert.deepEqual(page.patches(), [{ model: { ...OPUS, variant: "high" }, harness: { mode: "pinned", harnessId: "claude-code" } }]);
+    assert.equal(effort()!.textContent, "High");
+
+    await page.pickModel("Claude Sonnet");
+    await page.settle();
+    assert.equal(effort(), null, "a model without levels offers none");
   } finally { await page.close(); }
 });
 
 test("a model or a harness chosen in the composer is the agent's saved route, in its settings too", async () => {
-  const page = await agentPage(agent({ composerRoute: true }));
+  const page = await agentPage(agent());
   try {
     await page.pickModel("Claude Sonnet");
     await page.settle();
@@ -245,7 +270,6 @@ test("a model or a harness chosen in the composer is the agent's saved route, in
     await page.pickModel("GPT Codex");
     await page.settle();
     assert.equal(page.saved().model!.modelID, "gpt-codex");
-    assert.equal(page.saved().composerRoute, true);
 
     await page.open("model");
     assert.match(page.container.querySelector(".agent-model")!.textContent ?? "", /GPT Codex/);
@@ -255,13 +279,13 @@ test("a model or a harness chosen in the composer is the agent's saved route, in
 test("the choice shows at once, and a refused one is taken back with its reason", async () => {
   let refuse!: () => void;
   const held = new Promise<Response>((resolve) => { refuse = () => resolve(response({ error: "boom", message: "The route could not be saved." }, 500)); });
-  const page = await agentPage(agent({ composerRoute: true }), () => held);
+  const page = await agentPage(agent(), () => held);
   try {
     await page.pickModel("Claude Sonnet");
     assert.match(page.trigger()!.textContent ?? "", /Claude Sonnet/, "it does not wait for the server");
     // Words written meanwhile are for the model on show, so they wait with it.
-    await page.type(".lean-composer textarea", "What is low?");
-    await act(async () => { page.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(20); });
+    await page.type(".standing-compose textarea", "What is low?");
+    await act(async () => { page.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(20); });
     assert.equal(page.writes.some(({ url }) => url.endsWith("/run")), false);
 
     await act(async () => { refuse(); await delay(60); });
@@ -276,7 +300,7 @@ test("the choice shows at once, and a refused one is taken back with its reason"
 
 test("quick choices are saved in their order, and the last one stays", async () => {
   const waiting: Array<() => void> = [];
-  const page = await agentPage(agent({ composerRoute: true }), () => new Promise<void>((resolve) => { waiting.push(resolve); }));
+  const page = await agentPage(agent(), () => new Promise<void>((resolve) => { waiting.push(resolve); }));
   try {
     await page.pickModel("Claude Sonnet");
     await page.pickModel("Claude Opus");
@@ -291,7 +315,7 @@ test("quick choices are saved in their order, and the last one stays", async () 
 });
 
 test("settings left unsaved follow the route chosen in the composer instead of undoing it", async () => {
-  const page = await agentPage(agent({ composerRoute: true }));
+  const page = await agentPage(agent());
   try {
     await page.open("charter");
     await page.type(".agent-charter", "Check stock twice.");
@@ -311,7 +335,7 @@ test("settings left unsaved follow the route chosen in the composer instead of u
 
 test("a change the server refused follows the composer's route and is still not sent by itself", async () => {
   let refused = false;
-  const page = await agentPage(agent({ composerRoute: true }), () => {
+  const page = await agentPage(agent(), () => {
     if (refused) return undefined;
     refused = true;
     return Promise.resolve(response({ error: "boom", message: "Scheduler is busy." }, 500));
@@ -332,9 +356,10 @@ test("a change the server refused follows the composer's route and is still not 
   } finally { await page.close(); }
 });
 
-test("a repository agent's route is its file's: neither the setting nor the picker is offered", async () => {
-  const page = await agentPage(agent({ composerRoute: true, source: "loop-file", sourcePath: ".agents/agents/stock.md", trustState: "trusted-current-version" } as Partial<ScheduleTaskDto>));
+test("a repository agent's route is its file's: its composer is the chat's, and neither the setting nor the picker is offered", async () => {
+  const page = await agentPage(agent({ source: "loop-file", sourcePath: ".agents/agents/stock.md", trustState: "trusted-current-version" } as Partial<ScheduleTaskDto>));
   try {
+    assert.ok(page.container.querySelector(".standing-compose .composer"));
     assert.equal(page.trigger(), null);
     await page.open("charter");
     assert.ok(page.container.querySelector('[data-part="model"]'), "the model is told");

@@ -160,16 +160,14 @@ export function showsStreamingCaret(m: Pick<AssistantMsg, "finalized">, live: bo
 }
 
 /** The model an answer's footer names: what was recorded for the answer, then
- *  for its turn. The session's current selection only labels an answer still
- *  in flight; a settled answer without a record stays unrecorded (the footer
- *  then says "Auto") so a later model switch cannot re-label it. */
+ *  for its turn. A footer belongs to a settled answer, so one without a record
+ *  stays unrecorded (the footer then says "Auto") and a later model switch
+ *  cannot re-label it. */
 export function answerModelRef(
   m: Pick<AssistantMsg, "model">,
   turn: Pick<TurnState, "model"> | null | undefined,
-  sessionModel: ModelRef | undefined,
-  inFlight: boolean,
 ): ModelRef | undefined {
-  return m.model ?? turn?.model ?? (inFlight ? sessionModel : undefined);
+  return m.model ?? turn?.model;
 }
 
 export interface ContextIdentity { model?: ModelRef; harnessId?: string }

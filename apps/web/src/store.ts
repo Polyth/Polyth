@@ -358,10 +358,14 @@ function hasNewSessionDraftContent(record: { text: string; attachments: readonly
  *  in this window: then the new-chat screen stays, whatever else could take its
  *  place. True for any `newSessionIntent` of the project (New chat, a seed, a
  *  start from an answer, a title or a restored draft), a first send in flight
- *  and a chat being opened. Pure state, safe in a selector. Stored unsent words
- *  or attachments are not read here: ask `hasUnsentNewChatDraft`. */
-export function newChatWasChosen(current: AppState, projectId: string): boolean {
-  if (current.newSessionIntent?.projectId === projectId) return true;
+ *  and a chat being opened. With `emptyCounts` false an intent that carries
+ *  nothing is no choice: the project's new chat is written elsewhere. Pure
+ *  state, safe in a selector. Stored unsent words or attachments are not read
+ *  here: ask `hasUnsentNewChatDraft`. */
+export function newChatWasChosen(current: AppState, projectId: string, emptyCounts = true): boolean {
+  const intent = current.newSessionIntent;
+  if (intent?.projectId === projectId
+    && (emptyCounts || !!(intent.draft || intent.seedMessage || intent.title || intent.purpose))) return true;
   return current.sessionSpawn !== null || current.pendingSends.length > 0 || current.openingSessionId !== null;
 }
 

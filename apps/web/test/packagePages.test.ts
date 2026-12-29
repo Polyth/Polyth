@@ -371,3 +371,78 @@ test("a draft that arrives late keeps the hero; no draft shows the home page aft
     await view.unmount();
   }
 });
+
+test("a project written to on its own page never shows an empty new-chat screen", async () => {
+  const offPage2 = registerPage({ id: "t.page", title: "T page", component: () => createElement("div", { className: "probe-home" }, "home") });
+  const offTemplate = registerProjectTemplate(template({ navigator: "home" }));
+  seedTemplated("written");
+  store.activateProject("written");
+  store.activateSession(null);
+  const view = await mountHost();
+  const shows = (selector: string): boolean => view.container.querySelector(selector) !== null;
+  try {
+    // Words on their way into a new chat are never hidden behind the page.
+    await act(async () => { store.startNewSession("written", { draft: "half a thought" }); });
+    assert.equal(shows(".probe-home"), false);
+    assert.equal(shows(".probe-chat"), true);
+
+    // A Space that lands in it or a switch back to Chat asks for its new chat
+    // with nothing to carry: its page is where that chat is written.
+    await act(async () => { store.startNewSession("written", { draft: "" }); });
+    assert.equal(store.getState().newSessionIntent?.projectId, "written");
+    assert.equal(shows(".probe-home"), true);
+    assert.equal(shows(".probe-chat"), false);
+
+    await act(async () => { store.activateSession("s-1"); });
+    assert.equal(shows(".probe-home"), false, "opening one of its chats shows Chat");
+  } finally {
+    offTemplate();
+    offPage2();
+    await view.unmount();
+  }
+});
+
+test("at launch a templated project waits for its package instead of flashing the new-chat screen", async () => {
+  const { awaitListingClaims, settleListingClaims } = await import("../src/sessionListing.ts");
+  const page = () => registerPage({ id: "t.page", title: "T page", component: () => createElement("div", { className: "probe-home" }, "home") });
+  store.publishProjectList(store.beginProjectListRequest(), [
+    { id: "late", name: "late", path: "/tmp/late", createdAt: 1, composition: COMPOSITION },
+    { id: "other", name: "other", path: "/tmp/other", createdAt: 1 },
+  ]);
+  awaitListingClaims();
+  store.activateProject("other");
+  store.activateProject("late");
+  const view = await mountHost();
+  const screen = (): string => [".probe-home", ".probe-chat", ".page-canvas[aria-busy]"]
+    .filter((selector) => view.container.querySelector(selector) !== null).join(" ");
+  const known = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  let off: Array<() => void> = [];
+  try {
+    assert.equal(screen(), ".page-canvas[aria-busy]", "before the drafts are read");
+    await known();
+    assert.equal(screen(), ".page-canvas[aria-busy]", "and after");
+    await act(async () => { off = [page(), registerProjectTemplate(template())]; });
+    assert.equal(screen(), ".probe-home", "its page, with nothing in between");
+    await act(async () => { for (const dispose of off.splice(0)) dispose(); });
+
+    // Unsent words are shown at once, not held back until the package comes.
+    updateScopedDraftRecord(null, { text: "unsent words" });
+    await act(async () => { store.activateProject("other"); });
+    await act(async () => { store.activateProject("late"); });
+    await known();
+    assert.equal(screen(), ".probe-chat");
+    updateScopedDraftRecord(null, { text: "", attachments: [] });
+
+    await act(async () => { store.activateProject("other"); });
+    assert.equal(screen(), ".probe-chat", "an ordinary project waits for nobody");
+    await act(async () => { store.activateProject("late"); });
+    await known();
+    assert.equal(screen(), ".page-canvas[aria-busy]");
+    await act(async () => { settleListingClaims(); });
+    assert.equal(screen(), ".probe-chat", "a package that never came leaves an ordinary project");
+  } finally {
+    settleListingClaims();
+    for (const dispose of off) dispose();
+    await view.unmount();
+  }
+});

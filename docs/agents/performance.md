@@ -728,6 +728,21 @@ First read of real chats nobody had opened lately, Node 22, median and longest:
 | Rewind markers of twelve chats (a Space's history) | 363, 471 ms | 9, 95 ms |
 | Epoch replacement in a chat with 6,500 events | 99, 1,508 ms | 25, 304 ms |
 
+## Prompt history of a whole Space (2026-12-28)
+
+`listPromptHistory` with the scope "space" skips what other people wrote. For a
+person with few prompts of their own it went on through most of the database in
+one synchronous pass, and read every tool call on the way (288,000 rows) only to
+learn that a composer-shell command did not write it. On the live 13 GB file,
+read-only and from disk, 20 s covered 5,040 of 16,468 prompts and 67,000 reads.
+
+- Each statement is cut to a number of rows before anything is filtered out
+  (100 tool calls, one page of prompts), with `nextTurn()` between them.
+- One request looks at 20,000 tool calls at most. Older composer-shell commands
+  are not recalled; prompts always are.
+- Same person and data afterwards, mostly from memory: 0.3-0.5 s in all, 14 ms
+  at most in one piece.
+
 ## Message search (2026-12-26)
 
 Three agent searches at once held the server for 7.3 s. The text index

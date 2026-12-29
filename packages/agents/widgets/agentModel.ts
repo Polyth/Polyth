@@ -86,8 +86,8 @@ export interface AgentDraftState {
   projectId: string;
   model?: ExecutionModel;
   harness: HarnessSelection;
-  /** The same choice of model and harness stands in the agent's composer. */
-  composerRoute: boolean;
+  /** One plain field to write in, without the choice of model and harness. */
+  simpleComposer: boolean;
   /** Highest priority first. */
   backups: BackupModelDraft[];
   permissions: PermissionChoice;
@@ -144,7 +144,7 @@ export function emptyDraft(projectId: string): AgentDraftState {
     color: "blue",
     projectId,
     harness: { mode: "auto" },
-    composerRoute: false,
+    simpleComposer: false,
     backups: [],
     permissions: "inherit",
     charter: "",
@@ -197,7 +197,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     projectId: task.projectId,
     ...(task.model ? { model: task.model } : {}),
     harness: task.harness ?? { mode: "auto" },
-    composerRoute: task.composerRoute === true,
+    simpleComposer: task.simpleComposer === true,
     backups: backupsOf(task.fallbackModels ?? []),
     permissions: task.permissions ?? "inherit",
     charter: task.prompt,
@@ -356,7 +356,7 @@ export const SETTING_PARTS = {
     keys: ["projectId", "model", "harness"], fields: ["projectId", "model", "harness"],
     blocker: (draft) => !draft.projectId && tr("agents.blockerProject"),
   },
-  composerRoute: { keys: ["composerRoute"], fields: ["composerRoute"] },
+  simpleComposer: { keys: ["simpleComposer"], fields: ["simpleComposer"] },
   charter: { keys: ["prompt"], fields: ["charter"], blocker: (draft) => !draft.charter.trim() && tr("agents.blockerCharter") },
   schedule: {
     keys: ["cadence", "manualOnly"], fields: ["view", "scheduled"],
@@ -482,7 +482,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     approvals: draft.approvalAction === "wait" ? null : { timeoutMinutes: draft.approvalMinutes, onTimeout: draft.approvalAction },
     model: draft.model ?? null,
     harness: draft.harness.mode === "pinned" ? draft.harness : null,
-    composerRoute: draft.composerRoute,
+    simpleComposer: draft.simpleComposer,
     fallbackModels: backupModelsOf(draft),
     permissions: draft.permissions === "inherit" ? null : draft.permissions,
     heartbeat: heartbeat ?? null,

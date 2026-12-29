@@ -279,6 +279,7 @@ export function messageMarkdown(m: RenderMessage): string {
   if (m.kind === "notice") {
     if (m.topic === "turn-incomplete") return turnIncompleteLabel(m);
     if (m.topic === "turn-stopped-by-chat") return tr("timeline.stoppedByChat");
+    if (m.topic === "request-cancelled") return [tr("timeline.requestCancelled"), m.request].filter(Boolean).join(" · ");
     if (m.topic === "person-left") return tr("timeline.personLeft", { name: m.person ?? "" });
     if (m.topic === "project-moved") {
       return m.fromProject && m.toProject

@@ -4,10 +4,13 @@
 // (camera, photos, files) are tiles; everything else is one short labelled
 // row. A contributed row may open its package's submenu in place of the
 // first page; the host draws that page's frame. No outcome appears twice.
+// A composer that keeps another thread's words (ThreadComposer) opens the same
+// menu with its files and that thread's own rows: the rest is the active chat's.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import {
   addMenuRows,
+  attachMenuRows,
   type AddMenuAction,
   type AddMenuContributionRow,
   type AddMenuRow,
@@ -36,25 +39,39 @@ import {
   ImageIcon,
   MentionIcon,
   PlusIcon,
+  Spinner,
   TerminalIcon,
   UploadIcon,
   ViewOptionsIcon,
   type LucideIcon,
+  type MenuAction,
 } from "./ui/index.ts";
 import TapHaptic from "./ui/TapHaptic.tsx";
 
-interface ComposerAddMenuProps {
-  hasProject: boolean;
-  hasSession: boolean;
-  draftText: string;
-  commands: CatalogState<ComposerCommand>;
-  snippets: CatalogState<SnippetDef>;
+interface AddMenuBaseProps {
   /** Menu opens upward from the docked composer, downward from the hero. */
   direction: "up" | "down";
   onUpload: () => void;
   /** Opens the camera; offered on touch devices only. */
   onTakePhoto: () => void;
   onChoosePhotos: () => void;
+}
+
+interface ThreadAddMenuProps extends AddMenuBaseProps {
+  /** Other ways for the thread's words to go; a disabled one says why in its `detail`. */
+  own: readonly MenuAction[];
+  /** The thread takes files. `busy`: one is on its way; `off`: why none may be added now. */
+  files?: { busy: boolean; off: string | undefined } | undefined;
+  disabled?: boolean | undefined;
+}
+
+interface ChatAddMenuProps extends AddMenuBaseProps {
+  own?: undefined;
+  hasProject: boolean;
+  hasSession: boolean;
+  draftText: string;
+  commands: CatalogState<ComposerCommand>;
+  snippets: CatalogState<SnippetDef>;
   onInsertMention: () => void;
   onInsertCommand: () => void;
   onInsertSnippet: () => void;
@@ -78,6 +95,8 @@ interface ExtensionProvider {
   description?: string;
   pluginName?: string;
 }
+
+const NO_ITEMS: ComposerAddMenuItem[] = [];
 
 const actionIcons: Record<AddMenuAction, LucideIcon> = {
   camera: CameraIcon,
@@ -103,7 +122,14 @@ const touchDevice = (): boolean =>
 const resolveText = (value: string | (() => string)): string =>
   typeof value === "function" ? value() : value;
 
-export default function ComposerAddMenu(props: ComposerAddMenuProps) {
+const ownRow = ({ id, label, detail, disabled }: MenuAction): AddMenuRow => ({
+  id, kind: "item", label,
+  ...(disabled ? { disabledReason: detail ?? "" } : detail ? { detail } : {}),
+});
+
+export default function ComposerAddMenu(props: ChatAddMenuProps | ThreadAddMenuProps) {
+  const chat = props.own ? null : props;
+  const contributions = props.own ? NO_ITEMS : props.contributions;
   const [open, setOpen] = useState(false);
   const [providerOpen, setProviderOpen] = useState<string | null>(null);
   /** The contributed submenu shown in place of the first page. */
@@ -120,7 +146,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
   const projectId = useStore((state) => state.activeProjectId);
   useSyncExternalStore(subscribeSlots, slotVersion, slotVersion);
 
-  const providers: ExtensionProvider[] = listSlots("composer.leading").flatMap((entry) => {
+  const providers: ExtensionProvider[] = !chat ? [] : listSlots("composer.leading").flatMap((entry) => {
     const meta = entry.meta ?? {};
     const kind = meta.contributionKind;
     if (kind !== "attachment-provider" && kind !== "context-provider") return [];
@@ -159,7 +185,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
     if (phone) void dismissKeyboard();
   };
 
-  const panelItem = open && panelId ? props.contributions.find((item) => item.id === panelId && item.panel) : undefined;
+  const panelItem = open && panelId ? contributions.find((item) => item.id === panelId && item.panel) : undefined;
   // Escape inside a submenu goes back a page; the next one closes the menu.
   const back = () => setPanelId(null);
   useEscape(panelItem !== undefined, back);
@@ -200,7 +226,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
     focusUnlessKeyboardHeld(target);
   }, [open, panelId, phone]);
 
-  const contributionRows: AddMenuContributionRow[] = props.contributions.map((item) => ({
+  const contributionRows: AddMenuContributionRow[] = contributions.map((item) => ({
     id: item.id,
     label: resolveText(item.label),
     order: item.order ?? 0,
@@ -208,9 +234,12 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
     ...(item.section ? { section: item.section } : {}),
     ...(item.panel ? { panel: true } : {}),
   }));
-  const contributionById = new Map(props.contributions.map((item) => [item.id, item] as const));
+  const contributionById = new Map(contributions.map((item) => [item.id, item] as const));
 
-  const rows = addMenuRows({
+  const rows = props.own ? [
+    ...(props.files ? attachMenuRows({ off: props.files.off, canCapturePhoto }) : []),
+    ...props.own.map(ownRow),
+  ] : addMenuRows({
     hasProject: props.hasProject,
     hasSession: props.hasSession,
     draftText: props.draftText,
@@ -227,9 +256,12 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
   const activate = (action: AddMenuAction) => {
     setOpen(false);
     switch (action) {
-      case "camera": props.onTakePhoto(); break;
-      case "photos": props.onChoosePhotos(); break;
-      case "upload": props.onUpload(); break;
+      case "camera": props.onTakePhoto(); return;
+      case "photos": props.onChoosePhotos(); return;
+      case "upload": props.onUpload(); return;
+    }
+    if (props.own) return;
+    switch (action) {
       case "mention": props.onInsertMention(); break;
       case "commands": props.onInsertCommand(); break;
       case "snippets": props.onInsertSnippet(); break;
@@ -246,22 +278,25 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
     // opener in the same commit. Hand it the persistent trigger rather than the
     // menu button that is about to unmount, so closing restores focus here.
     focusUnlessKeyboardHeld(triggerRef.current);
-    props.onActivateContribution(contribution);
+    chat?.onActivateContribution(contribution);
   };
 
+  const ownById = new Map((props.own ?? []).map((entry) => [entry.id, entry] as const));
   const activateRow = (row: AddMenuRow) => {
-    if (row.kind !== "item" || row.disabledReason) return;
+    if (row.kind !== "item" || row.disabledReason !== undefined) return;
     if (row.opensPanel && row.contributionId) {
       panelOpenerRef.current = row.id;
       setPanelId(row.contributionId);
       return;
     }
     if (row.contributionId) { activateContribution(row.contributionId); return; }
-    if (row.action) activate(row.action);
+    if (row.action) { activate(row.action); return; }
+    const own = ownById.get(row.id);
+    if (own) { setOpen(false); own.onSelect(); }
   };
 
   const scope = { projectId, sessionId };
-  const markers = props.contributions.filter((item) => item.marker);
+  const markers = contributions.filter((item) => item.marker);
 
   const menuRows = (
     <div
@@ -311,6 +346,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
             key={row.id}
             row={row}
             contribution={row.contributionId ? contributionById.get(row.contributionId) : undefined}
+            icon={ownById.get(row.id)?.icon}
             scope={scope}
             onActivate={() => activateRow(row)}
           />
@@ -342,12 +378,12 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
           </>
         )}
 
-        {props.onEditButtons && (
+        {chat?.onEditButtons && (
           <button
             type="button"
             role="menuitem"
             className="add-menu-item add-menu-edit"
-            onClick={() => { setOpen(false); props.onEditButtons!(); }}
+            onClick={() => { setOpen(false); chat.onEditButtons!(); }}
           >
             <span className="add-menu-item-icon" aria-hidden="true"><ViewOptionsIcon /></span>
             <span className="add-menu-main"><span className="add-menu-label">{tr("composer.mobileRailEditButtons")}</span></span>
@@ -360,7 +396,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
 
   const Panel = panelItem?.panel;
   const PanelSummary = panelItem?.summary;
-  const panelPage = panelItem && Panel && (
+  const panelPage = !props.own && panelItem && Panel && (
     <div
       id="composer-add-menu"
       ref={menuRef}
@@ -389,9 +425,12 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         {...(open ? { "aria-controls": "composer-add-menu" } : {})}
+        disabled={props.own && props.disabled}
         onClick={toggleOpen}
       >
-        <span aria-hidden="true" className="composer-add-icon"><PlusIcon /></span>
+        {props.own && props.files?.busy
+          ? <Spinner size="sm" label={tr("composer.addFiles")} />
+          : <span aria-hidden="true" className="composer-add-icon"><PlusIcon /></span>}
         <span className="composer-add-label">{tr("common.add")}</span>
         {markers.length > 0 && (
           // A package marks the trigger (tools off in this chat); one dot
@@ -409,7 +448,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
           open
           onClose={closeToTrigger}
           anchorRef={triggerRef}
-          side={props.direction === "up" ? "up" : "down"}
+          side={props.direction}
           align="start"
           compact={phone}
           ariaLabel={tr("composeraddmenu.addFilesContextAndTools")}
@@ -450,22 +489,24 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
 /** One labelled row: icon, short label, and a quiet trailing lane for a
  *  package's summary, a catalog count, the sigil and a submenu chevron. The
  *  longer outcome is the tooltip and accessible description. */
-function MenuRow({ row, contribution, scope, onActivate }: {
+function MenuRow({ row, contribution, icon: OwnIcon, scope, onActivate }: {
   row: AddMenuRow;
   contribution: ComposerAddMenuItem | undefined;
+  /** The thread's own row brings its icon. */
+  icon: MenuAction["icon"];
   scope: { projectId: string | null; sessionId: string | null };
   onActivate: () => void;
 }) {
   const Summary = contribution?.summary;
   const descriptionId = row.description ? `composer-add-desc-${row.id.replace(/[^A-Za-z0-9_-]/g, "_")}` : undefined;
-  const icon = row.action ? <ActionIcon action={row.action} /> : contribution?.icon?.();
+  const icon = row.action ? <ActionIcon action={row.action} /> : OwnIcon ? <OwnIcon /> : contribution?.icon?.();
   return (
     <button
       type="button"
       role="menuitem"
       className="add-menu-item"
       data-row-id={row.id}
-      aria-disabled={row.disabledReason ? true : undefined}
+      aria-disabled={row.disabledReason !== undefined || undefined}
       aria-haspopup={row.opensPanel ? "true" : undefined}
       aria-describedby={descriptionId}
       title={row.disabledReason ? undefined : row.description}

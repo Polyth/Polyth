@@ -107,6 +107,10 @@ import {
 } from "./promptHistory.ts";
 
 const PROMPT_HISTORY_CHUNK = 32;
+/** Tool calls looked at between two breaths of the event loop. */
+const PROMPT_HISTORY_CALLS = 100;
+/** Tool calls one Space-wide request looks at for composer-shell commands. */
+const PROMPT_HISTORY_CALLS_MAX = 20_000;
 
 export { redactContinuity } from "./continuity.ts";
 export type { ContinuityWorkspace } from "./continuity.ts";
@@ -5879,7 +5883,7 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve({ prompts, beforeSeq: hasOlder ? prompts.at(-1)!.seq : null });
   }
 
-  function listPromptHistory(opts: {
+  async function listPromptHistory(opts: {
     spaceId: string;
     sessionId?: string;
     limit: number;
@@ -5971,48 +5975,65 @@ export function createStore(dbPath: string): Store {
         beforeSeq = rows[rows.length - 1]!.seq;
       }
     } else {
-      // Space scope reads prompts and composer-shell calls as two statements,
-      // each walking `idx_events_type_time` newest-first, and merges them. One
-      // statement over `type = A OR (type = B AND producer = ...)` makes SQLite
-      // collect and sort every prompt and every tool call in the database for
-      // each page: about half a second per page of a blocked server on a
-      // database with 250k tool calls, so a few seconds per request.
+      // Space scope walks prompts newest-first along `idx_events_type_time`,
+      // and tool calls across the time those prompts cover. One statement over
+      // `type = A OR (type = B AND producer = ...)` makes SQLite collect and
+      // sort every prompt and every tool call in the database for each page.
+      //
+      // Each statement is cut to a number of rows before anything is filtered
+      // out, with a breath between them. A person whose own prompts are few
+      // sends the walk through most of the database: from disk that held the
+      // whole server for tens of seconds. Nearly all of those reads are tool
+      // calls looked at only for their producer, so their number is limited:
+      // recall misses composer-shell commands older than that many calls,
+      // never a prompt.
       type PageKey = { time: number; rowid: number };
       const newer = (a: PageKey, b: PageKey): boolean => a.time > b.time || (a.time === b.time && a.rowid > b.rowid);
-      const page = (shell: boolean, upper: PageKey | undefined, lower: PageKey | undefined): CandidateRow[] => prep(
-        `SELECT e.session_id AS sessionId, e.seq, e.id, e.time, e.type, e.data,
-                e.rowid AS rowid, p.project_id AS projectId,
-                json_extract(p.data, '$.worktreePath') AS worktreePath
+      const walk = (type: "user/message" | "tool/call", upper: PageKey | undefined, lower: PageKey | undefined, max: number) => prep(
+        `SELECT e.time, e.rowid AS rowid${type === "tool/call" ? ", e.producer" : ""}
          FROM events e INDEXED BY idx_events_type_time
-         CROSS JOIN projections p ON p.session_id = e.session_id
-         WHERE e.type = '${shell ? "tool/call" : "user/message"}'${shell ? " AND e.producer = 'composer-shell'" : ""}
-           AND p.space_id = ?
+         WHERE e.type = '${type}'
            ${upper ? "AND e.time <= ? AND (e.time < ? OR e.rowid < ?)" : ""}
            ${lower ? "AND e.time >= ? AND (e.time > ? OR e.rowid > ?)" : ""}
          ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
       ).all(
-        opts.spaceId,
         ...(upper ? [upper.time, upper.time, upper.rowid] : []),
         ...(lower ? [lower.time, lower.time, lower.rowid] : []),
-        chunk,
-      ) as unknown as CandidateRow[];
+        max,
+      ) as unknown as Array<PageKey & { producer?: string | null }>;
+      const load = (keys: readonly PageKey[]): CandidateRow[] => (prep(
+        `SELECT e.session_id AS sessionId, e.seq, e.id, e.time, e.type, e.data,
+                e.rowid AS rowid, p.project_id AS projectId,
+                json_extract(p.data, '$.worktreePath') AS worktreePath
+         FROM json_each(?) k CROSS JOIN events e ON e.rowid = k.value
+         CROSS JOIN projections p ON p.session_id = e.session_id
+         WHERE p.space_id = ?`,
+      ).all(JSON.stringify(keys.map((key) => key.rowid)), opts.spaceId) as unknown as CandidateRow[])
+        .sort((a, b) => (newer(a, b) ? -1 : 1));
+      let callsLeft = PROMPT_HISTORY_CALLS_MAX;
       let cursor: PageKey | undefined;
-      for (;;) {
-        const prompts = page(false, cursor, undefined);
-        // A full page of prompts is complete down to its last row only, so
-        // shell calls are read for that same span: the tool-call index is
-        // then walked across the time the prompts cover, never to its start.
-        const promptFloor = prompts.length === chunk ? prompts[prompts.length - 1]! : undefined;
-        const shell = page(true, cursor, promptFloor);
-        const floor = shell.length === chunk ? shell[shell.length - 1]! : promptFloor;
-        const rows = (shell.length === 0 ? prompts : [...prompts, ...shell].sort((a, b) => (newer(a, b) ? -1 : 1)))
-          .filter((row) => !floor || !newer(floor, row));
-        if (take(rows) || !floor) break;
-        cursor = { time: floor.time, rowid: floor.rowid };
+      walking: for (;;) {
+        const found: PageKey[] = walk("user/message", cursor, undefined, chunk);
+        const floor = found.length === chunk ? found.at(-1) : undefined;
+        for (let from = cursor; callsLeft > 0;) {
+          const calls = walk("tool/call", from, floor, Math.min(PROMPT_HISTORY_CALLS, callsLeft));
+          callsLeft -= calls.length;
+          found.push(...calls.filter((call) => call.producer === "composer-shell"));
+          if (calls.length < PROMPT_HISTORY_CALLS) break;
+          from = calls.at(-1);
+          await nextTurn();
+        }
+        found.sort((a, b) => (newer(a, b) ? -1 : 1));
+        for (let index = 0; index < found.length; index += chunk) {
+          if (take(load(found.slice(index, index + chunk)))) break walking;
+          await nextTurn();
+        }
+        if (!floor) break;
+        cursor = floor;
       }
     }
     newestFirst.reverse();
-    return Promise.resolve(newestFirst);
+    return newestFirst;
   }
 
   function close(): Promise<void> {

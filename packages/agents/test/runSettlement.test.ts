@@ -37,7 +37,7 @@ test("a run is ok only once its turn really completes, reading after its own mar
     [],
     [ev(13, "assistant/message"), ev(14, "turn/stopped", { turnId: "t", reason: "completed" })],
   ]);
-  assert.deepEqual(await settleScheduledRun(run, opts(source.events)), { status: "ok" });
+  assert.deepEqual(await settleScheduledRun(run, opts(source.events)), { status: "ok", throughSeq: 14 });
   assert.equal(source.reads[0], 10);
   assert.ok(source.reads.length >= 3, "kept observing while the turn was running");
 });
@@ -52,7 +52,7 @@ test("a queued run waits for its own dispatch, ignoring the turn that was alread
   ]]);
   assert.deepEqual(
     await settleScheduledRun({ ...run, queueId: "q1" }, opts(source.events)),
-    { status: "failed", cause: "error", error: "tool exploded" },
+    { status: "failed", throughSeq: 15, cause: "error", error: "tool exploded" },
   );
 });
 
@@ -63,7 +63,7 @@ test("a provider-limit stop with a resume plan keeps waiting for the resumed tur
     ev(13, "turn/started"),
     ev(14, "turn/stopped", { reason: "completed" }),
   ]]);
-  assert.deepEqual(await settleScheduledRun(run, opts(source.events)), { status: "ok" });
+  assert.deepEqual(await settleScheduledRun(run, opts(source.events)), { status: "ok", throughSeq: 14 });
 });
 
 test("a turn the tool watchdog cut and continued is still the run, not a stop", async () => {
@@ -128,7 +128,7 @@ test("a turn the tool watchdog cut and continued is still the run, not a stop", 
     now: () => clock,
     sleep: async (ms: number) => { clock += ms; },
   }));
-  assert.deepEqual(gaveUp, { status: "failed", cause: "cut", error: "Cut off before it finished." });
+  assert.deepEqual(gaveUp, { status: "failed", throughSeq: 13, cause: "cut", error: "Cut off before it finished." });
   assert.ok(clock >= 15 * 60_000 && clock < 60 * 60_000, `gave up after ${clock} ms`);
 });
 
@@ -356,7 +356,7 @@ test("a stop someone asked for is theirs: never a failure of the agent, never co
     ];
     const cut = resumer(log, () => []);
     const settled = await settleScheduledRun(owned, opts(live(log), { onCut: cut.onCut, ...instant }));
-    assert.deepEqual(settled, { status: "failed", stopped: true, cause: "person", error: "Stopped before it finished." });
+    assert.deepEqual(settled, { status: "failed", throughSeq: 13, stopped: true, cause: "person", error: "Stopped before it finished." });
     assert.equal(cut.asked.length, 0, source);
   }
   // An approval nobody answered stopped it: the person has to act, a retry would not help.
@@ -442,7 +442,7 @@ test("a transient turn error gets a continuation; an error no retry can fix ends
     const final = [ev(11, "turn/started"), ev(12, "turn/stopped", { reason: "error", code, error: `refused: ${code}` })];
     const never = resumer(final, () => []);
     const ended = await settleScheduledRun(owned, opts(live(final), { onCut: never.onCut, ...instant }));
-    assert.deepEqual(ended, { status: "failed", cause, error: `refused: ${code}` });
+    assert.deepEqual(ended, { status: "failed", throughSeq: 12, cause, error: `refused: ${code}` });
     assert.equal(never.asked.length, 0, code);
   }
 });
@@ -472,5 +472,5 @@ test("a continuation that cannot be sent ends the run where it was cut", async (
   const settled = await settleScheduledRun(owned, opts(source.events, {
     onCut: async () => { throw new Error("session gone"); }, ...instant,
   }));
-  assert.deepEqual(settled, { status: "failed", cause: "cut", error: "Cut off before it finished." });
+  assert.deepEqual(settled, { status: "failed", throughSeq: 12, cause: "cut", error: "Cut off before it finished." });
 });

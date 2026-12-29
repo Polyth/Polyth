@@ -338,11 +338,11 @@ test("assistant identity panel renders once per turn, after the turn completes",
   const footer = read("../src/components/ChatResponseFooter.tsx");
   const chrome = read("../src/components/ChatChrome.css");
   const css = read("../src/styles.css");
-  // Only a turn's last answer carries its footer (identity and quick
-  // actions), also while its turn works; interim answers show none.
+  // Only a finished turn has a footer (identity and quick actions), as its
+  // last line: under its last answer, or a row after what followed that answer.
   assert.match(timeline, /const sessionActive = sessionStatus === "working" \|\| sessionStatus === "waiting" \|\| pendingSends\.length > 0;/);
-  assert.match(timeline, /\{m\.finalized && hasAnswer && terminal && \(\s*<ChatResponseFooter/);
-  assert.match(timeline, /if \(lastAssistant !== null\) terminal\.set\(lastAssistant\.eventSeq, \{ openAt, from, until \}\);/);
+  assert.match(timeline, /\{hasAnswer && terminal && \(\s*<ChatResponseFooter/);
+  assert.match(timeline, /if \(lastAssistant !== null\) terminal\.set\(lastAssistant\.eventSeq, \{ answer: lastAssistant, openAt, from, until \}\);/);
   assert.doesNotMatch(footer, /data-dormant|data-actions-only/);
   assert.doesNotMatch(chrome, /data-dormant|data-actions-only/);
   assert.match(css, /\.timeline\s*>\s*\.msg\.assistant\s*\+\s*\.activity-group/);

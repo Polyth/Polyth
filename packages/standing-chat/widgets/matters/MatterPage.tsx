@@ -9,7 +9,6 @@ import { MarkdownDoc, TextWithChats } from "../../../../apps/web/src/markdown.ts
 import { primaryPointerIsFine } from "../../../../apps/web/src/responsiveShell.ts";
 import { lastSeq, useSessionModel, useStore } from "../../../../apps/web/src/store.ts";
 import { copyText } from "../../../../apps/web/src/utils.ts";
-import LeanComposer from "../../../../apps/web/src/components/LeanComposer.tsx";
 import {
   ArrowDownIcon, ArrowUpIcon, BackIcon, ChatIcon, CloseIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, BellIcon, BellOffIcon, CopyIcon, Icon, IconButton, Menu, MoreIcon,
   StopIcon, UndoIcon, type MenuEntry,
@@ -17,6 +16,7 @@ import {
 import { dayOf } from "../../src/days.ts";
 import { webLink } from "../../src/resultKinds.ts";
 import { useStanding } from "../context.ts";
+import { StandingComposer } from "../Composer.tsx";
 import { StandingMishap, StandingWait } from "../pieces.tsx";
 import { useVisible } from "../Stream.tsx";
 import { matterSteps, matterTalk, type MatterWords } from "./chat.ts";
@@ -490,8 +490,8 @@ export function MatterPage({ item, matters, among, returns, onReturned, back, be
                 </>
               )}
             </div>}
-            <LeanComposer
-              value={note?.words ?? ""} onChange={(text) => stream.note(id, { words: text })} onSend={send} inputRef={field} voice
+            <StandingComposer
+              value={note?.words ?? ""} onChange={(text) => stream.note(id, { words: text })} onSend={send} inputRef={field}
               label={tr("standing.page.field", { name: matter.title })}
               placeholder={tr(heard ? "standing.page.whatHeard" : state === "question" || state === "after" ? "standing.page.ownWords" : state === "result" ? "standing.page.askOrChange" : "standing.page.about")}
             />

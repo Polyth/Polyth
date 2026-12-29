@@ -435,6 +435,7 @@ export async function settleScheduledRun(
     const artifacts: AgentRunArtifact[] = [...written].map(([ref, at]) => ({ kind: "file" as const, ref, source: "auto" as const, at }));
     return {
       ...settled,
+      throughSeq: cursor,
       ...(resumed ? { resumed } : {}),
       ...(steered ? { steered: true } : {}),
       ...(backup !== startedOn ? { backup } : {}),

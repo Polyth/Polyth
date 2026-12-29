@@ -68,7 +68,8 @@ const APP_BRIDGE = `<script>(()=>{const s=localStorage,p="polyth.storage:",own=(
 
 const withAppBridge = (html: string): string => {
   if (!/\bpolyth\s*\.\s*(?:storage|send)\b/.test(html)) return html;
-  const before = /<head(?:\s[^>]*)?>/i.exec(html) ?? /<html(?:\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
+  // `<` ends an attempt too, or a page full of unclosed tags is quadratic.
+  const before = /<head(?:\s[^<>]*)?>/i.exec(html) ?? /<html(?:\s[^<>]*)?>/i.exec(html) ?? /<!doctype[^<>]*>/i.exec(html);
   const at = before ? before.index + before[0].length : 0;
   return html.slice(0, at) + APP_BRIDGE + html.slice(at);
 };

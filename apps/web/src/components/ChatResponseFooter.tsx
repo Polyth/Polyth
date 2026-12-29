@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AttachmentRef, RewindFilesPreview } from "@polyth/contracts";
 import { resolveModelPresentation } from "@polyth/contracts/model-presentation";
 import { api } from "@polyth/session/web-api";
@@ -77,12 +77,9 @@ export default function ChatResponseFooter({
   turn,
   segmentStartedAt,
   regeneratePrompt,
-  inFlight = false,
   turnFrom,
   turnUntil,
 }: {
-  /** The answer belongs to the working turn: the live selection may label it. */
-  inFlight?: boolean;
   m: AssistantMsg;
   announce?: (text: string, anchor?: ActionAnnounceAnchor) => void;
   turn?: RenderModel["turn"];
@@ -98,17 +95,6 @@ export default function ChatResponseFooter({
   const sessionId = useTimelineSessionId();
   const session = useStore((state) =>
     state.sessions.find((candidate) => candidate.id === sessionId)?.id ?? null);
-  // A projection arrives with a new model object even when nothing changed:
-  // subscribe to its fields and rebuild one stable reference.
-  const sessionProvider = useStore((state) =>
-    state.sessions.find((candidate) => candidate.id === sessionId)?.model?.providerID);
-  const sessionModelId = useStore((state) =>
-    state.sessions.find((candidate) => candidate.id === sessionId)?.model?.modelID);
-  const sessionVariant = useStore((state) =>
-    state.sessions.find((candidate) => candidate.id === sessionId)?.model?.variant);
-  const sessionModel = useMemo(() => sessionProvider !== undefined && sessionModelId !== undefined
-    ? { providerID: sessionProvider, modelID: sessionModelId, ...(sessionVariant !== undefined ? { variant: sessionVariant } : {}) }
-    : undefined, [sessionProvider, sessionModelId, sessionVariant]);
   const sessionHarnessId = useStore((state) =>
     state.sessions.find((candidate) => candidate.id === sessionId)?.resolvedHarnessId);
   const sessionAgent = useStore((state) =>
@@ -129,9 +115,9 @@ export default function ChatResponseFooter({
   }, [prefs.showAnswerQuickActions]);
 
   // A finalized answer keeps the model recorded for it (its message, then its
-  // turn). The session's current selection only labels an answer still in
-  // flight; otherwise a later model switch would re-label every older answer.
-  const modelRef = answerModelRef(m, turn, sessionModel, inFlight);
+  // turn), never the session's current selection: a later model switch would
+  // re-label every older answer.
+  const modelRef = answerModelRef(m, turn);
   const harnessId = m.harnessId ?? turn?.harnessId ?? sessionHarnessId;
   // A Relay chat's turn records the member account that ran it ("via Iryna").
   const viaAccount = m.viaAccount ?? turn?.viaAccount;
@@ -326,7 +312,8 @@ export default function ChatResponseFooter({
   if (regeneratePrompt) {
     actions.push(action("regenerate", tr("timeline.regenerateThisAssistantAnswer"), regenerate, { busy: regenerateBusy }));
   }
-  if (session) {
+  // The server knows an answer by its final row; one a stop cut short has none.
+  if (session && m.finalized) {
     actions.push(action(
       "pin",
       pin.pinned ? tr("timeline.unpinFromContext") : tr("timeline.pinIntoContext"),
@@ -385,7 +372,7 @@ export default function ChatResponseFooter({
             messageId: String(m.eventSeq),
             messageRole: "assistant",
             messageText: m.text,
-            eventSeq: m.eventSeq,
+            ...(m.finalized ? { eventSeq: m.eventSeq } : {}),
           }}
         />
       </div>

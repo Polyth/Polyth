@@ -78,6 +78,7 @@ import {
   SERVER_MODEL_FAVORITES,
   SERVER_RUNTIME_CATALOG,
   SERVER_TURN_COMPLETION_BUS,
+  SERVER_TURN_STARTED_BUS,
   SERVER_TURN_STOPPED_BUS,
   SERVER_PERMISSION_WAITING_BUS,
   SERVER_TOOL_QUIET_BUS,
@@ -3065,6 +3066,20 @@ export async function boot(opts: BootOptions = {}) {
   const turnStoppedListeners = new Set<
     (event: { sessionId: string; reason: "completed" | "aborted" | "error" }) => void | Promise<void>
   >();
+  const turnStartedListeners = new Set<(event: { sessionId: string; turnId: string }) => void | Promise<void>>();
+  services.provide(SERVER_TURN_STARTED_BUS, {
+    subscribe(listener) {
+      turnStartedListeners.add(listener);
+      return { dispose: () => { turnStartedListeners.delete(listener); } };
+    },
+  });
+  const publishTurnStarted = (sessionId: string, turnId: string): void => {
+    for (const listener of [...turnStartedListeners]) {
+      void Promise.resolve()
+        .then(() => listener({ sessionId, turnId }))
+        .catch((error) => console.error("[polyth] package turn start listener failed", error));
+    }
+  };
   services.provide(SERVER_TURN_STOPPED_BUS, {
     subscribe(listener) {
       turnStoppedListeners.add(listener);
@@ -3557,6 +3572,7 @@ export async function boot(opts: BootOptions = {}) {
       },
       permissionWaiting: (sessionId, requestId) => permissionWaiting.publish(sessionId, requestId),
       toolQuiet: (notice) => toolQuiet.publish(notice),
+      turnStarted: publishTurnStarted,
       turnStopped(sessionId, reason) {
         pushNotifier.turnStopped(sessionId, reason);
         publishTurnStopped(sessionId, reason);

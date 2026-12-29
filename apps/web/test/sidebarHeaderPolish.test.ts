@@ -128,9 +128,9 @@ test("assistant response header carries identity, timing, and configured actions
   const response = timeline.indexOf("<div className=\"bubble\"");
   const footer = timeline.lastIndexOf("<ChatResponseFooter");
   assert.ok(footer > response, "assistant identity and actions follow the response body");
-  // Since 9bcdbeae1 the turn's latest answer keeps the panel while the turn still works.
-  assert.match(timeline, /terminal=\{r\.kind === "assistant" && terminalAnswers\.has\(r\.eventSeq\)\}/,
-    "the identity panel renders once per turn, on its terminal answer only");
+  // Where the panel stands and when is tested in answerQuickActionsEveryAnswer.test.ts.
+  assert.match(timeline, /terminal=\{r\.kind === "assistant" && inlineFooters\.has\(r\.eventSeq\)\}/,
+    "the identity panel renders once per turn, on its terminal answer only, once the turn ends");
 });
 
 test("the session list shows an edge shadow while rows are scrolled out above it", async () => {

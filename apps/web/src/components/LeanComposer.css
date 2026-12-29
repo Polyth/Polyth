@@ -1,7 +1,7 @@
 /* One field and Send on the chat composer's card (.composer-card in styles.css
    and every theme recipe). The field rests at the phone composer's one-line
-   height and grows to six lines; Send is the composer's disc on the last line.
-   Tokens only. */
+   height and grows to six lines; Send is the composer's disc beside a line and
+   under several. Tokens only. */
 .lean-composer { min-width: 0; }
 .lean-composer-card { display: block; min-width: 0; }
 .lean-composer-line {
@@ -9,9 +9,15 @@
   align-items: flex-end;
   min-width: 0;
 }
-.lean-composer-line > textarea {
+/* Holds the field and the layer its quotes are drawn on. */
+.lean-composer-words {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
+}
+.lean-composer-words > textarea {
+  display: block;
+  width: 100%;
   min-height: var(--composer-height);
   max-height: none;
   padding-block: max(0px, calc((var(--composer-height) - var(--font-response-lh)) / 2));
@@ -51,16 +57,6 @@
 .lean-composer-chip > svg { flex: none; }
 .lean-composer-chip > button { flex: none; width: max(var(--control-h-lg), var(--hit-min)); height: max(var(--control-h-lg), var(--hit-min)); }
 .lean-composer-chip > span { flex: 1; min-width: 0; padding-block: var(--space-2); text-wrap: pretty; }
-/* The owner's controls: a quiet row under the words, its first icon under the plus. */
-.lean-composer-controls {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding-inline: var(--space-2);
-  padding-block-end: var(--space-1);
-}
-.lean-composer-controls > * { min-width: 0; }
-.lean-composer-controls .config-chip { max-width: 100%; min-height: var(--hit-min); }
 /* Everything beside the field stands on its last line. */
 .lean-composer-line > :is(.lean-composer-add, .lean-composer-busy, .mic-control) {
   --lean-side: max(var(--control-h-lg), var(--hit-min));
@@ -76,10 +72,20 @@
   margin-inline-start: var(--space-1);
   color: var(--text-dim);
 }
-.lean-composer-line > :is(.lean-composer-add, .lean-composer-busy) ~ textarea { padding-inline-start: var(--space-1); }
+.lean-composer-line > :is(.lean-composer-add, .lean-composer-busy) ~ .lean-composer-words > textarea { padding-inline-start: var(--space-1); }
 .lean-composer-line > .mic-control .mic-btn { width: var(--lean-side); height: var(--lean-side); }
 .lean-composer-line > .mic-control:not(.mic-capturing) .mic-btn { color: var(--text-dim); }
 .lean-composer-line > .mic-control { margin-inline-end: var(--space-1); }
+/* More than a line: the words take the whole width, and what stood beside them
+   goes under, the plus at one end and Send at the other. */
+.lean-composer-line[data-tall] { flex-wrap: wrap; justify-content: flex-end; }
+.lean-composer-line[data-tall] > .lean-composer-words { order: -1; flex: 1 0 100%; }
+.lean-composer-line[data-tall] > .lean-composer-words > textarea {
+  min-height: 0;
+  padding-block: var(--space-3) 0;
+  padding-inline: var(--space-4);
+}
+.lean-composer-line[data-tall] > :is(.lean-composer-add, .lean-composer-busy) { margin-inline-end: auto; }
 /* The touch target grows past the disc's edge. */
 .lean-composer-send::after {
   content: "";
@@ -93,7 +99,7 @@
 /* The field has no edge of its own, so the card shows where the keys go. A
    phone tells it by its keyboard. */
 @media (hover: hover) and (pointer: fine) {
-  .lean-composer-card:has(> .lean-composer-line > textarea:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+  .lean-composer-card:has(.lean-composer-words > textarea:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 }
 @media (hover: hover) {
   .lean-composer-send:hover:not(:disabled) { background: var(--accent-hi); }

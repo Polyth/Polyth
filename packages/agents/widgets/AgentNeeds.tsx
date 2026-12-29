@@ -24,21 +24,30 @@ export function useNeeds(run: ScheduleRunDto): RunNeed[] {
   return (agent.history ?? []).find(({ runId }) => runId === run.runId)?.needs ?? run.needs ?? [];
 }
 
-/** What it asks, inside a bubble. */
-export function NeedWords({ need, id }: { need: RunNeed; /** By which the page leads to it. */ id: string }) {
-  const link = webLink(need.url);
-  const chat = chatLink(need.url);
+/** What it leads to: a chat, or a page of the web. */
+export function NeedLinks({ need: { url } }: { need: Pick<RunNeed, "url"> }) {
+  const link = webLink(url);
+  const chat = chatLink(url);
   return (
-    <div className="standing-ask" data-holds={id}>
-      {!need.done && need.kind !== "question" && <p className="standing-kicker">{tr(need.kind === "decision" ? "agents.need.needsOk" : "agents.needsYou")}</p>}
-      <p className="standing-ask-what" dir="auto"><TextWithChats text={need.text} /></p>
-      {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}
+    <>
       {chat && <p><SessionChatChip sessionId={chat} /></p>}
       {link && (
         <a className="standing-file" href={link} target="_blank" rel="noopener noreferrer">
           <Icon icon={ExternalLinkIcon} size="sm" /><span>{/\/pull\/\d+/.test(link) ? tr("agents.openPr") : link.replace(/^https?:\/\/(?:www\.)?([^/?#]+).*$/i, "$1")}</span>
         </a>
       )}
+    </>
+  );
+}
+
+/** What it asks, inside a bubble. */
+export function NeedWords({ need, id }: { need: RunNeed; /** By which the page leads to it. */ id: string }) {
+  return (
+    <div className="standing-ask" data-holds={id}>
+      {!need.done && need.kind !== "question" && <p className="standing-kicker">{tr(need.kind === "decision" ? "agents.need.needsOk" : "agents.needsYou")}</p>}
+      <p className="standing-ask-what" dir="auto"><TextWithChats text={need.text} /></p>
+      {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}
+      <NeedLinks need={need} />
     </div>
   );
 }
