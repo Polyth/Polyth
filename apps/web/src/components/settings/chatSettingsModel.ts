@@ -93,7 +93,7 @@ export const CHAT_ROW_ITEMS = {
   steps: ["chat.actionBlocks", "chat.activityStyle"],
   thinking: ["chat.thinking"],
   send: ["chat.sendOnEnter", "chat.mobileSendShortcut", "chat.sendHoldDraft", "chat.sendHoldDuration", "chat.sendDiagnostics"],
-  followUp: ["chat.followUp"],
+  followUp: ["chat.followUp", "chat.sendMenuSide"],
   paste: ["chat.largePaste"],
   imageSize: ["chat.imageSize"],
   userActions: ["chat.messageActions"],

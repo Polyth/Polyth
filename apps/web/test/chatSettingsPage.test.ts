@@ -35,7 +35,7 @@ register("./tsxHooks.mjs", import.meta.url);
 
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { UI_DEFAULTS, getUiSettings, parsePromptFoldLines, setUiSettings } = await import("../src/uiPrefs.ts");
+const { UI_DEFAULTS, getUiSettings, parsePromptFoldLines, parseUiSettings, setUiSettings } = await import("../src/uiPrefs.ts");
 const { searchSettingsItems } = await import("../src/settings/registry.ts");
 const { registerSlot } = await import("../src/slots.ts");
 const {
@@ -180,6 +180,7 @@ test("search finds a setting by the name its row shows on the page", () => {
   assert.ok(finds("level of detail", "chat.detailLevel"));
   assert.ok(finds("minimal", "chat.detailLevel"));
   assert.ok(finds("conversation width", "chat.width"), "the former name still finds it");
+  assert.ok(finds("queue button", "chat.sendMenuSide"));
 });
 
 test("the header numbers setting is gone, and its row is named for what is left", async () => {
@@ -378,6 +379,37 @@ test("the preview follows the preferences, dims around an open row and opens a c
   } finally {
     resetPrefs();
     await unmount();
+  }
+});
+
+test("the running Send's menu moves to the other side, and the preview shows it at once", async () => {
+  resetPrefs();
+  const { container, unmount } = await mount({ itemId: "chat.sendMenuSide" });
+  const tiles = () => [...container.querySelectorAll<HTMLElement>('[data-settings-item="chat.sendMenuSide"] button')];
+  const pressed = () => tiles().map((tile) => tile.getAttribute("aria-pressed"));
+  /** The end of the sample composer, in the order it is drawn. */
+  const sample = () => [...container.querySelectorAll(".chat-preview-composer > .chat-preview-send, .chat-preview-composer > .lucide-chevron-down")]
+    .map((part) => (part.matches(".chat-preview-send") ? "send" : "menu"));
+  try {
+    assert.deepEqual(openRows(container), ["followUp"], "it sits with what a message to a working agent does");
+    assert.deepEqual(pressed(), ["true", "false"], "the menu after the button is the install default");
+    assert.deepEqual(sample(), ["send", "menu"]);
+    await click(tiles()[1] ?? null);
+    assert.equal(getUiSettings().sendMenuSide, "start");
+    assert.deepEqual(pressed(), ["false", "true"]);
+    assert.deepEqual(sample(), ["menu", "send"]);
+    await click(rowHead(container, "paste"));
+    assert.deepEqual(sample(), ["send"], "at rest Send has no menu");
+  } finally {
+    setUiSettings({ sendMenuSide: UI_DEFAULTS.sendMenuSide });
+    await unmount();
+  }
+});
+
+test("a stored side of the Send menu is kept, and anything else is the default", () => {
+  assert.equal(parseUiSettings(JSON.stringify({ sendMenuSide: "start" })).sendMenuSide, "start");
+  for (const stored of [{}, { sendMenuSide: "left" }, { sendMenuSide: 1 }]) {
+    assert.equal(parseUiSettings(JSON.stringify(stored)).sendMenuSide, "end");
   }
 });
 

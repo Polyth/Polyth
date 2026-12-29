@@ -145,6 +145,10 @@ type MobileSessionTitleMode = "hidden" | "title" | "button";
  *  (which leads into arranging), start arranging at once, or nothing. */
 export const COMPOSER_HOLDS = ["menu", "edit", "off"] as const;
 export type ComposerHold = typeof COMPOSER_HOLDS[number];
+/** Where the menu of the running Send (Send now, Stop) stands: after the
+ *  button, or before it, which leaves the button in Send's own place. */
+const SEND_MENU_SIDES = ["end", "start"] as const;
+export type SendMenuSide = typeof SEND_MENU_SIDES[number];
 
 export const MOBILE_SHORTCUT_IDS = [
   "session", "files", "browser", "goals", "git", "terminal",
@@ -211,6 +215,8 @@ export interface UiSettings {
   autoScroll: boolean;
   /** Send behavior while a turn is active. */
   followUpBehavior: FollowUpBehavior;
+  /** Side of the running Send its menu stands on (`SEND_MENU_SIDES`). */
+  sendMenuSide: SendMenuSide;
   largeTextPasteBehavior: LargeTextPasteBehavior;
   /** What a composer does with a heavy photo: ask, or always use this size. */
   imageUploadSize: ImageUploadPreference;
@@ -380,6 +386,7 @@ export const UI_DEFAULTS: UiSettings = {
   confirmSessionArchive: false,
   autoScroll: true,
   followUpBehavior: "queue",
+  sendMenuSide: "end",
   largeTextPasteBehavior: "ask",
   imageUploadSize: "ask",
   actionGrouping: "grouped",
@@ -598,6 +605,7 @@ export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, 
       confirmSessionArchive: data.confirmSessionArchive === true,
       autoScroll: data.autoScroll !== false,
       followUpBehavior: data.followUpBehavior === "steer" || data.followUpBehavior === "interrupt" ? data.followUpBehavior : "queue",
+      sendMenuSide: oneOf(data.sendMenuSide, SEND_MENU_SIDES, UI_DEFAULTS.sendMenuSide),
       largeTextPasteBehavior: data.largeTextPasteBehavior === "attach" || data.largeTextPasteBehavior === "inline"
         ? data.largeTextPasteBehavior
         : "ask",

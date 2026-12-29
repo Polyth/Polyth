@@ -872,6 +872,12 @@ action off a narrow phone's composer. */
   margin-inline-start: calc(var(--composer-rail-inset) - (var(--tap) - var(--composer-action-size)) / 2 - var(--space-1));
 }
 
+/* A running Send's menu that stands before the button is a quiet glyph in its
+   own box, so what the disc keeps from its neighbour is not needed there. */
+.composer-simple .composer-rail :is(.composer-primary, .mobile-composer-primary):has(.composer-send-options:first-child) {
+  margin-inline-start: 0;
+}
+
 /* Send is the stable terminal action. Dictation is an input method and never
    replaces or follows the primary action, including an empty phone draft. */
 .composer-simple .composer-primary .send {

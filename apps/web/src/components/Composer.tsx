@@ -367,6 +367,9 @@ const httpsLink = (link: { url: string; label: string } | undefined): { url: str
 const MODEL_WARNING_DELAY_MS = 8_000;
 /** How long Send shows its "kept as a draft" check after a hold. */
 const SEND_PARKED_MS = 1_400;
+/** Stop takes the place of the Send just pressed, so a press that lands on it
+ *  sooner than this is the second half of a double press, not a wish to stop. */
+const STOP_SETTLE_MS = 500;
 
 const DRAFT_KEPT_NOTICE = "composer.draft-kept";
 
@@ -1255,6 +1258,10 @@ function ComposerBody({
   const canStop = working;
   const abortPendingRef = useRef(false);
   const stopPointerAt = useRef(0);
+  const stopShownAt = useRef(0);
+  const stopRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button) stopShownAt.current = Date.now();
+  }, []);
   const [abortPending, setAbortPending] = useState(false);
   // A `/compact` submission is a host action with no user turn; this only
   // blocks a second submission while the request is in flight.
@@ -5430,6 +5437,41 @@ function ComposerBody({
     )
   ) : null;
   const modeSubmitLabel = activeMode ? modeText(activeMode.submitLabel) || tr("composer.sendMessage") : "";
+  // The menu of the running Send. A setting puts it after the button or before
+  // it, where the button keeps Send's own place; it moves in the DOM, so focus
+  // follows the order the pair reads in.
+  const runningMenu = canStop && runningHasSend ? (
+    <Menu
+      label={tr("composer.moreActiveRunActions")}
+      align="end"
+      className="composer-send-menu"
+      entries={[
+        {
+          id: "send-now",
+          label: tr("composer.sendNow"),
+          icon: SendIcon,
+          onSelect: () => send(undefined, "interrupt"),
+        },
+        {
+          id: "stop",
+          label: tr("common.stop"),
+          icon: StopIcon,
+          disabled: abortPending,
+          onSelect: () => void stopActiveTurn(),
+        },
+      ]}
+    >
+      {(trigger) => (
+        <button
+          className="composer-send-options"
+          aria-label={tr("composer.moreActiveRunActions")}
+          {...trigger}
+        >
+          <ChevronDownIcon />
+        </button>
+      )}
+    </Menu>
+  ) : null;
   const primaryAction = activeMode ? (
     <>
     {/* A side question never stops the agent, but the person still can. */}
@@ -5476,6 +5518,7 @@ function ComposerBody({
       {canStop ? (
       runningHasSend ? (
         <div className="composer-send-split">
+          {uiPrefs.sendMenuSide === "start" && runningMenu}
           <button
             className={`send composer-delivery${queueEdit ? "" : " composer-running-send"}`}
             ref={sendPressRef}
@@ -5489,45 +5532,17 @@ function ComposerBody({
             <span className="composer-action-label">{runningPrimaryLabel}</span>
             <span className="send-hold-ring" aria-hidden="true" />
           </button>
-          <Menu
-            label={tr("composer.moreActiveRunActions")}
-            align="end"
-            className="composer-send-menu"
-            entries={[
-              {
-                id: "send-now",
-                label: tr("composer.sendNow"),
-                icon: SendIcon,
-                onSelect: () => send(undefined, "interrupt"),
-              },
-              {
-                id: "stop",
-                label: tr("common.stop"),
-                icon: StopIcon,
-                disabled: abortPending,
-                onSelect: () => void stopActiveTurn(),
-              },
-            ]}
-          >
-            {(trigger) => (
-              <button
-                className="composer-send-options"
-                aria-label={tr("composer.moreActiveRunActions")}
-                {...trigger}
-              >
-                <ChevronDownIcon />
-              </button>
-            )}
-          </Menu>
+          {uiPrefs.sendMenuSide === "end" && runningMenu}
         </div>
       ) : (
         <button
+          ref={stopRef}
           className="stop composer-stop-primary context-liquid-host"
           title={withContextLabel(tr("composer.stopTheCurrentResponse"))}
           aria-label={tr("composer.stopTheCurrentResponse")}
           aria-busy={abortPending}
           disabled={abortPending}
-          onPointerDown={() => { stopPointerAt.current = Date.now(); }}
+          onPointerDown={() => { if (Date.now() - stopShownAt.current > STOP_SETTLE_MS) stopPointerAt.current = Date.now(); }}
           onClick={(event) => void stopActiveTurn(event)}
         >
           <Icon.stop /><span className="composer-action-label">{tr("common.stop")}</span>

@@ -24,6 +24,8 @@ import {
   MoreIcon,
   NewChatIcon,
   PlusIcon,
+  QueueSendIcon,
+  SendIcon,
   SmartphoneIcon,
   SuccessIcon,
   TerminalIcon,
@@ -41,6 +43,8 @@ interface ChatSettingsPreviewProps {
   onDevice: (device: ChatPreviewDevice) => void;
   /** What a setting without a look of its own currently does (the send key…). */
   note?: string | undefined;
+  /** The agent works and a message is written: Send is the running one, with its menu. */
+  running?: boolean;
   onPick: (part: ChatPreviewPart) => void;
 }
 
@@ -128,10 +132,12 @@ function PreviewSteps() {
   );
 }
 
-export function ChatSettingsPreview({ focus, device, onDevice, note, onPick }: ChatSettingsPreviewProps) {
+export function ChatSettingsPreview({ focus, device, onDevice, note, running = false, onPick }: ChatSettingsPreviewProps) {
   const ui = useUiSettings();
   const touch = useTouchPointer();
   const phone = device === "phone";
+  const runningMenu = running && <Icon icon={ChevronDownIcon} size="sm" />;
+  const runningGlyph = ui.followUpBehavior === "queue" ? QueueSendIcon : SendIcon;
   // Rail ticks need a wide window; the bookmark has its own switch per width.
   const railShown = !phone && ui.promptNavigator !== "off";
   const bookmarkShown = phone ? ui.pinLatestPrompt : ui.promptBookmarkDesktop;
@@ -202,13 +208,16 @@ export function ChatSettingsPreview({ focus, device, onDevice, note, onPick }: C
             <div className="chat-preview-composer-wrap">
               <div className="chat-preview-status">
                 <i />
-                <span>{tr("settings.chatPage.sampleStatus")}</span>
+                <span>{tr(running ? "sessionStatus.working" : "settings.chatPage.sampleStatus")}</span>
               </div>
               <div className="chat-preview-composer">
                 <Icon icon={PlusIcon} size="sm" />
-                <span className="chat-preview-placeholder ui-ellipsis">{tr("composer.askAnything")}</span>
+                <span className="chat-preview-placeholder ui-ellipsis" data-draft={running || undefined}>
+                  {tr(running ? "settings.chatPage.sampleFollowUp" : "composer.askAnything")}
+                </span>
                 {note && <kbd className="chat-preview-note">{note}</kbd>}
                 {ui.showDictate && <Icon icon={MicIcon} size="sm" />}
+                {ui.sendMenuSide === "start" && runningMenu}
                 <span
                   className="chat-preview-send"
                   data-part="send"
@@ -217,8 +226,9 @@ export function ChatSettingsPreview({ focus, device, onDevice, note, onPick }: C
                     onPick("send");
                   }}
                 >
-                  <Icon icon={ArrowUpIcon} size="sm" />
+                  <Icon icon={running ? runningGlyph : ArrowUpIcon} size="sm" />
                 </span>
+                {ui.sendMenuSide === "end" && runningMenu}
               </div>
             </div>
           </Part>

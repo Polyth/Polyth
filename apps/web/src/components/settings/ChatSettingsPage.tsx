@@ -11,7 +11,7 @@ import type { SettingsNavigationTarget } from "@polyth/web-sdk";
 import { tr, type TranslationKey } from "../../i18n/index.ts";
 import { isPromptBookmarkHome, usePromptBookmarkPosition, writePromptBookmarkPosition } from "../../promptBookmarkPosition.ts";
 import { updateSettings, useStore } from "../../store.ts";
-import { PROMPT_FOLD_LINE_STOPS, setUiSettings, useUiSettings, type ActivityBlockStyle } from "../../uiPrefs.ts";
+import { PROMPT_FOLD_LINE_STOPS, setUiSettings, useUiSettings, type ActivityBlockStyle, type SendMenuSide } from "../../uiPrefs.ts";
 import { useTouchPointer } from "../MessageActionBar.tsx";
 import { Button, CheckIcon, ChevronDownIcon, ChevronUpIcon, Select } from "../ui/index.ts";
 import { parseImageUploadPreference } from "../../imageUploadSize.ts";
@@ -111,6 +111,12 @@ const STEP_STYLES: ReadonlyArray<readonly [ActivityBlockStyle, TranslationKey, R
   ["margin", "settings.pages.activityStyleMargin", (
     <span className="chat-sch-margin"><b /><i className="chat-sch-faint" style={{ inlineSize: "70%" }} /><b /><i className="chat-sch-faint" style={{ inlineSize: "54%" }} /><b /><i className="chat-sch-faint" style={{ inlineSize: "62%" }} /></span>
   )],
+];
+
+/** The composer's end while the agent works and a message is written. */
+const SEND_MENU_ORDERS: ReadonlyArray<readonly [SendMenuSide, TranslationKey, ReactNode]> = [
+  ["end", "settings.chatPage.sendMenuEnd", <span className="chat-sch-send"><i /><b /><ChevronDownIcon /></span>],
+  ["start", "settings.chatPage.sendMenuStart", <span className="chat-sch-send"><i /><ChevronDownIcon /><b /></span>],
 ];
 
 /** A choice that is easier seen than described, on the Appearance look tile. */
@@ -554,6 +560,7 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
             device={device}
             onDevice={setDevice}
             note={previewNote}
+            running={openRow === "followUp"}
             onPick={onPreviewPick}
           />
         </aside>
@@ -603,7 +610,7 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
               >
                 <Row hint={tr("settings.chatPage.agentStepsHint")} layout="stacked" itemId="chat.activityStyle">
                   {ui.actionGrouping === "grouped" && (
-                    <div className="shell-look-grid chat-step-styles" role="group" aria-label={tr("settings.pages.activityBlockStyle")}>
+                    <div className="shell-look-grid chat-small-tiles" role="group" aria-label={tr("settings.pages.activityBlockStyle")}>
                       {STEP_STYLES.map(([id, name, schematic]) => (
                         <VisualOption
                           key={id}
@@ -727,6 +734,20 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
                     options={followUpOptions}
                     onChange={(followUpBehavior) => setUiSettings({ followUpBehavior })}
                   />
+                </Row>
+                <Row label={tr("settings.chatPage.sendMenuSide")} hint={tr("settings.chatPage.sendMenuSideHint")} layout="stacked" itemId="chat.sendMenuSide">
+                  <div className="shell-look-grid chat-small-tiles chat-send-orders" role="group" aria-label={tr("settings.chatPage.sendMenuSide")}>
+                    {SEND_MENU_ORDERS.map(([id, name, schematic]) => (
+                      <VisualOption
+                        key={id}
+                        name={tr(name)}
+                        selected={ui.sendMenuSide === id}
+                        onClick={() => setUiSettings({ sendMenuSide: id })}
+                      >
+                        {schematic}
+                      </VisualOption>
+                    ))}
+                  </div>
                 </Row>
               </DisclosureRow>
               <DisclosureRow

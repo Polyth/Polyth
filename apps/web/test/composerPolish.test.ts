@@ -90,9 +90,6 @@ test("the primary action is terminal and draft engagement survives blur", async 
   const primary = composer.indexOf('<span className="composer-primary">');
   const trailingCustomize = composer.indexOf('<CustomizeZoneButton slot="composer.trailing" />');
   assert.ok(primary > trailingCustomize, "the primary action follows trailing customization controls");
-  const runningPrimary = composer.indexOf("className={`send composer-delivery");
-  const menu = composer.indexOf('className="composer-send-options"');
-  assert.ok(runningPrimary < menu, "the running primary precedes its chevron segment");
   const primaryContent = composer.slice(composer.indexOf("const primaryAction ="), composer.indexOf("const layoutState ="));
   assert.match(primaryContent, /className="send"/, "the shared primary action retains idle Send");
   assert.match(composer, /primary=\{primaryAction\}/, "mobile receives the same primary action as desktop");
@@ -218,19 +215,19 @@ test("a running turn uses a split only for sendable drafts and keeps Stop standa
   const stopBranchStart = composer.indexOf(") : (", canStopStart);
   const split = composer.slice(canStopStart, stopBranchStart);
   const stop = composer.slice(stopBranchStart, composer.indexOf('<button className="send"', canStopStart));
+  const menu = composer.slice(composer.indexOf("const runningMenu ="), composer.indexOf("const primaryAction ="));
   assert.match(split, /<div className="composer-send-split">/, "sendable drafts mount one split control");
-  assert.ok(
-    split.indexOf("className={`send composer-delivery") < split.indexOf('className="composer-send-options"'),
-    "the running primary precedes the chevron",
-  );
+  // Which side the menu stands on is a setting; composerLongTurn.test.ts mounts both.
+  assert.equal(split.match(/&& runningMenu\}/g)?.length, 2, "the one menu stands before the primary or after it");
   assert.match(split, /ref=\{sendPressRef\}/, "the primary action is the Send controller's, which delivers per the configured setting");
   assert.match(composer, /followUp === "queue"[\s\S]*?tr\("composer\.queue"\)/, "the queue preference names the primary action Queue");
   assert.doesNotMatch(split, /onClick=\{\(\) => send\(undefined, queueEdit \? undefined : "interrupt"\)\}/, "the primary action cannot silently interrupt a queued follow-up");
-  assert.match(split, /id: "send-now"/, "Send now is available in the draft menu");
-  assert.match(split, /<ChevronDownIcon \/>/);
-  assert.doesNotMatch(split, /MoreIcon/);
+  assert.match(menu, /canStop && runningHasSend \? \(\s*<Menu/, "only a running turn with a sendable draft has the menu");
+  assert.match(menu, /id: "send-now"/, "Send now is available in the draft menu");
+  assert.match(menu, /<ChevronDownIcon \/>/);
+  assert.doesNotMatch(menu, /MoreIcon/);
   assert.match(stop, /className="stop composer-stop-primary context-liquid-host"/, "Stop is a standalone primary control");
-  assert.doesNotMatch(stop, /composer-send-options|composer-send-menu/, "an empty running turn mounts no duplicate menu");
+  assert.doesNotMatch(stop, /composer-send-options|composer-send-menu|runningMenu/, "an empty running turn mounts no duplicate menu");
 
   assert.match(
     styles,

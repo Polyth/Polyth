@@ -41,6 +41,7 @@ const { default: Composer } = await import("../src/components/Composer.tsx");
 const { tr } = await import("../src/i18n/index.ts");
 const { api } = await import("@polyth/session/web-api");
 const { activateProject, activateSession, applyEvents, setModels, setSessions } = await import("../src/store.ts");
+const { UI_DEFAULTS, setUiSettings } = await import("../src/uiPrefs.ts");
 
 const PROJECT = "long-turn-project";
 const MODEL = { providerID: "anthropic", modelID: "opus" };
@@ -142,6 +143,59 @@ test("the log ends a turn older than the loaded events before the projection doe
     await chat.apply("turn/stopped", { turnId: "t", reason: "completed" });
     assert.equal(chat.primary(), "send", "a closed turn offers no Stop, whatever the projection still says");
   });
+});
+
+test("the running Send's menu stands on the side the person chose, in focus order too", async () => {
+  const buttons = () => [...document.querySelectorAll<HTMLElement>(".composer-send-split > button")];
+  const order = () => buttons().map((button) => (button.matches(".composer-send-options") ? "menu" : "send"));
+  assert.equal(UI_DEFAULTS.sendMenuSide, "end");
+  try {
+    await longTurn("long-menu-side", "working", async (chat) => {
+      await chat.type("One more thing");
+      assert.deepEqual(order(), ["send", "menu"]);
+      const send = buttons()[0];
+      await act(async () => { setUiSettings({ sendMenuSide: "start" }); });
+      assert.deepEqual(order(), ["menu", "send"]);
+      assert.equal(buttons()[1] === send, true, "the button keeps its element, so a press on it is not cut off");
+      await chat.enter();
+      assert.equal(chat.primary(), "stop", "with nothing written there is no menu to place");
+      assert.equal(document.querySelectorAll(".composer-send-options").length, 0);
+    });
+  } finally {
+    setUiSettings({ sendMenuSide: UI_DEFAULTS.sendMenuSide });
+  }
+});
+
+// With the menu first the running Send stands exactly where Stop does, so a
+// double click on Queue used to queue the message and stop the agent.
+test("the second half of a double press on Queue does not stop the agent", async (t) => {
+  const originalAbort = api.abort;
+  const stops: string[] = [];
+  api.abort = (async (id) => { stops.push(id); }) as typeof api.abort;
+  const press = () => act(async () => {
+    const stop = document.querySelector(".composer-stop-primary")!;
+    stop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    stop.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  const started = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: started });
+  try {
+    await longTurn("long-double-press", "working", async (chat) => {
+      await chat.type("One more thing");
+      t.mock.timers.setTime(started + 10_000);
+      await chat.enter();
+      assert.equal(chat.primary(), "stop", "Stop takes the place of the button just pressed");
+      t.mock.timers.setTime(started + 10_300);
+      await press();
+      assert.deepEqual(stops, []);
+      assert.equal(chat.sent.length, 1);
+      t.mock.timers.setTime(started + 10_900);
+      await press();
+      assert.deepEqual(stops, ["long-double-press"], "a press on a Stop the person has seen stops the turn");
+    });
+  } finally {
+    api.abort = originalAbort;
+  }
 });
 
 test("a chat at rest offers Send though its loaded events name no turn", async () => {

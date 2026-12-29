@@ -7,6 +7,17 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — Queue where Send was
+
+### Added
+
+- While the agent works, the button that queues your message and the ▾ menu
+  beside it can swap places: Settings → Chat → While the agent is working →
+  Send button and its menu. With the menu first, the button stands where Send
+  always is. The preview on that page shows the order as you pick it.
+
+---
+
 ## Unreleased — a long turn keeps its Stop
 
 ### Fixed

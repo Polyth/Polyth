@@ -4241,17 +4241,25 @@ a send at once instead of waiting for the earlier creation. Pinned by
 `composerSendDraftReconciliation.test.ts`, `eventIngestion.test.ts` and
 `firstSendHandoff.test.ts`.
 
-**Running composer delivery:** while a turn is active, the terminal composer
-control is one segmented pill. A sendable draft makes the primary segment
-follow the configured steer/queue/interrupt preference; the default is Queue.
-An empty composer makes that segment Stop. On touch devices, the primary
-action is admitted on pointer-down, so a layout change cannot swallow the
-first tap, and the editor keeps focus (the keyboard stays open). With a sendable draft, a chevron
-segment opens explicit `Send now` and `Stop` actions through the shared
-`Menu`; without one, Stop stays standalone and no menu is mounted. The split
-owns the only divider and outer elevation, so the secondary
-action cannot read as a separate round button; its popover pointer aligns near
-the divider. The running send glyph draws its plane and badge in one SVG
+**Running composer delivery:** while a turn is active, an empty composer ends in
+a standalone Stop. A sendable draft puts a pair there: the running Send, which
+follows the configured steer/queue/interrupt preference (Queue by default) and
+answers to the same press controller as Send at rest, and a bare chevron that
+opens explicit `Send now` and `Stop` actions through the shared `Menu`. No
+plate, contour or divider joins the two.
+
+Settings → Chat → While the agent is working → **Send button and its menu**
+(`sendMenuSide`) stands the chevron after the button (`end`, the default) or
+before it (`start`), on every device. With the menu first the button is exactly
+where Send is at rest and Stop is in an empty composer. The order is the DOM
+order, so focus follows what the eye reads, and the chevron, a quiet glyph in
+its own box, drops the stand-off the disc keeps from its neighbour. Since Stop
+then appears under the finger that just pressed Queue, a press that lands on it
+within `STOP_SETTLE_MS` of its appearing is the second half of a double press
+and does nothing; without that, a double click queued the message and stopped
+the agent. Both are pinned in `composerLongTurn.test.ts`.
+
+The running send glyph draws its plane and badge in one SVG
 viewBox, so the mark scales with the action on desktop and phone; the badge is
 a single even-odd path whose plus is a real hole, so it shows the action's own
 fill instead of a fixed colour that vanishes when the fill matches the ink.
@@ -7834,7 +7842,9 @@ composer status styles. It is not the real Timeline, so a new look needs its
 sample here too. While a row is open everything but the part it changes dims; a
 click on a part opens its row, as a pointer shortcut (`aria-hidden`, no focus
 stop), since every setting is reachable from its row. A setting with no look of
-its own shows its value as a note in the sample composer. The device choice
+its own shows its value as a note in the sample composer. While *While the agent
+is working* is open the sample is in that state: a written message, the running
+Send and its menu, in the chosen order. The device choice
 follows the setting being changed: a phone-only title shows the phone. The layout
 follows the pane through a container query, not the viewport: from 760px the
 preview sits beside the rows and sticks; narrower it leads the page, and while a
