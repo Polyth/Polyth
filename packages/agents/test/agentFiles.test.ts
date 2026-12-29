@@ -63,6 +63,13 @@ test("agent files are parsed strictly", () => {
   assert.match(parseAgentFile(`${head}format: agent/v2\n---\nx`).error!, /agent\/v1/);
 });
 
+test("a frontmatter line with a very long run of tabs is refused quickly", () => {
+  const started = performance.now();
+  const parsed = parseAgentFile(`---\nname:${"\t".repeat(200_000)}a\rb\n---\nBody`);
+  assert.match(parsed.error ?? "", /invalid frontmatter line/);
+  assert.ok(performance.now() - started < 1_000);
+});
+
 test("a repository agent waits for trust, and any change to its settings needs trust again", (t) => {
   const dir = project(t);
   const file = join(dir, ".agents", "agents", "reviewer.md");
