@@ -59,3 +59,17 @@ test("agent beta route guard blocks direct filesystem writers without blocking p
   assert.equal(agentBetaBlocksPackageRoute("browser", { method: "POST", path: "/api/browser/sessions" }, true), false);
   assert.equal(agentBetaBlocksPackageRoute("commands", { method: "POST", path: "/api/commands" }, false), false);
 });
+
+test("outside /api a package that asks for a tenant does not take the request from the next one", async () => {
+  const registry = createRouteRegistry();
+  const denied = Object.assign(new Error("authentication required"), { code: "unauthorized" });
+  let failure: Error = denied;
+  registry.add("eager", async () => { throw failure; });
+  registry.add("ingress", async () => true);
+  assert.equal(await registry.handler({ path: "/hooks/coach/x", res: { headersSent: false } } as RouteRequest), true);
+  // The real failure stays: on /api, once something was written, and for any other error.
+  await assert.rejects(() => registry.handler({ path: "/api/x", res: { headersSent: false } } as RouteRequest), denied);
+  await assert.rejects(() => registry.handler({ path: "/hooks/coach/x", res: { headersSent: true } } as RouteRequest), denied);
+  failure = new Error("broken");
+  await assert.rejects(() => registry.handler({ path: "/hooks/coach/x", res: { headersSent: false } } as RouteRequest), failure);
+});

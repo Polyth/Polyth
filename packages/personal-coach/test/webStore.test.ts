@@ -49,6 +49,9 @@ function fakeApi(overrides: Partial<CoachApi> = {}): CoachApi {
     home: async () => home(),
     settings: async () => ({ revision: 1, profile: home().profile }),
     updateSettings: async (patch) => ({ ...home().profile, ...patch }),
+    rematch: async () => ({ devices: [] }),
+    rematchCode: async () => { throw new Error("unused"); },
+    rematchDisconnect: async () => ({ devices: [] }),
     resetState: async () => ({
       revision: 2,
       resetAt: 2,

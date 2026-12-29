@@ -695,7 +695,7 @@ log/graph/branch(es)/checkout/folder/stash/stashes/fetch/pull/push; optional own
 (POST input, PATCH rename, DELETE close; `/ws/terminal/:id` replays scrollback then streams live),
 `/api/preview` (+start/stop; optional owned `sessionId` selects its worktree), `/api/browser/*` (sessions/capability/approvals),
 `/api/dictation` (+capability), `/api/multiruns`, `/api/fusions`, `/api/walkthroughs`,
-`/api/schedule` (+preview/draft/trigger-preview/sources/:id/context/:id/file/loops/loops/rescan), `/hooks/schedule/<token>` (anonymous webhook), `/api/planner` (+preview/:id/:id/pause/:id/resume/:id/run/:id/runs), `/api/usage/identity`, `/api/usage/stats`,
+`/api/schedule` (+preview/draft/trigger-preview/sources/:id/context/:id/file/loops/loops/rescan), `/hooks/schedule/<token>` (anonymous webhook), `/hooks/coach/rematch/v1/{pair,sync,device}` (REMATCH app; bearer token of one Coach project), `/api/planner` (+preview/:id/:id/pause/:id/resume/:id/run/:id/runs), `/api/usage/identity`, `/api/usage/stats`,
 `/api/knowledge`, `/api/memory` (project-scoped list/CRUD/review/policy/import/export/clear), `/api/github/*` (status/repo/issues/prs/pr/checks/comments/diff/files;
 F7 writes: `pr/create`, `pr/update`, `pr/merge` — merge requires `confirm:true` and a
 squash/merge/rebase strategy, never deletes the branch; `pr/describe` returns a

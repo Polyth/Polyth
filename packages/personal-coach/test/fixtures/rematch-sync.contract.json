@@ -1,0 +1,263 @@
+{
+ "seq": 1798650000000,
+ "app": {
+  "version": "1.4.0",
+  "catalogVersion": "fixture-1"
+ },
+ "timeZone": "Europe/Kyiv",
+ "locale": "uk",
+ "catalog": {
+  "formats": [
+   "fixed_rounds",
+   "chipper",
+   "ladder",
+   "intervals",
+   "amrap",
+   "emom",
+   "tabata",
+   "death_by"
+  ],
+  "exercises": [
+   {
+    "id": "wall-push-up",
+    "name": "Wall Push-up",
+    "category": "push",
+    "equipment": [
+     "bodyweight"
+    ],
+    "primaryMuscles": [
+     "chest"
+    ],
+    "secondaryMuscles": [
+     "triceps",
+     "shoulders"
+    ],
+    "impact": "low",
+    "timed": false,
+    "easierId": null,
+    "harderId": "knee-push-up"
+   },
+   {
+    "id": "push-up",
+    "name": "Push-up",
+    "category": "push",
+    "equipment": [
+     "bodyweight"
+    ],
+    "primaryMuscles": [
+     "chest"
+    ],
+    "secondaryMuscles": [
+     "triceps",
+     "shoulders",
+     "abs"
+    ],
+    "impact": "low",
+    "timed": false,
+    "easierId": "knee-push-up",
+    "harderId": null
+   },
+   {
+    "id": "air-squat",
+    "name": "Air Squat",
+    "category": "squat",
+    "equipment": [
+     "bodyweight"
+    ],
+    "primaryMuscles": [
+     "quads"
+    ],
+    "secondaryMuscles": [
+     "glutes"
+    ],
+    "impact": "low",
+    "timed": false,
+    "easierId": null,
+    "harderId": null
+   },
+   {
+    "id": "glute-bridge",
+    "name": "Glute Bridge",
+    "category": "hinge",
+    "equipment": [
+     "bodyweight",
+     "mat"
+    ],
+    "primaryMuscles": [
+     "glutes"
+    ],
+    "secondaryMuscles": [
+     "hamstrings"
+    ],
+    "impact": "low",
+    "timed": false,
+    "easierId": null,
+    "harderId": null
+   },
+   {
+    "id": "plank-hold",
+    "name": "Plank Hold",
+    "category": "core",
+    "equipment": [
+     "bodyweight",
+     "mat"
+    ],
+    "primaryMuscles": [
+     "abs"
+    ],
+    "secondaryMuscles": [
+     "shoulders"
+    ],
+    "impact": "low",
+    "timed": true,
+    "easierId": null,
+    "harderId": null
+   },
+   {
+    "id": "burpee",
+    "name": "Burpee",
+    "category": "conditioning",
+    "equipment": [
+     "bodyweight"
+    ],
+    "primaryMuscles": [
+     "quads"
+    ],
+    "secondaryMuscles": [
+     "chest",
+     "shoulders"
+    ],
+    "impact": "high",
+    "timed": false,
+    "easierId": null,
+    "harderId": null
+   }
+  ]
+ },
+ "stats": {
+  "profile": {
+   "goal": "consistency",
+   "level": "beginner",
+   "typicalMinutes": 20,
+   "frequencyDays": 3,
+   "weeklyGoal": 3,
+   "equipment": [
+    "bodyweight",
+    "mat"
+   ],
+   "limits": [
+    "Neck: go easy"
+   ]
+  },
+  "summary": {
+   "sessions7d": 2,
+   "sessions28d": 6,
+   "activeMin7d": 31,
+   "activeMin28d": 96,
+   "dayStreak": 1,
+   "weekStreak": 2,
+   "muscleLoad": {
+    "chest": 0.4,
+    "quads": 0.75
+   }
+  },
+  "sessions": [
+   {
+    "id": "s-2",
+    "workoutId": "w-1",
+    "workoutName": "FIRST LIGHT",
+    "kind": "benchmark",
+    "origin": "library",
+    "format": "fixed_rounds",
+    "size": "half",
+    "scaling": "scaled",
+    "startedAt": 1798640000000,
+    "day": "2026-12-30",
+    "durationMs": 812000,
+    "outcome": "complete",
+    "score": {
+     "type": "time",
+     "value": 812000
+    },
+    "totalReps": 120,
+    "rounds": 3,
+    "kcal": 96,
+    "feedback": {
+     "intensity": "right",
+     "technique": "solid",
+     "pain": true,
+     "note": "Left knee, last round"
+    }
+   },
+   {
+    "id": "s-1",
+    "workoutId": "coach-1",
+    "workoutName": "EASY LEGS",
+    "kind": "benchmark",
+    "origin": "coach",
+    "format": "amrap",
+    "size": "full",
+    "scaling": "rx",
+    "startedAt": 1798550000000,
+    "day": "2026-12-29",
+    "durationMs": 600000,
+    "outcome": "time_cap",
+    "score": {
+     "type": "reps",
+     "value": 140
+    },
+    "totalReps": 140,
+    "rounds": null,
+    "feedback": null
+   }
+  ],
+  "bests": [
+   {
+    "workoutId": "w-1",
+    "workoutName": "FIRST LIGHT",
+    "size": "half",
+    "scaling": "scaled",
+    "score": {
+     "type": "time",
+     "value": 812000
+    },
+    "achievedAt": 1798640812000
+   }
+  ],
+  "health": {
+   "days": [
+    {
+     "day": "2026-12-29",
+     "steps": 6400,
+     "activeKcal": 310,
+     "exerciseMin": 22
+    },
+    {
+     "day": "2026-12-30",
+     "steps": 2100,
+     "activeKcal": null,
+     "exerciseMin": null
+    }
+   ],
+   "vitals": {
+    "weightKg": 70,
+    "weightAt": 1798600000000,
+    "restingHr": 58,
+    "restingHrAt": 1798600000000,
+    "sleepMin": 431,
+    "sleepEndedAt": 1798610000000
+   },
+   "workouts": [
+    {
+     "start": 1798500000000,
+     "day": "2026-12-28",
+     "durationMin": 35,
+     "kind": "walk",
+     "kcal": 140,
+     "distanceM": 2900
+    }
+   ]
+  }
+ },
+ "coachWorkouts": []
+}

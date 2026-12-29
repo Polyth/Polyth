@@ -17,6 +17,17 @@ export function agentBetaBlocksPackageRoute(
   return owner === "editor" && request.path === "/api/editor/language/rename-apply";
 }
 
+/**
+ * Outside /api a contributed route is offered the SPA shell, static assets and
+ * other packages' own ingress, where an anonymous visitor has no tenant. One
+ * that reads `rc.space` there is simply not applicable: the next one gets its
+ * turn. Anything already written, and every /api path, keeps the real failure.
+ */
+export function declinesWithoutTenant(error: unknown, request: Pick<Parameters<RouteHandler>[0], "path" | "res">): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return (code === "unauthorized" || code === "forbidden") && !request.path.startsWith("/api/") && !request.res?.headersSent;
+}
+
 export interface RouteRegistry {
   add(handler: RouteHandler): Disposable;
   add(id: string, handler: RouteHandler, remoteAccess?: RemoteAccessPolicy): Disposable;
@@ -67,7 +78,11 @@ export function createRouteRegistry(): RouteRegistry {
           });
           return true;
         }
-        if (await entry.handler(request)) return true;
+        try {
+          if (await entry.handler(request)) return true;
+        } catch (error) {
+          if (!declinesWithoutTenant(error, request)) throw error;
+        }
       }
       return false;
     },

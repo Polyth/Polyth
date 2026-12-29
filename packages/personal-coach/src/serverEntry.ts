@@ -9,6 +9,7 @@ import type {
 } from "@polyth/contracts";
 import {
   localOnlyRemoteAccess,
+  SERVER_APPLICATION_SURFACE,
   SERVER_CALENDAR_SOURCES,
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
@@ -44,6 +45,8 @@ import { personalCoachHoldRoutes } from "./holdRoutes.ts";
 import { personalCoachPlanStartRoute } from "./planStart.ts";
 import { personalCoachTalkRoutes } from "./talkRoutes.ts";
 import { personalCoachProposalRoutes } from "./proposalRoutes.ts";
+import { personalCoachRematchRoutes } from "./rematchRoutes.ts";
+import { registerRematchCapabilities } from "./rematchTools.ts";
 import { personalCoachReminderRoutes } from "./reminderRoutes.ts";
 import { personalCoachResetRoute } from "./resetRoute.ts";
 import { createCoachActionHandler, parseNoticeKey } from "./outreachActions.ts";
@@ -111,6 +114,7 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
   const service = createPersonalCoachService({
     projectsFor: (space) => host.forSpace(space).projects,
     people: () => host.people,
+    now: seams.now ?? Date.now,
     // Moves this person's earlier reminders from the hidden workspace into the
     // adopting project. Runs before the legacy files are removed, so a crash
     // re-runs it.
@@ -330,12 +334,18 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
         );
       },
     });
+    const rematch = registerRematchCapabilities({
+      registry, spaceId, projectId, storeFor,
+      rematchFor: (ctx) => service.rematchForProject(personOf(ctx), ctx.projectId),
+      now: seams.now ?? Date.now,
+    });
     const ofMatters = matters.tools({ spaceId, projectId, suffix: coachToolSuffix(projectId), personOf });
     const matterTools = ofMatters.map((tool) => registry.register("personal-coach", tool));
     capabilities.set(projectId, {
-      ids: [...main.ids, ...onboarding.ids, ...insights.ids, ...ofMatters.map(({ descriptor }) => descriptor.id)],
+      ids: [...main.ids, ...onboarding.ids, ...insights.ids, ...rematch.ids, ...ofMatters.map(({ descriptor }) => descriptor.id)],
       async dispose() {
         for (const tool of matterTools) await tool.dispose();
+        await rematch.dispose();
         await insights.dispose();
         await onboarding.dispose();
         await main.dispose();
@@ -448,6 +458,13 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
         personalCoachTaskReminderRoutes(service),
         personalCoachConversationRoutes(service, host),
         personalCoachCalendarRoutes(service, calendars),
+        personalCoachRematchRoutes({
+          coach: service,
+          personOf: (userId, spaceId) => host.personSpaceContext?.(userId, spaceId),
+          projects: () => host.projectTemplates?.projects?.(COACH_TEMPLATE_ID) ?? [],
+          publicOrigin: () => host.services.get(SERVER_APPLICATION_SURFACE)?.publicOrigin?.() ?? null,
+          now: seams.now ?? Date.now,
+        }),
         personalCoachRoutes(service, seams.now ?? Date.now),
       ];
       routes = async (request) => {

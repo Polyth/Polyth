@@ -24,6 +24,7 @@ import {
   createCoachProposalReviewStore,
   type CoachProposalReviewStore,
 } from "./proposals.ts";
+import { openRematch, type RematchStore } from "./rematch.ts";
 import { COACH_TEMPLATE_ID, isCoachProjectIdShape } from "./template.ts";
 
 /**
@@ -45,6 +46,8 @@ export interface PersonalCoachService {
   reviewForProject(person: SpaceContext, projectId: unknown): Promise<CoachProposalReviewStore>;
   /** What branched off this conversation: `matters.json` beside the store, the person's own like it. */
   mattersForProject(person: SpaceContext, projectId: unknown): Promise<MatterStore>;
+  /** What the REMATCH app shares and what was published to it: `rematch.json` beside the store. */
+  rematchForProject(person: SpaceContext, projectId: unknown): Promise<RematchStore>;
   resetForProject(
     person: SpaceContext,
     projectId: unknown,
@@ -89,6 +92,7 @@ function writeJsonAtomic(file: string, value: unknown): void {
 }
 
 const mattersFile = (file: string): string => join(dirname(file), "matters.json");
+const rematchFile = (file: string): string => join(dirname(file), "rematch.json");
 
 const readJson = (file: string): Record<string, unknown> | undefined => {
   try {
@@ -111,6 +115,8 @@ export interface PersonalCoachServiceInput {
   onLegacyAdopted?(person: SpaceContext, projectId: string, file: string): void | Promise<void>;
   /** Where a non-fatal adoption problem is reported; never receives a path. */
   log?(message: string): void;
+  /** Clock seam (default Date.now). */
+  now?: () => number;
   /** Test seam: replaces `linkSync` (hard links are unsupported on some filesystems). */
   linkFile?(from: string, to: string): void;
 }
@@ -337,6 +343,9 @@ export function createPersonalCoachService(input: PersonalCoachServiceInput): Pe
     async mattersForProject(person, projectId) {
       return openMatters(mattersFile(await open(person, projectId)));
     },
+    async rematchForProject(person, projectId) {
+      return openRematch(rematchFile(await open(person, projectId)), input.now);
+    },
     async resetForProject(person, projectId) {
       const file = await open(person, projectId);
       const store = storeHandle(file);
@@ -346,6 +355,8 @@ export function createPersonalCoachService(input: PersonalCoachServiceInput): Pe
       const matters = mattersFile(file);
       rmSync(matters, { force: true });
       rmSync(matters.replace(/\.json$/, ".results"), { recursive: true, force: true });
+      // The phones too: a reset ends their tokens with the data.
+      for (const suffix of ["", ".tmp"]) rmSync(rematchFile(file) + suffix, { force: true });
       return { ...result, profile: store.profile() };
     },
     close() {

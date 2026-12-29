@@ -477,6 +477,13 @@ export interface CoachResultInput {
 export interface CoachResultPatch { feel?: CoachFeel | null; note?: string | null; measureValue?: number | null }
 export type CoachOfferAnswer = { accept: true; stepIndex?: number; to: CoachRunAmount } | { accept: false };
 
+export interface CoachRematchDto {
+  devices: Array<{ id: string; name: string; platform: string; appVersion: string; createdAt: number; lastSeenAt: number }>;
+  lastSyncAt?: number;
+  /** Whether the last snapshot carried health totals. */
+  health?: boolean;
+}
+
 export interface CoachApi {
   /** The Coach project this API acts in. */
   readonly projectId: string;
@@ -491,6 +498,11 @@ export interface CoachApi {
   settings(): Promise<CoachSettingsDto>;
   updateSettings(patch: CoachSettingsPatch): Promise<CoachProfileDto>;
   resetState(): Promise<CoachResetDto>;
+  /** The phones with the REMATCH app that share with this coach. */
+  rematch(): Promise<CoachRematchDto>;
+  /** A link that connects one phone, once, for ten minutes. */
+  rematchCode(): Promise<{ link: string; expiresAt: number }>;
+  rematchDisconnect(id: string): Promise<Pick<CoachRematchDto, "devices">>;
   reminders(): Promise<CoachRemindersDto>;
   updateReminders(patch: CoachReminderPatch): Promise<CoachRemindersDto>;
   updateReminderPrefs(patch: CoachReminderPrefsPatch): Promise<CoachRemindersDto>;
@@ -535,6 +547,9 @@ export function createCoachApi(projectId: string, api: CoachTransport = createCo
     home: () => api.get<CoachHomeDto>("/api/personal-coach/home"),
     settings: () => api.get<CoachSettingsDto>("/api/personal-coach/settings"),
     updateSettings: (patch) => api.put<CoachProfileDto>("/api/personal-coach/settings", patch),
+    rematch: () => api.get<CoachRematchDto>("/api/personal-coach/rematch"),
+    rematchCode: () => api.post<{ link: string; expiresAt: number }>("/api/personal-coach/rematch/code", {}),
+    rematchDisconnect: (id) => api.delete<Pick<CoachRematchDto, "devices">>(`/api/personal-coach/rematch/devices/${encodeURIComponent(id)}`),
     resetState: () => api.post<CoachResetDto>("/api/personal-coach/reset", {}),
     path: (goalId) => api.get<CoachPathDto>(goalId ? `/api/personal-coach/path?goalId=${encodeURIComponent(goalId)}` : "/api/personal-coach/path"),
     weeks: (limit) => api.get<{ weeks: CoachWeekListItemDto[] }>(limit ? `/api/personal-coach/weeks?limit=${limit}` : "/api/personal-coach/weeks"),
