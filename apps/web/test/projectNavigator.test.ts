@@ -23,8 +23,8 @@ const store = await import("../src/store.ts");
 const { getExpandedProjects, setExpandedProjects } = await import("../src/expandedProjects.ts");
 const { awaitListingClaims, settleListingClaims } = await import("../src/sessionListing.ts");
 const {
-  PROJECT_HOME_COMPOSE, foreignLeadingSections, newChatProjects, openProjectHome, pressProjectHome, projectFoldId,
-  projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat,
+  PROJECT_HOME_COMPOSE, foreignLeadingSections, newChatProjects, openProjectHome, projectFoldId,
+  projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, toggleProjectHome,
 } = await import("../src/projectNavigator.ts");
 
 const project = (id: string, template?: string) => ({
@@ -149,7 +149,7 @@ test("New chat with no project named never lands on such a project: it opens the
   assert.deepEqual(store.getState().activePage, { pageId: "pkg.home", resource: PROJECT_HOME_COMPOSE }, "with no ordinary project, its own composer");
 });
 
-test("the menu starts folded; a press opens it with the page, the next one only folds it", () => {
+test("the menu starts folded; a press unfolds it, the next one folds it, and neither opens the page", () => {
   const menu = project("fold", "pkg.menu");
   const plain = project("fold-plain");
   store.publishProjectList(store.beginProjectListRequest(), [menu, plain]);
@@ -160,13 +160,14 @@ test("the menu starts folded; a press opens it with the page, the next one only 
   assert.equal(open(plain), true, "an ordinary project's list is open");
   assert.equal(open(menu), false, "entering a home project does not unfold its menu");
 
-  assert.equal(pressProjectHome(menu), true);
+  toggleProjectHome(menu);
   assert.equal(open(menu), true);
-  assert.deepEqual(store.getState().activePage, { pageId: "pkg.home", resource: null });
+  assert.equal(store.getState().activePage, null, "unfolding opens nothing");
+  assert.equal(store.getState().activeProjectId, "fold-plain");
 
-  store.activateProject("fold-plain");
-  assert.equal(pressProjectHome(menu), false, "folding opens nothing");
+  toggleProjectHome(menu);
   assert.equal(open(menu), false);
+  assert.equal(store.getState().activePage, null, "nor does folding");
   assert.equal(store.getState().activeProjectId, "fold-plain", "the person stays where they were");
   assert.equal(open(plain), true, "other projects keep their folds");
 });
@@ -180,12 +181,12 @@ test("at launch a template's project stays folded until its package is heard", (
     assert.equal(getExpandedProjects().has(projectFoldId(late)), false, "no list flashes before the menu's own fold");
     store.publishProjectList(store.beginProjectListRequest(), [late, project("late-plain")]);
     store.activateProject("late-plain");
-    assert.equal(pressProjectHome(late), true, "a press this early still enters the project");
-    assert.equal(store.getState().activeProjectId, "late", "whose page comes on screen with its package");
+    toggleProjectHome(late);
+    assert.equal(store.getState().activeProjectId, "late-plain", "a press this early enters nothing either");
     assert.equal(getExpandedProjects().has(projectFoldId(late)), true);
     assert.equal(projectShowsOpen(late, getExpandedProjects()), false, "nothing to show yet");
-    assert.equal(pressProjectHome(late), true, "nor to fold: its row looks folded, so a press goes in again");
-    assert.equal(getExpandedProjects().has(projectFoldId(late)), true);
+    toggleProjectHome(late);
+    assert.equal(getExpandedProjects().has(projectFoldId(late)), true, "nor to fold: its row looks folded, so a press unfolds again");
     assert.equal(projectHomePending(project("a", "pkg.menu")), false, "its template is here already");
     assert.equal(projectHomePending(project("a")), false, "an ordinary project waits for nobody");
   } finally {

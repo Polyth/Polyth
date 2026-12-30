@@ -648,8 +648,8 @@ export interface ProjectTemplateDefinition {
   mark?(): ReactNode;
   /** How the navigator lists a project made from this template. `"home"`
    * (needs `homePageId`): the project is an entry into that page, not a list
-   * of chats. Its row opens the page and unfolds a menu under it, and the next
-   * press folds the menu, which starts folded. The menu is only this package's
+   * of chats. Its row only unfolds and folds a menu, which starts folded; the
+   * menu's rows open the page. The menu is only this package's
    * `sidebar.project.leading` contributions (other packages' sections and the
    * chat list are left out, while a search still finds the project's chats);
    * draw its rows with `ui.components.NavigatorRow`. While the menu is folded

@@ -334,11 +334,13 @@ test("phone: another Space's project with its own menu opens on a tap, New chat 
   shellWidth = 390;
   const unmount = await bootWithHome();
   try {
+    await act(async () => { store.setSidebarOpen(true); });
     await openAndSettle("mentor");
     assert.equal(getSpacesState().activeSpaceId, "spc_work");
     assert.deepEqual(store.getState().activePage, { pageId: "kit.home", resource: null });
     assert.ok(getExpandedProjects().has("mentor#menu"));
-    assert.equal(store.getState().sidebarOpen, false, "the list gives way to the page");
+    assert.equal(store.getState().sidebarOpen, true, "the list stays, with the menu in it");
+    await act(async () => { store.setSidebarOpen(false); });
   } finally {
     await unmount();
   }

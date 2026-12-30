@@ -20,7 +20,7 @@ import {
   useProjectOrder, useProjectSortMode, useSessionGrouping, useSessionSortMode, useSidebarViewMode,
 } from "../../sidebarPrefs.ts";
 import { getSpacesState, switchSpace, useSpaces, type SpaceLanding } from "../../spaces.ts";
-import { openArchivedSessions, setSidebarOpen, useStore } from "../../store.ts";
+import { openArchivedSessions, useStore } from "../../store.ts";
 import { ElapsedBadge, LeadMark } from "./SessionList.tsx";
 import {
   navigatorSpaces,
@@ -312,10 +312,8 @@ function PhoneProjectRow({ space, project }: { space: AnySpace; project: Project
   // As the phone list's own header: a tap opens or closes the project's chats,
   // or enters a project that has a page and a menu instead.
   const { open, toggle, enter } = useZoneProjectOpen(space, project);
-  // The list gives way to the page once its Space is open.
-  const enterHome = () => void enterProject(space, project).then(() => {
-    if (getSpacesState().activeSpaceId === space.id) setSidebarOpen(false);
-  });
+  // The list stays on screen: the menu unfolds in it once its Space is open.
+  const enterHome = () => void enterProject(space, project);
   return (
     <section className="mobile-nav-project is-after-first space-zone-project" data-project-id={project.id}>
       <div className="mobile-nav-project-head">

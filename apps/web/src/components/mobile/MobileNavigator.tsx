@@ -88,7 +88,7 @@ import SlotHost from "../slots/SlotHost.ts";
 import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
 import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
-import { foreignLeadingSections, pressProjectHome, projectFoldId, projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, useProjectNavigatorVersion } from "../../projectNavigator.ts";
+import { foreignLeadingSections, projectFoldId, projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, toggleProjectHome, useProjectNavigatorVersion } from "../../projectNavigator.ts";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
 import {
   filterRepositoriesOf, newChatOptions, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilters,
@@ -2367,10 +2367,10 @@ export default function MobileNavigator() {
                       aria-expanded={expanded}
                       aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
                       onClick={() => {
-                        // A home-navigator project (Coach) opens its page with
-                        // its menu, and folds the menu on the next press.
+                        // A home-navigator project (Coach) unfolds and
+                        // folds its menu, whose rows open its page.
                         if (homeNav || (!searchMode && projectHomePending(project))) {
-                          if (pressProjectHome(project)) setSidebarOpen(false);
+                          toggleProjectHome(project);
                           return;
                         }
                         toggleProject(project.id);

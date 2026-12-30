@@ -2576,15 +2576,15 @@ project an entry into that page rather than a list of chats, in the phone
 navigator and the desktop tree alike. Under its row folds a menu instead of a
 chat list: only the owner package's `sidebar.project.leading` contributions
 (other packages' sections such as Agents, the repository chips, pinned rows,
-folders and chats are left out). A press on the folded row opens the page and
-the menu; the next one only folds it and leaves the person where they are
-(`pressProjectHome`). The fold has an entry of its own in the open-projects set
+folders and chats are left out). A press on the row unfolds the menu and the next
+one folds it (`toggleProjectHome`); neither opens the page nor closes the phone
+navigator, so the person stays where they are until they pick a menu row. The fold has an entry of its own in the open-projects set
 (`projectFoldId`), so entering the project another way (a notice, the rail, New
 chat) never unfolds it, and it starts folded. While it is folded the row draws
 the same contributions with `folded: true`, in the place of the status pills
 when there are none: a short summary such as "1 of 3". Until its package has
 loaded at launch the project shows neither list nor menu (`projectHomePending`);
-a press then enters it, and the page follows with the package.
+a press then unfolds the menu, which shows with the package.
 A project without an icon of its own shows the template's `mark` where others
 show a folder. Every New chat button of that project (the navigators'
 `startProjectChat` and the phone header's `startChatInProject`) opens the page
@@ -3003,8 +3003,8 @@ Space switcher: the navigator lists every Space's projects at once
   chats, as on the list's own projects; the wide tree's card still enters
   the project. A project with its own menu (Navigator entry, `navigator:
   "home"`) lists neither menu nor chats there: on both devices a press on its
-  row opens its Space on its page with the menu, and New chat on the page's
-  composer.
+  row opens its Space on its page with the menu unfolded (the phone navigator
+  stays open on it), and New chat on the page's composer.
 - **What shows.** Settings → Spaces, "In the navigator": per Space All
   projects / Chosen (a project checklist) / Hide. A preference of this
   device (`polyth.spaces.navigator.v1`, per Space id), never sent to a

@@ -1,8 +1,8 @@
 // How the navigator lists a project made from a template that asked for it
 // (`ProjectTemplateDefinition.navigator: "home"`, @polyth/web-sdk): the project
-// is an entry into its package's page, not a list of chats. Its row opens the
-// page together with its menu (only that package's `sidebar.project.leading`
-// rows), the next press folds the menu, and New chat opens the page with
+// is an entry into its package's page, not a list of chats. Its row unfolds and
+// folds its menu (only that package's `sidebar.project.leading` rows) and opens
+// nothing itself: a row of the menu does, and New chat opens the page with
 // `PROJECT_HOME_COMPOSE` so the page decides where the person writes. The host
 // never names the package. Kept free of JSX so node:test can import it.
 import { useSyncExternalStore } from "react";
@@ -16,7 +16,7 @@ import { newChatOptions } from "./repositoryFilter.ts";
 import { listingClaimsPending, subscribeSessionListing } from "./sessionListing.ts";
 import { listSlots } from "./slots.ts";
 import { getSpacesState } from "./spaces.ts";
-import { activateProject, getState, openPage, startFreshSession } from "./store.ts";
+import { getState, openPage, startFreshSession } from "./store.ts";
 
 /** The page resource New chat opens a home-navigator project with. */
 export const PROJECT_HOME_COMPOSE = "compose";
@@ -76,22 +76,16 @@ export function projectShowsOpen(project: TemplateProject & { id: string }, expa
   return expanded.has(projectFoldId(project)) && !projectHomePending(project);
 }
 
-/** A press on the row of a project with its own menu. Folded, it opens the
- *  page and the menu under the row; open, it only folds the menu and the
- *  person stays where they are. A project still pending is entered: its page
- *  comes on screen with its package. Returns whether the press went anywhere,
- *  so a drawer gets out of the way. */
-export function pressProjectHome(project: TemplateProject & { id: string }): boolean {
+/** A press on the row of a project with its own menu unfolds or folds that
+ *  menu, and the person stays where they are: the menu's rows open the page.
+ *  A project still pending looks folded, so a press on it only ever unfolds:
+ *  the menu shows with its package. */
+export function toggleProjectHome(project: TemplateProject & { id: string }): void {
   const fold = projectFoldId(project);
   const next = new Set(getExpandedProjects());
-  const folds = projectShowsOpen(project, next);
-  if (folds) next.delete(fold);
+  if (projectShowsOpen(project, next)) next.delete(fold);
   else next.add(fold);
   setExpandedProjects(next);
-  if (folds) return false;
-  if (openProjectHome(project)) return true;
-  activateProject(project.id);
-  return true;
 }
 
 /** Such a project's row was pressed where its menu cannot show (the group of a

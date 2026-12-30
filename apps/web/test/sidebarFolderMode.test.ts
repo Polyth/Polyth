@@ -183,7 +183,7 @@ for (const presentation of ["phone", "compact tree", "collapsed rail", "compact 
 }
 
 for (const surface of ["desktop", "phone"] as const) {
-  test(`${surface}: a project with its own menu starts folded, opens with its page and folds without leaving a chat`, async () => {
+  test(`${surface}: a project with its own menu starts folded, unfolds and folds without leaving a chat`, async () => {
     const off = [
       registerPage({ id: "pkg.home", title: "Home", ownerPackageId: "pkg", component: () => null }),
       registerProjectTemplate({
@@ -228,11 +228,10 @@ for (const surface of ["desktop", "phone"] as const) {
       assert.equal(name().getAttribute("aria-expanded"), "true");
       assert.match(row().textContent!, /Own menu/);
       assert.doesNotMatch(row().textContent!, /1 of 3/);
-      assert.equal(store.getState().activePage?.pageId, "pkg.home", "the press opens the page too");
-      assert.equal(store.getState().sidebarOpen, false, "and the drawer gets out of its way");
+      assert.equal(store.getState().activePage, null, "the press opens no page");
+      assert.equal(store.getState().activeSessionId, "a1", "the chat stays open");
+      assert.equal(store.getState().sidebarOpen, true, "and the drawer stays, so the menu can be read");
 
-      await act(async () => { inChat(); });
-      assert.equal(name().getAttribute("aria-expanded"), "true", "the fold is the person's, wherever they go");
       await act(async () => { click(name()); });
       assert.equal(name().getAttribute("aria-expanded"), "false");
       assert.match(row().textContent!, /1 of 3/);

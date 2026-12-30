@@ -19,7 +19,7 @@ import PinnedSessions from "./sidebar/PinnedSessions.tsx";
 import TeamSection from "./team/TeamSection.tsx";
 import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
-import { foreignLeadingSections, openProjectHome, pressProjectHome, projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, useProjectNavigatorVersion } from "../projectNavigator.ts";
+import { foreignLeadingSections, openProjectHome, projectHomeNavigator, projectHomePending, projectShowsOpen, startNewChat, startProjectChat, toggleProjectHome, useProjectNavigatorVersion } from "../projectNavigator.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
 import NavigatorListOptions, { type ListOptionToggle } from "./sidebar/NavigatorListOptions.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
@@ -1530,8 +1530,8 @@ export default function Sidebar() {
         </div>
       );
     }
-    // A project with its own menu (projectNavigator.ts): the row opens its
-    // page and the menu under it, and folds the menu on the next press.
+    // A project with its own menu (projectNavigator.ts): the row only
+    // unfolds and folds the menu under it, whose rows open the page.
     const home = projectHomeNavigator(p);
     const homeNav = effectiveViewMode === "tree" ? home : undefined;
     const listOpen = effectiveViewMode === "tree" ? projectShowsOpen(p, expandedTrees) : !railCollapsed || peek !== null;
@@ -1551,7 +1551,7 @@ export default function Sidebar() {
           onClick={(event) => {
             if (homeNav || (effectiveViewMode === "tree" && projectHomePending(p))) {
               // A double-click's second click (the rename gesture) does not act again.
-              if (event.detail <= 1 && pressProjectHome(p)) closeDrawer();
+              if (event.detail <= 1) toggleProjectHome(p);
             } else if (effectiveViewMode === "tree") clickTreeProject(p.id, event.detail);
             else if (railCollapsed) closePeek();
             else toggleRailProject(p.id, event.detail);
