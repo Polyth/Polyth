@@ -112,3 +112,34 @@ test("fitBlocks stops at a block border and never answers nothing", () => {
   const long = fitBlocks(parseBlocks("x".repeat(500)).blocks, 100);
   assert.equal(long.blocks[0]!.t.length, 100);
 });
+
+test("closing marks, table rules and page titles read as before", () => {
+  assert.deepEqual(parseBlocks("## Plan  ## \n\n# C#\n\n#  \n\n~~~~ts\n\n a \n\n~~~~").blocks, [
+    { k: "h", t: "Plan" }, { k: "h", t: "C" }, { k: "code", t: " a", lang: "ts" },
+  ]);
+  assert.deepEqual(parseBlocks("a | b\n :-- | --: \n1 | 2").blocks, [{ k: "row", t: "1", c: ["b: 2"] }]);
+  assert.deepEqual(kinds("a | b\n-- | x\n"), ["p"]);
+  assert.deepEqual(parseBlocks("```page My chart · from=x.html\n```").blocks, [{ k: "skip", t: "page", c: ["My chart"] }]);
+});
+
+test("a hostile answer is read in linear time", () => {
+  const gap = " ".repeat(100_000);
+  const hostile: Record<string, string> = {
+    heading: `# a${gap}b`,
+    hashes: `# a${"#".repeat(100_000)}b`,
+    separator: `- ${gap}a\u2028b`,
+    task: `- [x] ${gap}a\u2028b`,
+    rule: `|a\n|--${gap}x`,
+    code: `\`\`\`\na${gap}b\n\`\`\``,
+    page: `\`\`\`page a${gap}b\n\`\`\``,
+    fence: `~~~${gap}\``,
+    tildes: `${"~".repeat(100_000)}\``,
+    options: `\`\`\`ui list ${"a=b ".repeat(25_000)}\n- x\n\`\`\``,
+  };
+  for (const [name, markdown] of Object.entries(hostile)) {
+    const from = performance.now();
+    parseBlocks(markdown);
+    const took = performance.now() - from;
+    assert.ok(took < 1000, `${name} took ${Math.round(took)} ms`);
+  }
+});

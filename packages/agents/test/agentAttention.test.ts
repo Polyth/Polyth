@@ -80,3 +80,10 @@ test("the page lists what waits for the person: why the agent stopped, what bloc
   assert.deepEqual(asks.map((item) => item.kind === "need" && item.need.text), ["Nightly #86 feed step fails", "Electron 45 desktop smoke test"]);
   assert.equal(asks[1]!.kind === "need" && asks[1]!.need.since, NOW - 86_400_000);
 });
+
+test("a provider error with a very long gap is read in linear time", () => {
+  assert.equal(plainError('api error (401): : {"message":"Expired."}'), "Expired. (api error 401)");
+  const from = performance.now();
+  plainError(`a${" ".repeat(200_000)}b {"message":"Expired."}`);
+  assert.ok(performance.now() - from < 1000);
+});

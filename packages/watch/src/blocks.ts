@@ -6,11 +6,23 @@ import { clip, cut, type WatchBlock } from "./model.ts";
 
 const CODE_CHARS = 1500;
 const TABLE_ROWS = 24;
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(.*)$/;
+// These run on the server over whatever an agent wrote, so each must stay linear:
+// `s` keeps `\s+(.*)$` from retrying at a U+2028, and ends are trimmed in code.
+const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(.*)$/s;
 const PICTURE_LINE = /^\s*(?:\[)?!\[([^\]]*)\]\([^)]*\)(?:\]\([^)]*\))?\s*$/;
 const TAG = /<\/?(?:a|abbr|b|big|br|center|code|details|div|em|font|h[1-6]|hr|i|img|kbd|li|mark|ol|p|pre|q|s|small|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)\b[^<>]*>/gi;
 const COMMENT = /<!--(?:(?!<!--)[\s\S])*?-->/g;
+
+const tableRule = (line: string): boolean => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|")
+  .every((cell) => /^:?-{2,}:?$/.test(cell.trim()));
+
+/** A heading's words without the closing `##`. */
+function headingText(text: string): string {
+  const said = text.trimEnd();
+  let end = said.length;
+  while (said[end - 1] === "#") end -= 1;
+  return said.slice(0, end).trimEnd();
+}
 
 /** Takes every match out, and what only becomes one when another is gone. A
  *  few rounds do: the watch draws what is left as text, never as HTML. */
@@ -71,7 +83,7 @@ export function parseBlocks(markdown: string): WatchText {
 
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at]!;
-    const fence = /^\s*(`{3,}|~{3,})\s*([^`]*)$/.exec(line);
+    const fence = /^\s*(`{3,}|~{3,}(?!~))([^`]*)$/.exec(line);
     if (fence) {
       flush();
       const body: string[] = [];
@@ -84,17 +96,17 @@ export function parseBlocks(markdown: string): WatchText {
         blocks.push(...drawn.blocks);
         if (drawn.replies) replies = drawn.replies;
       } else if (lang === "page") {
-        const title = info.slice(4).replace(/\s*(?:·\s*)?from=\S+/, "").trim();
+        const title = info.slice(4).replace(/(?:·\s*)?from=\S+/, "").replace(/\s+/g, " ").trim();
         blocks.push({ k: "skip", t: "page", ...(title ? { c: [clip(title, 120)] } : {}) });
       } else if (lang === "mermaid") {
         blocks.push({ k: "skip", t: "diagram" });
       } else if (body.some((text) => text.trim())) {
-        blocks.push({ k: "code", t: clip(body.join("\n").replace(/^\n+|\s+$/g, ""), CODE_CHARS), ...(lang ? { lang: cut(lang, 20) } : {}) });
+        blocks.push({ k: "code", t: clip(body.join("\n").replace(/^\n+/, "").trimEnd(), CODE_CHARS), ...(lang ? { lang: cut(lang, 20) } : {}) });
       }
       continue;
     }
     if (!line.trim()) { flush(); continue; }
-    if (line.includes("|") && lines[at + 1]?.includes("-") && TABLE_RULE.test(lines[at + 1]!) && lines[at + 1]!.includes("|")) {
+    if (line.includes("|") && lines[at + 1]?.includes("-") && tableRule(lines[at + 1]!) && lines[at + 1]!.includes("|")) {
       flush();
       const rows = [line, lines[at + 1]!];
       for (at += 2; at < lines.length && lines[at]!.includes("|") && lines[at]!.trim(); at++) rows.push(lines[at]!);
@@ -102,11 +114,11 @@ export function parseBlocks(markdown: string): WatchText {
       blocks.push(...table(rows));
       continue;
     }
-    const heading = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
+    const heading = /^\s{0,3}#{1,6}\s+(.*)$/s.exec(line);
     if (heading) {
       flush();
       levels = [];
-      const text = inline(heading[1]!);
+      const text = inline(headingText(heading[1]!));
       if (text) blocks.push({ k: "h", t: text });
       continue;
     }
@@ -129,7 +141,7 @@ export function parseBlocks(markdown: string): WatchText {
       const indent = entry[1]!.replace(/\t/g, "    ").length;
       while (levels.length && indent < levels.at(-1)!) levels.pop();
       if (!levels.length || indent > levels.at(-1)! + 1) levels.push(indent);
-      const task = /^\[([ xX])\]\s+(.*)$/.exec(entry[4]!);
+      const task = /^\[([ xX])\]\s+(.*)$/s.exec(entry[4]!);
       item = {
         k: "li", t: task ? task[2]! : entry[4]!, d: Math.min(levels.length, 3),
         ...(entry[3] ? { n: Number(entry[3]) } : {}),
