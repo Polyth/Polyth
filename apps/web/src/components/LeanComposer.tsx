@@ -73,6 +73,7 @@ export default function LeanComposer(props: LeanComposerProps) {
       ref={form}
       className={["lean-composer", className].filter(Boolean).join(" ")}
       aria-label={name}
+      data-guide="field"
       onSubmit={(event) => { event.preventDefault(); submit(); }}
     >
       <div className="composer-card lean-composer-card">
@@ -91,7 +92,7 @@ export default function LeanComposer(props: LeanComposerProps) {
             <span className="lean-composer-busy" role="status"><Spinner size="sm" label={tr("composer.addFiles")} /></span>
           ) : menu?.entries.length ? (
             <Menu label={menu.label} entries={ways} align="start">
-              {(trigger) => <IconButton className="lean-composer-add" size="lg" icon={PlusIcon} label={menu.label} disabled={disabled} {...trigger} />}
+              {(trigger) => <IconButton className="lean-composer-add" data-guide="field:add" size="lg" icon={PlusIcon} label={menu.label} disabled={disabled} {...trigger} />}
             </Menu>
           ) : files && (
             <IconButton className="lean-composer-add" size="lg" icon={PlusIcon} label={tr("composer.addFiles")} disabled={attached.full} onClick={() => attached.pick("files")} />

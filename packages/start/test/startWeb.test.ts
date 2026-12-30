@@ -18,9 +18,10 @@ const item = (key: string, guide: boolean): StartNewsItemDto => ({
 
 interface Opened { steps: readonly PackageOnboardingSpotlightStep[]; onClose?: (reason: "done" | "skip", step: number) => void }
 
-function fakeHost(items: StartNewsItemDto[]) {
+function fakeHost(items: StartNewsItemDto[], onboarding: object = {}) {
   const opened: Opened[] = [];
   const tours: string[] = [];
+  const steps: string[][] = [];
   const links = new Map<string, () => boolean>();
   const seenPosts: unknown[] = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -37,7 +38,11 @@ function fakeHost(items: StartNewsItemDto[]) {
     navigation: { openPage: () => {} },
     capabilities: { register: () => off },
     onboarding: {
-      registerTour: (tour: { packageId: string }) => { tours.push(tour.packageId); return off; },
+      registerTour: (tour: { packageId: string; steps: { id: string }[] }) => {
+        tours.push(tour.packageId);
+        steps.push(tour.steps.map(({ id }) => id));
+        return off;
+      },
       openTour: () => true,
       spotlight: (steps: readonly PackageOnboardingSpotlightStep[], options?: { onClose?: Opened["onClose"] }) => {
         opened.push({ steps, ...(options?.onClose ? { onClose: options.onClose } : {}) });
@@ -45,9 +50,10 @@ function fakeHost(items: StartNewsItemDto[]) {
       },
       badge: () => off,
       guideLink: (id: string, open: () => boolean) => { links.set(id, open); return () => { links.delete(id); }; },
+      ...onboarding,
     },
   } as unknown as WebPackageHost;
-  return { host, opened, tours, links, seenPosts };
+  return { host, opened, tours, steps, links, seenPosts };
 }
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,5 +84,19 @@ test("several updates open What's new; a guide link opens the arrows without the
   assert.deepEqual([...fake.links.keys()], ["start/meet-start"], "only items with a guide get a link");
   assert.equal(fake.links.get("start/meet-start")!(), true);
   assert.equal(fake.opened[0]!.steps.length, 1, "from a chat the arrows start at once");
+  uninstall();
+});
+
+test("What's new waits for its drawings, and leaves out news about another kind of device", async () => {
+  let drawn = () => {};
+  const drawings = new Promise<void>((resolve) => { drawn = resolve; });
+  const items = [item("start/a", false), { ...item("start/phone", false), device: "phone" as const }, item("start/b", false)];
+  const fake = fakeHost(items, { device: () => "desktop", loadDrawings: () => drawings });
+  const uninstall = installStart(fake.host);
+  await settle(2_800);
+  assert.deepEqual(fake.tours, [], "no window with an empty picture");
+  drawn();
+  await settle(20);
+  assert.deepEqual(fake.steps, [["start/a", "start/b"]]);
   uninstall();
 });

@@ -799,20 +799,33 @@ export interface GuideSpotlightStep {
   title: GuideText;
   body: GuideText;
   prefer?: "right" | "left" | "bottom" | "top";
+  /** A place the interface opens before this step (`agents/plan`): an id a web
+   *  entry registered with `host.onboarding.guidePlace`. */
+  place?: string;
 }
 
 /** One "what's new" item a package announces. */
 export interface GuideNewsItem {
   /** Unique within the package, e.g. `hold-to-talk`. */
   id: string;
-  /** Release day, `YYYY-MM-DD`; newest items are shown first. */
+  /** Release day, `YYYY-MM-DD`; newest items are shown first, those of one
+   *  day in the order the package lists them. */
   date: string;
   title: GuideText;
   /** A sentence or two. */
   body: GuideText;
   /** Picture for the modal: a URL the browser can load or a pattern name
-   *  the shell draws (`waveform`, `orbit`, `rays`, `tiles`, `branches`). */
+   *  the shell draws (`waveform`, `orbit`, `rays`, `tiles`, `branches`, or a
+   *  drawing of one feature: `apps/web/src/components/tourArt.tsx`). */
   media?: { kind: "image"; src: string } | { kind: "pattern"; pattern: string };
+  /** The glyph the control itself wears, by its name in `TOUR_ICONS`
+   *  (`apps/web/src/components/tourIcons.ts`). */
+  icon?: string;
+  /** Where the feature lives, in the interface's own words. */
+  where?: GuideText;
+  /** The feature exists on this kind of device only: elsewhere the item is not
+   *  announced, and nobody is reminded of it. */
+  device?: "phone" | "desktop";
   /** Where a "New" mark sits until the person has seen the item. */
   badge?: string[];
   /** "Show me": arrows and captions over the real controls. */

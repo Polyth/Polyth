@@ -693,7 +693,7 @@ export function Standing(props: StandingProps) {
                   {islands && shownViews.length === 2 && <span className="standing-flow" aria-hidden="true" />}
                   {shownViews.map(({ id, label, icon, marked }) => (
                     <button
-                      key={id} type="button" className="standing-view" aria-current={id === current ? "page" : undefined} data-marked={marked || undefined}
+                      key={id} type="button" className="standing-view" data-guide={`view:${id}`} aria-current={id === current ? "page" : undefined} data-marked={marked || undefined}
                       {...(icon ? { "aria-label": label, title: label } : {})} onClick={() => views.onChange(id)}
                     >{icon ? <Icon icon={icon} size="lg" /> : label}</button>
                   ))}
@@ -703,7 +703,7 @@ export function Standing(props: StandingProps) {
                 {!tucked && <IconButton size="lg" icon={SearchIcon} label={historyTitle} aria-expanded={history.open} onClick={() => history.setOpen(!history.open)} />}
                 {views?.more ? (
                   <IconButton
-                    ref={moreSign} size="lg" className="standing-more-sign" icon={MoreIcon} label={views.items.find(({ id }) => id === views.more)!.label}
+                    ref={moreSign} size="lg" className="standing-more-sign" data-guide="view:more" icon={MoreIcon} label={views.items.find(({ id }) => id === views.more)!.label}
                     aria-expanded={moreShown} onClick={pressMore}
                   />
                 ) : !!entriesOfMenu.length && (

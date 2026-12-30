@@ -84,7 +84,7 @@ export function AgentMemoryArchive({ agentId, list, openSession, onForgotten }: 
     return next;
   });
   return (
-    <MemorySection title={tr("agents.mem.conversations")}>
+    <MemorySection title={tr("agents.mem.conversations")} guide="agent:conversations">
       {note && <Notice tone="warning" role="alert">{note}</Notice>}
       {!list.items ? <MemoryPending failed={list.failed} retry={() => void list.reload()} />
         : list.items.length === 0 ? <p className="agent-memory-hint">{tr("agents.mem.conversationsEmpty")}</p>

@@ -152,3 +152,37 @@ test("polyth://guide/<id> links open only a registered guide", () => {
   assert.equal(guide.openGuideLink("x"), false, "a failing handler is a refusal");
   throwing();
 });
+
+test("a step opens its place first, and the guide counts what it opened", () => {
+  guide.resetGuideForTest();
+  const opened: string[] = [];
+  const off = guide.registerGuidePlace("agents/plan", () => { opened.push(`plan@${guide.getGuideSpotlight()?.step}`); return true; });
+  guide.registerGuidePlace("agents/broken", () => { throw new Error("no"); });
+  assert.equal(guide.openGuideSpotlight([
+    { ...step("a"), place: "agents/plan" }, step("b"), { ...step("c"), place: "agents/broken" }, { ...step("d"), place: "agents/nobody" },
+  ]), true);
+  assert.deepEqual(opened, ["plan@0"], "opened with its step already current");
+  assert.equal(guide.getGuideSpotlight()?.opened, 1);
+  guide.nextGuideSpotlightStep();
+  assert.equal(guide.getGuideSpotlight()?.opened, 1, "a step without a place opens nothing");
+  guide.nextGuideSpotlightStep();
+  assert.equal(guide.getGuideSpotlight()?.step, 2, "a place that throws never stops the guide");
+  guide.nextGuideSpotlightStep();
+  assert.equal(guide.getGuideSpotlight()?.opened, 2, "a place nobody registered is skipped");
+  guide.setGuideSpotlightStep(0);
+  assert.deepEqual(opened, ["plan@0", "plan@0"], "going back opens it again");
+  guide.resetGuideForTest();
+  off();
+});
+
+test("every named drawing exists, and all of them carry one thread edge to edge", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { TOUR_ART_NAMES } = await import("../src/components/tourIcons.ts");
+  const source = await readFile(new URL("../src/components/tourArt.tsx", import.meta.url), "utf8");
+  const drawings = [...source.matchAll(/^ {2}"([a-z-]+)": \($([\s\S]*?)^ {2}\),$/gm)];
+  assert.deepEqual(drawings.map(([, name]) => name).sort(), [...TOUR_ART_NAMES].sort());
+  for (const [, name, body] of drawings) {
+    assert.match(body!, /d="M0 84 /, `${name}: the thread enters at the shared height`);
+    assert.match(body!, /(460 84|84 H460)/, `${name}: and leaves at it`);
+  }
+});

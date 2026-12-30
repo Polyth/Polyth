@@ -1,0 +1,32 @@
+/* Drawings of single features on announcement cards (tourArt.tsx). Tints mix
+ * from --text: hairline tokens vanish on light glass. */
+.tour-art {
+  --art-line: color-mix(in srgb, var(--text) 38%, var(--panel));
+  --art-edge: color-mix(in srgb, var(--text) 30%, var(--elevated));
+}
+.tour-art :where(.art-thread, .art-new, .art-tick, .art-sign, .art-now) { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tour-art .art-thread { stroke: var(--art-line); stroke-width: 2; }
+.tour-art .art-dotted { stroke-dasharray: 2 8; }
+.tour-art .art-tick { stroke: color-mix(in srgb, var(--text) 26%, var(--panel)); stroke-width: 1.5; }
+.tour-art .art-sign { stroke: color-mix(in srgb, var(--text) 60%, var(--elevated)); stroke-width: 2; }
+.tour-art .art-now { stroke: var(--text); stroke-width: 2; }
+.tour-art .art-now-dot { fill: var(--text); }
+.tour-art .art-new { stroke: var(--accent-text); stroke-width: 2.5; }
+.tour-art .art-heavy { stroke-width: 3; }
+.tour-art .art-box { fill: var(--elevated); stroke: var(--art-edge); stroke-width: 1.5; }
+.tour-art .art-behind { fill: color-mix(in srgb, var(--elevated) 70%, var(--panel)); }
+.tour-art .art-ghost { fill: none; stroke: var(--art-edge); stroke-width: 1.5; stroke-dasharray: 4 5; }
+.tour-art .art-box-new { fill: color-mix(in srgb, var(--accent) 12%, var(--elevated)); stroke: var(--accent-text); stroke-width: 1.75; }
+.tour-art .art-fill { fill: var(--accent); }
+.tour-art .art-halo { fill: rgba(var(--accent-rgb), 0.2); }
+.tour-art .art-ring-new { fill: var(--elevated); stroke: var(--accent-text); stroke-width: 2.5; }
+.tour-art .art-knot { fill: var(--elevated); stroke: color-mix(in srgb, var(--text) 45%, var(--elevated)); stroke-width: 2; }
+.tour-art .art-past { fill: color-mix(in srgb, var(--text) 42%, var(--panel)); }
+.tour-art .art-text { fill: var(--art-edge); }
+.tour-art .art-strong { fill: color-mix(in srgb, var(--text) 72%, var(--elevated)); }
+.tour-art .art-faint { fill: color-mix(in srgb, var(--text) 15%, var(--elevated)); }
+.tour-art .art-text-new { fill: var(--accent-text); }
+.tour-art .art-text-on { fill: var(--accent-ink); opacity: 0.72; }
+.tour-art .art-glyph-on { color: var(--accent-ink); }
+.tour-art .art-glyph-new { color: var(--accent-text); }
+.tour-art .art-glyph-cut { color: var(--panel); }

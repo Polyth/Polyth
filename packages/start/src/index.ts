@@ -6,8 +6,13 @@ export interface StartNewsItemDto {
   title: string;
   body: string;
   media?: { kind: "image"; src: string } | { kind: "pattern"; pattern: string };
+  /** The control's own glyph and where it lives, for the card. */
+  icon?: string;
+  where?: string;
+  /** Announced on this kind of device only. */
+  device?: "phone" | "desktop";
   badge?: string[];
-  spotlight?: Array<{ anchors: string[]; title: string; body: string; prefer?: "right" | "left" | "bottom" | "top" }>;
+  spotlight?: Array<{ anchors: string[]; title: string; body: string; prefer?: "right" | "left" | "bottom" | "top"; place?: string }>;
   seen: boolean;
 }
 

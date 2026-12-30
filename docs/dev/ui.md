@@ -7817,6 +7817,26 @@ the right strip and navigator rows; keep them when restyling. Start
 (`packages/start`) is the first user: it announces package news from
 `PACKAGE_GUIDES`.
 
+Two more primitives let a guide lead to a control that is not on screen.
+`guidePlace(id, open)` registers a place (`agents/plan`); a spotlight step with
+`place` opens it before its anchor is looked for, and the guide keeps the
+overlay when the place itself replaced the page (`openPage` clears overlays). A
+place nobody registered is skipped: the step then falls back to a centred card.
+The shell's own places are `apps/web/src/guidePlaces.ts` (`chat/composer`,
+`composer/compact`, `composer/full`). `device()` says `phone` or `desktop`, so a
+package can leave out news about a control this screen does not have.
+
+An announcement card may carry `icon` (a name from
+`apps/web/src/components/tourIcons.ts`, the glyph the control itself wears) and
+`where` (one line saying where the feature lives, beside that glyph). Its
+drawing is `media: { kind: "pattern", pattern }` with a name from
+`TOUR_ART_NAMES`; `tourArt.tsx` loads with the first card that needs one, and a
+package that opens What's new by itself calls `loadDrawings()` first and waits
+for it (right after a launch that file queues behind everything else). Every
+drawing is a 460 × 168 view crossed by one thread that enters and leaves at
+y = 84, so consecutive cards read as one line; the accent marks only what is
+new, and drawings carry no words. An unknown drawing or glyph is left out.
+
 **Chat settings** (`settings/ChatSettingsPage.tsx`, model in
 `chatSettingsModel.ts`) read as a summary beside a live preview. *Level of
 detail* (Minimal / Balanced / Detailed) writes the look preferences together:

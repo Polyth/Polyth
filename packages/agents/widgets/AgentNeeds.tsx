@@ -43,7 +43,7 @@ export function NeedLinks({ need: { url } }: { need: Pick<RunNeed, "url"> }) {
 /** What it asks, inside a bubble. */
 export function NeedWords({ need, id }: { need: RunNeed; /** By which the page leads to it. */ id: string }) {
   return (
-    <div className="standing-ask" data-holds={id}>
+    <div className="standing-ask" data-guide="agent:ask" data-holds={id}>
       {!need.done && need.kind !== "question" && <p className="standing-kicker">{tr(need.kind === "decision" ? "agents.need.needsOk" : "agents.needsYou")}</p>}
       <p className="standing-ask-what" dir="auto"><TextWithChats text={need.text} /></p>
       {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}

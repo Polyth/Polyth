@@ -17,6 +17,7 @@ import MakeAgentAction from "./MakeAgentAction.tsx";
 import AgentSessionChip, { AgentPageBack } from "./AgentSessionChip.tsx";
 import AgentFutureApproval, { type PolicyEffect } from "./AgentFutureApproval.tsx";
 import { bindAgentsHost } from "./agentsStore.ts";
+import { registerAgentPlaces } from "./agentGuidePlaces.ts";
 import { agentProjectStatusSource } from "./agentProjectStatus.ts";
 import { AGENTS_PAGE_ID, openAgentIntent, openAgentNotice, openAgentsHome } from "./agentActions.ts";
 import { AGENT_MATTER_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
@@ -24,6 +25,7 @@ import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 export default defineWebPackage((host) => () => {
   const off = [
+    registerAgentPlaces(host),
     // An agent opens in place of Chat, like a chat does: its own screen,
     // reached from its row in the navigator.
     ...(host.pages ? [host.pages.register({

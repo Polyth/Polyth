@@ -421,6 +421,7 @@ export default function ComposerAddMenu(props: ChatAddMenuProps | ThreadAddMenuP
         ref={triggerRef}
         type="button"
         className="chip composer-add-trigger"
+        data-guide={props.own && "field:add"}
         aria-label={tr("composeraddmenu.addFilesContextAndTools")}
         aria-haspopup="menu"
         aria-expanded={open}

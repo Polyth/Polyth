@@ -14,6 +14,8 @@ export const GUIDE_PAGE_MAX_CHARS = 6_000;
 const MAX_NEWS_PER_PACKAGE = 12;
 const MAX_SPOTLIGHT_STEPS = 6;
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const PLACE = /^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/;
+const NAME = /^[a-z][a-z-]{0,31}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function createGuideRegistry(onChange: () => void): PackageGuideRegistry {
@@ -46,8 +48,11 @@ export interface StartNewsItem {
   title: string;
   body: string;
   media?: GuideNewsItem["media"];
+  icon?: string;
+  where?: string;
+  device?: "phone" | "desktop";
   badge?: string[];
-  spotlight?: Array<{ anchors: string[]; title: string; body: string; prefer?: "right" | "left" | "bottom" | "top" }>;
+  spotlight?: Array<{ anchors: string[]; title: string; body: string; prefer?: "right" | "left" | "bottom" | "top"; place?: string }>;
   seen: boolean;
 }
 
@@ -81,6 +86,7 @@ export function newsItems(contributions: readonly PackageGuideContribution[], lo
           title: guideText(step.title, locale).slice(0, 120),
           body: guideText(step.body, locale).slice(0, 400),
           ...(step.prefer ? { prefer: step.prefer } : {}),
+          ...(step.place && PLACE.test(step.place) ? { place: step.place } : {}),
         }];
       });
       out.push({
@@ -90,13 +96,17 @@ export function newsItems(contributions: readonly PackageGuideContribution[], lo
         title: guideText(item.title, locale).slice(0, 120),
         body: guideText(item.body, locale).slice(0, 600),
         ...(media ? { media } : {}),
+        ...(item.icon && NAME.test(item.icon) ? { icon: item.icon } : {}),
+        ...(item.where ? { where: guideText(item.where, locale).slice(0, 80) } : {}),
+        ...(item.device === "phone" || item.device === "desktop" ? { device: item.device } : {}),
         ...(badge ? { badge } : {}),
         ...(spotlight.length ? { spotlight } : {}),
         seen: seen.has(key),
       });
     }
   }
-  return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
+  // Packages come by id and their items as listed; the sort is stable.
+  return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -122,7 +132,7 @@ export function guideFiles(
   const news = newsItems(contributions, locale, seen);
   const lines = ["# What's new", "Newest first. [new] = the person has not opened it yet. guide = link that opens its visual guide.", ""];
   for (const item of news.slice(0, 40)) {
-    lines.push(`- ${item.seen ? "" : "[new] "}${item.date} ${item.key}: ${oneLine(item.title)}. ${oneLine(item.body)}${item.spotlight ? ` (guide: polyth://guide/${item.key})` : ""}`);
+    lines.push(`- ${item.seen ? "" : "[new] "}${item.date} ${item.key}: ${oneLine(item.title)}. ${oneLine(item.body)}${item.device ? ` (${item.device} only)` : ""}${item.spotlight ? ` (guide: polyth://guide/${item.key})` : ""}`);
   }
   if (!news.length) lines.push("Nothing announced yet.");
   files["news/_index.md"] = `${lines.join("\n")}\n`;

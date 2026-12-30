@@ -18,6 +18,7 @@ import {
   type IntroCardPlacement,
   type IntroRect,
 } from "../shellIntro.ts";
+import { installGuidePlaces } from "../guidePlaces.ts";
 import { getState, setOverlay, useStore } from "../store.ts";
 import { tr } from "../i18n/index.ts";
 import { Button } from "./ui/index.ts";
@@ -46,10 +47,13 @@ export default function GuideSpotlight() {
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const claimed = useRef(false);
+  const openedPlaces = useRef(0);
   const [layout, setLayout] = useState<Layout | null>(null);
+  useEffect(() => installGuidePlaces(), []);
   const step = state ? state.steps[state.step] : undefined;
   const index = state?.step ?? 0;
   const total = state?.steps.length ?? 0;
+  const opened = state?.opened ?? 0;
   const last = index === total - 1;
 
   // One overlay at a time: another one taking over ends the guide.
@@ -57,9 +61,13 @@ export default function GuideSpotlight() {
     if (!open) {
       if (claimed.current && getState().overlay === "onboarding") setOverlay(null);
       claimed.current = false;
+      openedPlaces.current = 0;
       return;
     }
-    if (!claimed.current) {
+    // The guide itself opened a place, which closed every overlay.
+    const moved = opened !== openedPlaces.current;
+    openedPlaces.current = opened;
+    if (!claimed.current || moved) {
       claimed.current = true;
       if (overlay !== "onboarding") setOverlay("onboarding");
       return;
@@ -68,7 +76,7 @@ export default function GuideSpotlight() {
       claimed.current = false;
       closeGuideSpotlight();
     }
-  }, [open, overlay]);
+  }, [open, opened, overlay]);
 
   useModalSurface({
     open,

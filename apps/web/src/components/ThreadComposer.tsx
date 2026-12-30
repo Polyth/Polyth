@@ -128,6 +128,7 @@ export default function ThreadComposer(props: ThreadComposerProps) {
       // A touch on any control here, or on a picker it opens, acts on the first
       // tap and leaves the software keyboard open (mobileViewport.ts).
       data-keep-keyboard=""
+      data-guide="field"
       onPointerDownCapture={(event) => commitComposingWord(event, input.current)}
       style={phone && band > 0 ? { "--composer-band": `${band}px` } as CSSProperties : undefined}
       className={`composer composer-simple composer-focus-light thread-composer${composerStateClass(state, { presented, inputFocused: focused, hasDraft })}${className ? ` ${className}` : ""}`}
@@ -136,7 +137,7 @@ export default function ThreadComposer(props: ThreadComposerProps) {
     >
       <GlassDock className={`composer-card${chip ? " is-composer-mode" : ""}`}>
         {attached.question}
-        {config && <div className="composer-config composer-config-row">{config}</div>}
+        {config && <div className="composer-config composer-config-row" data-guide="field:controls">{config}</div>}
         {attached.tray}
         <div className="composer-input" data-private="">
           {chip && (

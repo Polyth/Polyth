@@ -31,11 +31,13 @@ function useRowFocus() {
 }
 
 /** One labelled region with its single heading. */
-export function MemorySection({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+export function MemorySection({ title, className, guide, children }: {
+  title: string; className?: string; /** What a guide points at it by. */ guide?: string; children: ReactNode;
+}) {
   const id = useId();
   const focus = useRowFocus();
   return (
-    <section ref={focus.section} onFocus={focus.onFocus} className={`agents-section agent-mem-section${className ? ` ${className}` : ""}`} aria-labelledby={id}>
+    <section ref={focus.section} onFocus={focus.onFocus} className={`agents-section agent-mem-section${className ? ` ${className}` : ""}`} aria-labelledby={id} data-guide={guide}>
       <h2 ref={focus.heading} tabIndex={-1} className="agents-section-title" id={id}>{title}</h2>
       {children}
     </section>

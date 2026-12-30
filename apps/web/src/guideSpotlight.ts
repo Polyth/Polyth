@@ -11,6 +11,10 @@ export type GuideSpotlightEnd = "done" | "skip";
 export interface GuideSpotlightState {
   steps: readonly PackageOnboardingSpotlightStep[];
   step: number;
+  /** How many places the guide has opened. Opening one closes whatever overlay
+   *  is on screen, the guide's own claim included; GuideSpotlight takes the
+   *  claim back when this number has moved. */
+  opened: number;
   onClose?: (reason: GuideSpotlightEnd, step: number) => void;
 }
 
@@ -38,6 +42,15 @@ export function subscribeGuideSpotlight(listener: () => void): () => void {
 
 const MAX_STEPS = 8;
 
+/** Show a step, with the place it is about already open behind it. */
+function showStep(next: Omit<GuideSpotlightState, "opened">, opened: number): void {
+  const place = next.steps[next.step]?.place;
+  // Counted before it opens: what the opening closes must not read as another
+  // overlay taking over.
+  setSpotlight({ ...next, opened: place && guidePlaces.has(place) ? opened + 1 : opened });
+  if (place) openGuidePlace(place);
+}
+
 /** Open a guide; false when it has no usable step or one is already open. */
 export function openGuideSpotlight(
   steps: readonly PackageOnboardingSpotlightStep[],
@@ -49,25 +62,44 @@ export function openGuideSpotlight(
     .slice(0, MAX_STEPS)
     .map((step) => ({ ...step, anchors: Array.isArray(step.anchors) ? step.anchors.filter((a) => typeof a === "string") : [] }));
   if (!usable.length) return false;
-  setSpotlight({ steps: usable, step: 0, ...(onClose ? { onClose } : {}) });
+  showStep({ steps: usable, step: 0, ...(onClose ? { onClose } : {}) }, 0);
   return true;
 }
 
 export function setGuideSpotlightStep(step: number): void {
   if (!spotlight) return;
   const clamped = Math.max(0, Math.min(step, spotlight.steps.length - 1));
-  if (clamped !== spotlight.step) setSpotlight({ ...spotlight, step: clamped });
+  if (clamped !== spotlight.step) showStep({ ...spotlight, step: clamped }, spotlight.opened);
 }
 
 export function nextGuideSpotlightStep(): void {
   if (!spotlight) return;
   if (spotlight.step >= spotlight.steps.length - 1) endSpotlight("done");
-  else setSpotlight({ ...spotlight, step: spotlight.step + 1 });
+  else showStep({ ...spotlight, step: spotlight.step + 1 }, spotlight.opened);
 }
 
 /** Skip, Esc or another overlay taking over. */
 export function closeGuideSpotlight(): void {
   endSpotlight("skip");
+}
+
+// ---- places ------------------------------------------------------------------
+// A step names the place its control is in (`agents/plan`), and whoever owns
+// that place opens it. The step is shown either way: with no control on screen
+// its caption stands in the middle.
+
+const PLACE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/;
+const guidePlaces = new Map<string, () => boolean>();
+
+/** Register how a place opens; the same id replaces it. */
+export function registerGuidePlace(id: string, open: () => boolean): () => void {
+  if (!PLACE_ID_RE.test(id)) return () => {};
+  guidePlaces.set(id, open);
+  return () => { if (guidePlaces.get(id) === open) guidePlaces.delete(id); };
+}
+
+function openGuidePlace(id: string): boolean {
+  try { return guidePlaces.get(id)?.() ?? false; } catch { return false; }
 }
 
 // ---- guide links -------------------------------------------------------------
@@ -160,4 +192,5 @@ export function resetGuideForTest(): void {
   badges.clear();
   badgeList = [];
   guideLinks.clear();
+  guidePlaces.clear();
 }

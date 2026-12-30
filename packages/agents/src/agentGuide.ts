@@ -1,6 +1,7 @@
 // The Agents page of the handbook (PACKAGE_GUIDES): reference text the Start
 // agent reads on demand when someone asks how Polyth Agents work.
 import type { PackageGuideContribution } from "@polyth/plugins";
+import { agentsNews } from "./agentNews.ts";
 
 export const agentsGuide: PackageGuideContribution = {
   packageId: "agents",
@@ -37,5 +38,7 @@ Keep it cheap
 
 Reading it
 - Its page shows the latest report, what it needs from you ("Needs you") and its runs. Thumbs on a report teach it what helps.
-- Notify: alerts only (default), every update, or off.`,
+- Notify: alerts only (default), every update, or off.
+- Its composer is a plain field. Settings → Model → "Choose the model in the conversation" puts the model and harness under it.`,
+  news: agentsNews,
 };

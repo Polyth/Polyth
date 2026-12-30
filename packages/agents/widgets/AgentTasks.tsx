@@ -80,7 +80,7 @@ function AddTask({ agent, nextTime, onAdded }: { agent: ScheduleTaskDto; nextTim
   };
   return (
     <form
-      className="agent-tasks-add" data-keep-keyboard="" onSubmit={(event) => void add(event)} onFocus={() => setOpen(true)}
+      className="agent-tasks-add" data-guide="agent:tasks" data-keep-keyboard="" onSubmit={(event) => void add(event)} onFocus={() => setOpen(true)}
       onBlur={(event: FocusEvent<HTMLFormElement>) => {
         if (event.currentTarget.contains(event.relatedTarget)) return;
         setOpen(false);
@@ -192,7 +192,7 @@ export default function AgentTasks({ agent, host, sources, blocked, settingsDirt
         : asks.length > 0 && <Stack count={asks.length} title={<AskTitle key={asks[0]!.key} ask={asks[0]!} />} onOpen={onAsks} />}
       <section>
         <div className="agent-tasks-head">
-          <h2><button type="button" className="agent-tasks-when" title={tr("scheduleview.schedule")} onClick={open}><b>{title}</b>{how && <span>{how}</span>}<Icon icon={ChevronRightIcon} size="sm" /></button></h2>
+          <h2><button type="button" className="agent-tasks-when" data-guide="agent:when" title={tr("scheduleview.schedule")} onClick={open}><b>{title}</b>{how && <span>{how}</span>}<Icon icon={ChevronRightIcon} size="sm" /></button></h2>
           {running ? <IconButton icon={StopIcon} size="lg" label={tr("agents.stop")} onClick={() => void stopAgent(agent)} />
             : state === "active" ? <IconButton icon={PlayIcon} size="lg" label={tr("scheduleview.runNow")} onClick={() => void runTask(agent)} />
               : state !== "review" && <IconButton icon={PlayIcon} size="lg" label={tr("agents.resume")} onClick={() => void pauseAgent(agent, false)} />}
@@ -207,7 +207,7 @@ export default function AgentTasks({ agent, host, sources, blocked, settingsDirt
       {/* What it does now is one thing, what waits for its next wake another. */}
       {running && notes.length > 0 && <section><h2>{nextTime}</h2><ul data-tasks="next">{notes}</ul></section>}
       {!!agent.duties?.length && (
-        <section>
+        <section data-guide="agent:always">
           <h2>{tr("agents.tasks.always")}</h2>
           <ul data-tasks="always">
             {agent.duties.map((duty) => <Task key={duty.id} sign={<Icon icon={AlwaysIcon} size="md" />} text={duty.text} onOpen={() => onTask({ when: "always", id: duty.id })} />)}

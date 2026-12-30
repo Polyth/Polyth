@@ -182,7 +182,7 @@ export default function AgentScreen({
     const off = onAgentPageRequest(() => {
       const request = takeAgentPageRequest(agent.id);
       if (request) setCard(null);
-      if (request?.tab) setTab(request.tab);
+      if (request?.tab) { setTab(request.tab); setSchedule(false); }
       if (request?.matter) { setMaterialsOpen(false); setWanted(request.matter); }
       if (request?.latest) { setMaterialsOpen(false); setLatest({}); }
     });

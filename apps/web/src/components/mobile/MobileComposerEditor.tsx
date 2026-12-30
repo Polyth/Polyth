@@ -20,7 +20,7 @@ export function ComposerEditBar({ view, onView, onUndo, onDone }: {
 }) {
   return <div className="mobile-composer-edit-bar">
     <div className="mobile-composer-views" role="group" aria-label={tr("composer.mobileRailViews")} data-view={view}>
-      {VIEWS.map((option) => <button key={option} type="button" aria-pressed={option === view} onClick={() => onView(option)}>
+      {VIEWS.map((option) => <button key={option} type="button" aria-pressed={option === view} data-guide={`composer:view-${option}`} onClick={() => onView(option)}>
         <span>{option === "compact" ? tr("composer.mobileRailViewCompact") : tr("composer.mobileRailViewFull")}</span>
         {option !== view && <TapHaptic />}
       </button>)}

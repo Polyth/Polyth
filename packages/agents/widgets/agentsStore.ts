@@ -176,6 +176,21 @@ export function takeAgentPageRequest(agentId?: string): AgentPageRequest | null 
   return request;
 }
 
+/** One row of an agent's settings to unfold; the settings take it when they stand. */
+let pendingRow: { agentId: string; row: string } | null = null;
+
+export function requestAgentSettingsRow(agentId: string, row: string): void {
+  pendingRow = { agentId, row };
+  requestAgentPage(agentId, "settings");
+}
+
+export function takeAgentSettingsRow(agentId: string): string | null {
+  if (pendingRow?.agentId !== agentId) return null;
+  const { row } = pendingRow;
+  pendingRow = null;
+  return row;
+}
+
 export function onAgentPageRequest(listener: () => void): () => void {
   pageListeners.add(listener);
   return () => pageListeners.delete(listener);

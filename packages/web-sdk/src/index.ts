@@ -2400,6 +2400,17 @@ export interface WebPackageHost {
      *  `[a-z0-9._-]`; the same id replaces the earlier handler. An id nobody
      *  registered renders as plain text. Optional; feature-detect it. */
     guideLink?(id: string, open: () => boolean): Unregister;
+    /** Register a place a guide step can open first (`step.place`), such as
+     *  one tab of a page: `<your package id>/<place>`. `open` returns false
+     *  when it cannot be shown now. Optional; feature-detect it. */
+    guidePlace?(id: string, open: () => boolean): Unregister;
+    /** The kind of interface on screen now, for news about one of them only.
+     *  Optional; feature-detect it. */
+    device?(): "phone" | "desktop";
+    /** Fetch the drawings announcement cards carry (`media` patterns), so a
+     *  window that opens by itself never opens with an empty picture. Settles
+     *  when they are here or could not be fetched. Optional; feature-detect it. */
+    loadDrawings?(): Promise<void>;
   };
   projectSettings: {
     register(contribution: ProjectSettingsContribution): Unregister;

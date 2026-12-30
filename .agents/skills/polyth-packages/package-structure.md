@@ -96,7 +96,11 @@ folder rules below them.
    then the arrows), and the Start agent links it in chat as
    `[Show me](polyth://guide/<packageId>/<itemId>)`. Text is `GuideText`
    (English plus translations by locale). Anchor on `[data-guide="…"]` hooks
-   (`capability:<id>` exists on every launcher). Nothing breaks when Start is
+   (`capability:<id>` exists on every launcher). An item may also name an
+   `icon`, a `where` line and a `device` it is for, and a step the `place` it
+   opens first (`host.onboarding.guidePlace`; see `docs/dev/ui.md`, *Package
+   guides over the shell*). Items of one date are shown in the order they are
+   contributed. Nothing breaks when Start is
    absent. Example: `packages/start/src/ownGuide.ts`.
 4. **Its tests, strings, styles and docs travel with it**: `packages/<id>/test`,
    `packages/<id>/src/i18n`, scoped CSS in the package. Host tests do not

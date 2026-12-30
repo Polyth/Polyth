@@ -52,7 +52,9 @@ import { friendlyError } from "../settings.ts";
 import { registerUiPreference } from "../settingsSync.ts";
 import { registerPackageOnboarding } from "./onboarding/registry.ts";
 import { getPackageTourState, openPackageTour } from "./onboarding/controller.ts";
-import { getGuideSpotlight, openGuideSpotlight, registerGuideBadge, registerGuideLink } from "../guideSpotlight.ts";
+import { loadTourArt } from "../components/tourIcons.ts";
+import { getGuideSpotlight, openGuideSpotlight, registerGuideBadge, registerGuideLink, registerGuidePlace } from "../guideSpotlight.ts";
+import { getShellMode } from "../responsiveShell.ts";
 import { registerShellIntroStep } from "../shellIntro.ts";
 import {
   closePackageWindow,
@@ -280,6 +282,9 @@ export const webPackageHost: WebPackageHost = {
     },
     badge: (badge) => registerGuideBadge(badge),
     guideLink: (id, open) => registerGuideLink(id, open),
+    guidePlace: (id, open) => registerGuidePlace(id, open),
+    device: () => (getShellMode() === "phone" ? "phone" : "desktop"),
+    loadDrawings: () => loadTourArt().then(() => {}, () => {}),
   },
   markdown: {
     registerFence: registerMarkdownFence,

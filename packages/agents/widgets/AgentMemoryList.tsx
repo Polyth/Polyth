@@ -93,7 +93,7 @@ export function AgentMemoryFacts({ agentId, version, onChanged, reviewCount, sou
   };
 
   return (
-    <MemorySection title={tr("agents.mem.facts")}>
+    <MemorySection title={tr("agents.mem.facts")} guide="agent:facts">
       <div className="agent-mem-tools">
         <TextInput
           uiSize="sm" type="search" dir="auto" value={typed} maxLength={200}

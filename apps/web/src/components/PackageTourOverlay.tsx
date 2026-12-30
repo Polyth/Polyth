@@ -4,7 +4,7 @@
 // screenshot or a designed SVG pattern so no stock assets are needed.
 // Esc dismisses WITHOUT persisting (the tour returns next session); the
 // explicit skip buttons persist through packages/onboarding/prefs.ts.
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type {
   PackageOnboardingHighlightWhere,
   PackageOnboardingMedia,
@@ -16,7 +16,8 @@ import {
 import type { PackageOnboardingStepLink } from "../packages/onboarding/types.ts";
 import { openSettingsPage } from "../store.ts";
 import { tr } from "../i18n/index.ts";
-import { Button } from "./ui/index.ts";
+import { Button, Icon } from "./ui/index.ts";
+import { loadTourArt, TOUR_ART_NAMES, TOUR_ICONS } from "./tourIcons.ts";
 import { useModalScrollLock } from "./a11y/Dialog.tsx";
 import { useExitGhost } from "../exitGhost.ts";
 
@@ -30,6 +31,9 @@ const HIGHLIGHT_WHERE_LABELS: Record<PackageOnboardingHighlightWhere, string> = 
   composer: tr("packagetouroverlay.aboveTheComposer"),
   header: tr("packagetouroverlay.inTheWorkspaceHeader"),
 };
+
+/** Drawings of single features: only an announcement needs them. */
+const TourArt = lazy(loadTourArt);
 
 const WAVE_BARS = [16, 34, 22, 52, 78, 44, 96, 118, 66, 104, 82, 48, 70, 36, 24, 14];
 const WAVE_ACCENT = new Set([5, 6, 7, 8, 9]);
@@ -148,6 +152,9 @@ function TourMedia({ media, seed }: { media: PackageOnboardingMedia | undefined;
   if (media?.kind === "image" && media.src) {
     return <img className="package-tour-shot" src={media.src} alt="" />;
   }
+  if (media?.pattern && TOUR_ART_NAMES.has(media.pattern)) {
+    return <Suspense fallback={null}><TourArt name={media.pattern} /></Suspense>;
+  }
   switch (media?.pattern) {
     case "branches": return <BranchesArt />;
     case "waveform": return <WaveformArt />;
@@ -226,6 +233,7 @@ export default function PackageTourOverlay() {
   const { tour, mode, step } = state;
   const current = tour.steps[step]!;
   const lastStep = step === tour.steps.length - 1;
+  const news = mode === "news";
 
   return (
     <div
@@ -247,9 +255,14 @@ export default function PackageTourOverlay() {
           <TourMedia media={current.media} seed={tour.title} />
         </div>
         <div className="package-tour-body" key={current.id}>
-          <span className="package-tour-kicker">
+          {current.where ? (
+            <p className="package-tour-where">
+              {current.icon && TOUR_ICONS[current.icon] && <Icon icon={TOUR_ICONS[current.icon]!} size="md" />}
+              <span>{current.where}</span>
+            </p>
+          ) : <span className="package-tour-kicker">
             {mode === "news" ? tr("packagetouroverlay.whatsNew") : mode === "preview" ? tr("packagetouroverlay.packageTour") : tr("packagetouroverlay.meetThisPackage")} · {tour.title}
-          </span>
+          </span>}
           <h2 id="package-tour-title">{current.title}</h2>
           <p className="package-tour-copy" id="package-tour-copy">{current.body}</p>
           {current.highlight && (
@@ -261,7 +274,7 @@ export default function PackageTourOverlay() {
               </div>
             </div>
           )}
-          {current.spotlight?.length ? (
+          {!news && current.spotlight?.length ? (
             <div>
               <Button size="sm" className="package-tour-show" onClick={showPackageTourSpotlight}>
                 {tr("packagetouroverlay.showMe")}
@@ -276,7 +289,18 @@ export default function PackageTourOverlay() {
             </div>
           )}
         </div>
-        <div className="package-tour-foot">
+        {news ? <div className="package-tour-foot package-tour-news-foot">
+          <span className="package-tour-count package-tour-news-count">{tr("shellintro.stepCount", { step: step + 1, total: tour.steps.length })}</span>
+          <div className="package-tour-actions">
+            {step > 0 && <Button size="sm" variant="ghost" onClick={previousPackageTourStep}>{tr("common.back")}</Button>}
+            <Button size="sm" variant={current.spotlight?.length ? "ghost" : "primary"} onClick={nextPackageTourStep}>
+              {lastStep ? tr("common.done") : tr("common.next")}
+            </Button>
+            {current.spotlight?.length ? (
+              <Button size="sm" variant="primary" onClick={showPackageTourSpotlight}>{tr("packagetouroverlay.showMe")}</Button>
+            ) : null}
+          </div>
+        </div> : <div className="package-tour-foot">
           <div className="package-tour-dots">
             {tour.steps.map((item, index) => (
               <button
@@ -298,8 +322,8 @@ export default function PackageTourOverlay() {
               {lastStep ? tr("common.done") : tr("common.next")}
             </Button>
           </div>
-        </div>
-        {mode !== "news" && <div className="package-tour-skips">
+        </div>}
+        {!news && <div className="package-tour-skips">
           <Button type="button" variant="ghost" size="sm" className="package-tour-skip" onClick={() => closePackageTour("skip")}>
             {tr("packagetouroverlay.skipThisTour")}</Button>
           <span aria-hidden="true">·</span>

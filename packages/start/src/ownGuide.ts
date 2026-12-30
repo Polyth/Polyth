@@ -26,6 +26,46 @@ Limits
 - Start never makes itself louder or more expensive without asking. Deleting the agent on the Agents page stops it; it is not recreated until the person asks.`,
   news: [
     {
+      // The phone composer is the shell's own; Start speaks for the shell.
+      id: "phone-composer",
+      date: "2026-12-28",
+      device: "phone",
+      icon: "options",
+      where: { en: "The composer on a phone", uk: "Композер на телефоні" },
+      title: { en: "Two looks of the composer, buttons of your own", uk: "Два вигляди композера, кнопки ваші" },
+      body: {
+        en: "A compact row while you are not writing, the full one once you touch the field. Arrange the buttons of each: “+”, “Edit buttons”.",
+        uk: "Компактний рядок, поки не пишете, і повний, щойно торкнулися поля. Кнопки для кожного розставте окремо: «+», «Налаштувати кнопки».",
+      },
+      media: { kind: "pattern", pattern: "composer-looks" },
+      spotlight: [
+        {
+          place: "chat/composer",
+          anchors: [".composer-add-trigger"],
+          title: { en: "Start with “+”", uk: "Почніть із «+»" },
+          body: {
+            en: "Its last row, “Edit buttons”, opens the composer's editor. Holding a button of the composer leads there too.",
+            uk: "Останній рядок меню, «Налаштувати кнопки», відкриває редактор. Туди ж веде довге натискання на кнопку композера.",
+          },
+          prefer: "top",
+        },
+        {
+          place: "composer/compact",
+          anchors: ["[data-guide=\"composer:view-compact\"]"],
+          title: { en: "Compact", uk: "Компактний" },
+          body: { en: "The composer while you are not writing. Keep only what you need most in this row.", uk: "Такий композер, поки ви не пишете. Лишіть у рядку найпотрібніше." },
+          prefer: "top",
+        },
+        {
+          place: "composer/full",
+          anchors: ["[data-guide=\"composer:view-full\"]"],
+          title: { en: "Full", uk: "Повний" },
+          body: { en: "The composer once you touch the field. It has more room and buttons of its own.", uk: "Такий він, коли ви торкнулися поля. Тут місця більше, і кнопки свої." },
+          prefer: "top",
+        },
+      ],
+    },
+    {
       id: "meet-start",
       date: "2026-12-19",
       title: { en: "Meet Start, your guide", uk: "Знайомтеся: Старт, ваш провідник" },
@@ -33,7 +73,9 @@ Limits
         en: "Ask Start how anything in Polyth works, see what's new with guides like this one, and get a short weekly digest.",
         uk: "Питайте Старт, як працює будь-що в Polyth, дивіться, що нового, з такими гайдами, і отримуйте короткий тижневий підсумок.",
       },
-      media: { kind: "pattern", pattern: "orbit" },
+      icon: "compass",
+      where: { en: "Agents, Start", uk: "Агенти, Старт" },
+      media: { kind: "pattern", pattern: "compass" },
       badge: ["[data-guide=\"capability:start\"]"],
       spotlight: [
         {

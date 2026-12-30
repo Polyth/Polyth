@@ -315,12 +315,14 @@ const EDIT_REQUEST_EVENT = "polyth:mobile-composer-rail-edit";
 
 /** Ask the fresh-chat composer to enter its button-arranging mode. The new
  *  chat's Customize panel uses this on phones, where composer buttons live in
- *  this per-project rail rather than in the shared widget layout. */
-export function requestMobileRailEdit(): void {
-  window.dispatchEvent(new Event(EDIT_REQUEST_EVENT));
+ *  this per-project rail rather than in the shared widget layout. With `view`
+ *  (a guide showing one look) the composer of an open chat answers as well. */
+export function requestMobileRailEdit(view?: MobileRailView): void {
+  window.dispatchEvent(new CustomEvent(EDIT_REQUEST_EVENT, { detail: view }));
 }
 
-export function subscribeMobileRailEditRequest(listener: () => void): () => void {
-  window.addEventListener(EDIT_REQUEST_EVENT, listener);
-  return () => window.removeEventListener(EDIT_REQUEST_EVENT, listener);
+export function subscribeMobileRailEditRequest(listener: (view?: MobileRailView) => void): () => void {
+  const onRequest = (event: Event) => { listener((event as CustomEvent<MobileRailView | undefined>).detail ?? undefined); };
+  window.addEventListener(EDIT_REQUEST_EVENT, onRequest);
+  return () => window.removeEventListener(EDIT_REQUEST_EVENT, onRequest);
 }

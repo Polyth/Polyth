@@ -7591,6 +7591,7 @@ export interface PackageOnboardingMedia {
   /** Image URL, required when kind is "image". */
   src?: string;
   /** Pattern key (e.g. "branches", "waveform", "tiles", "orbit", "rays"),
+   * or a drawing of one feature (`TOUR_ART` in the web app),
    * used when kind is "pattern". Unknown keys fall back to a typographic
    * treatment of the tour title. */
   pattern?: string;
@@ -7614,6 +7615,11 @@ export interface PackageOnboardingStep {
   highlight?: string;
   /** Location of the highlighted control. Defaults to "settings". */
   highlightWhere?: PackageOnboardingHighlightWhere;
+  /** Name of the shell glyph the control itself wears (`TOUR_ICONS` in the web
+   * app). Shown with `where`, so the person knows what to look for. */
+  icon?: string;
+  /** Where the feature lives, in the interface's own words. */
+  where?: string;
   media?: PackageOnboardingMedia;
   /** "Show me": closes the tour and points at the real controls with arrows
    * and captions (see {@link PackageOnboardingSpotlightStep}). */
@@ -7631,6 +7637,10 @@ export interface PackageOnboardingSpotlightStep {
   body: string;
   /** Side of the target the caption prefers. Defaults to `bottom`. */
   prefer?: "right" | "left" | "bottom" | "top";
+  /** A place to open before this step, by the id it was registered under
+   * (`host.onboarding.guidePlace`), so the control is on screen. An id nobody
+   * registered is skipped. */
+  place?: string;
 }
 
 /** A package's multi-step introduction overlay. Tours are registered

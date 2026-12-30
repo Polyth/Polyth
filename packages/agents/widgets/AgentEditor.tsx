@@ -17,6 +17,7 @@ import { defaultWeeklyView, validateCadenceView, viewToCadence } from "../src/ca
 import AgentGlyph, { AgentStandingMark } from "./AgentGlyph.tsx";
 import { AgentChoice, AgentFold, AgentFoldHead, AgentLine, FoldsProvider, scrollerOf, useFolds } from "./AgentFold.tsx";
 import { FailuresPanel, FilePanel, fineValues, LimitsPanel, MemoryPanel, WakesPanel } from "./AgentFine.tsx";
+import { onAgentPageRequest, takeAgentSettingsRow } from "./agentsStore.ts";
 import { formatWake } from "./agentTime.ts";
 import {
   AGENT_COLORS, routeHarnessId, routeWithHarness, routeWithModel, type AgentDraftState, type AgentRoute, type PermissionChoice,
@@ -213,6 +214,15 @@ export default function AgentEditor({
       onChange(entered.current);
     }
   };
+
+  // A guide leads to one row of these settings.
+  const shownAgent = task?.id;
+  useEffect(() => {
+    if (!shownAgent) return;
+    const show = () => { const row = takeAgentSettingsRow(shownAgent); if (row) folds.show(row); };
+    show();
+    return onAgentPageRequest(show);
+  }, [shownAgent]);
 
   // A freshly issued webhook URL is shown once: bring it into view.
   useEffect(() => {
@@ -411,9 +421,11 @@ export default function AgentEditor({
             </div>
             {/* A repository agent's route is written in its file. */}
             {!readOnly && (
-              <AgentLine label={tr("agents.simpleComposer")} hint={tr("agents.simpleComposerHint")}>
-                <Switch checked={draft.simpleComposer} label={tr("agents.simpleComposer")} onChange={(on) => set("simpleComposer", on)} />
-              </AgentLine>
+              <div data-guide="agent:simple-composer">
+                <AgentLine label={tr("agents.simpleComposer")} hint={tr("agents.simpleComposerHint")}>
+                  <Switch checked={draft.simpleComposer} label={tr("agents.simpleComposer")} onChange={(on) => set("simpleComposer", on)} />
+                </AgentLine>
+              </div>
             )}
             <BackupModels
               draft={draft}

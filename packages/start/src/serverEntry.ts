@@ -278,7 +278,9 @@ export default function registerPackage(host: ServerPackageHost): StartServerPac
           published += 1;
         }
         // News the modal showed days ago and the person still has not opened.
+        // One for a single kind of device may never have been offered to them.
         const stale = unseen.filter((item) => {
+          if (item.device) return false;
           const shown = person.newsShownAt?.[item.key];
           return shown !== undefined && now - shown >= RELEASE_GRACE_MS && !person.releaseWoken?.includes(item.key);
         });

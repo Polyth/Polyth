@@ -271,6 +271,16 @@ export function createPackageActivation(
                   },
                 }
               : {}),
+            ...(host.onboarding.guidePlace
+              ? {
+                  guidePlace: (id: string, open: () => boolean) => {
+                    if (disposed) return reject("onboarding.guidePlace");
+                    return track(host.onboarding!.guidePlace!(id, () => !disposed && open()));
+                  },
+                }
+              : {}),
+            ...(host.onboarding.device ? { device: host.onboarding.device } : {}),
+            ...(host.onboarding.loadDrawings ? { loadDrawings: host.onboarding.loadDrawings } : {}),
             // A package's "New" marks leave with it.
             ...(host.onboarding.badge
               ? {

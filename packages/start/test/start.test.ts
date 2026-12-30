@@ -123,7 +123,7 @@ const sample: PackageGuideContribution = {
 
 test("news is validated, translated, newest first, and pictures stay https or same-origin", () => {
   const items = newsItems([sample, startGuide], "uk", new Set(["sample/old"]));
-  assert.deepEqual(items.map((i) => i.key), ["start/meet-start", "sample/new", "sample/old"]);
+  assert.deepEqual(items.map((i) => i.key), ["start/phone-composer", "start/meet-start", "sample/new", "sample/old"]);
   const fresh = items.find((i) => i.key === "sample/new")!;
   assert.equal(fresh.title, "Нове");
   assert.equal(fresh.seen, false);
@@ -133,6 +133,21 @@ test("news is validated, translated, newest first, and pictures stay https or sa
   assert.equal(old.media, undefined, "an http picture is dropped");
   // A locale without its own text falls back to English.
   assert.equal(newsItems([sample], "de", new Set())[0]!.title, "New");
+});
+
+test("an item keeps its glyph, its place line, its device and the place a step opens, when they are well formed", () => {
+  const item = (id: string, extra: object) => ({ id, date: "2026-12-01", title: id, body: "b", ...extra });
+  const items = newsItems([{ packageId: "sample", title: "Sample", summary: "s", news: [
+    item("good", { icon: "planner", where: { en: "Agent page", uk: "Сторінка агента" }, device: "phone",
+      spotlight: [{ place: "agents/plan", anchors: [".x"], title: "T", body: "B" }] }),
+    item("bad", { icon: "../x", device: "watch",
+      spotlight: [{ place: "javascript:alert(1)", anchors: [".x"], title: "T", body: "B" }] }),
+  ] } as unknown as PackageGuideContribution], "uk", new Set());
+  const good = items.find((i) => i.key === "sample/good")!;
+  assert.deepEqual([good.icon, good.where, good.device, good.spotlight?.[0]?.place],
+    ["planner", "Сторінка агента", "phone", "agents/plan"]);
+  const bad = items.find((i) => i.key === "sample/bad")!;
+  assert.deepEqual([bad.icon, bad.device, bad.spotlight?.[0]?.place], [undefined, undefined, undefined]);
 });
 
 test("the handbook is an index plus one page per package, each bounded", () => {
@@ -310,11 +325,12 @@ test("news routes record only known keys, per person", async () => {
   const seen = await call(pkg, space("alice"), "POST", "/api/start/news/seen", { keys: ["start/meet-start", "made/up"] });
   assert.equal(seen.payload.seen, 1);
   const afterAlice = await call(pkg, space("alice"), "GET", "/api/start/news");
-  assert.equal((afterAlice.payload.items as Array<{ seen: boolean }>)[0]!.seen, true);
+  const afterItems = afterAlice.payload.items as Array<{ key: string; seen: boolean }>;
+  assert.deepEqual(afterItems.filter((i) => i.seen).map((i) => i.key), ["start/meet-start"], "only the named item");
   // Bob's record is his own.
   const bob = await call(pkg, space("bob"), "GET", "/api/start/news");
   assert.equal(bob.payload.metAt, null, "Bob has not met Start yet");
-  assert.equal((bob.payload.items as Array<{ seen: boolean }>)[0]!.seen, false);
+  assert.ok((bob.payload.items as Array<{ seen: boolean }>).every((i) => !i.seen));
   await pkg.onDisable?.();
 });
 

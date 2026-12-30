@@ -18,6 +18,21 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — What's new shows the new things about agents
+
+### Added
+
+- What's new has a drawing, an icon and a line saying where to look on every
+  card, and tells how far along you are. Ten cards cover agents: the running
+  conversation, memory, forgetting, handover to a new chat, the planner,
+  "always" tasks, consent, letters, answers later, and the model row in an
+  agent's composer.
+- **Show me** now opens the right page itself, then points at the control.
+- On a phone, a card shows how to choose the compact or the full composer and
+  arrange the buttons of each.
+
+---
+
 ## Unreleased — a long turn keeps its Stop
 
 ### Fixed

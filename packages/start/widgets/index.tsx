@@ -16,6 +16,9 @@ const AGENTS_PAGE_ID = "agents";
 const AUTO_SHOW_DELAY_MS = 2_500;
 const AUTO_SHOW_RETRY_MS = 5_000;
 const AUTO_SHOW_TRIES = 24;
+/** The window waits this long for its drawings: right after a launch they queue
+ *  behind everything else the app fetches. */
+const DRAWINGS_WAIT_MS = 20_000;
 const MAX_TOUR_ITEMS = 8;
 /** Last answer about the compass on this device, so a returning person does
  *  not see it flash on the rail before the news answer arrives. A hint only:
@@ -131,6 +134,8 @@ export function installStart(host: WebPackageHost): Unregister {
         title: item.title,
         body: item.body,
         media: item.media ?? { kind: "pattern", pattern: "rays" },
+        ...(item.icon ? { icon: item.icon } : {}),
+        ...(item.where ? { where: item.where } : {}),
         ...(item.spotlight?.length ? { spotlight: item.spotlight } : {}),
       })),
     });
@@ -154,6 +159,21 @@ export function installStart(host: WebPackageHost): Unregister {
     if (!shown) later(() => autoShow(tries - 1), AUTO_SHOW_RETRY_MS);
   };
 
+  /** Announce once the drawings are here, or without them after a while. */
+  const announce = () => {
+    if (!items.some((item) => !item.seen)) return;
+    let started = false;
+    const go = () => {
+      if (started || disposed) return;
+      started = true;
+      autoShow(AUTO_SHOW_TRIES);
+    };
+    const drawings = host.onboarding?.loadDrawings?.();
+    if (!drawings) { go(); return; }
+    later(go, DRAWINGS_WAIT_MS);
+    void drawings.then(go, go);
+  };
+
   let newsLoaded = false;
   const loadNews = async () => {
     if (newsLoaded) return;
@@ -161,7 +181,9 @@ export function installStart(host: WebPackageHost): Unregister {
     try {
       const response = await transport.get<StartNewsResponse>(`/api/start/news?locale=${encodeURIComponent(locale())}`);
       if (disposed) return;
-      items = response.items;
+      // News about one kind of device waits for it, unseen.
+      const device = host.onboarding?.device?.() ?? "desktop";
+      items = response.items.filter((item) => !item.device || item.device === device);
       if (response.agentId && !agent) void ensure();
       // Decided once per load: the compass must not vanish under the pointer
       // when its own "New" mark is read; it leaves on the next visit.
@@ -170,7 +192,7 @@ export function installStart(host: WebPackageHost): Unregister {
       if (onRail !== compassShown) registerCompass(onRail);
       syncBadges();
       syncLinks();
-      later(() => autoShow(AUTO_SHOW_TRIES), AUTO_SHOW_DELAY_MS);
+      later(announce, AUTO_SHOW_DELAY_MS);
     } catch {
       // Start off or offline: no announcements this time.
       newsLoaded = false;

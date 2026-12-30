@@ -5154,11 +5154,12 @@ function ComposerBody({
     if (editing) setMobileRailView(view ?? (presentedExpandedRef.current ? "full" : "compact"));
   };
   // The new chat's Customize panel hands phone users to this rail's editor;
-  // only the fresh-chat composer answers, never a widget or open-chat one.
-  const answersRailEditRequest = phoneLayout && !session && !widgetMode;
-  useEffect(() => answersRailEditRequest
-    ? subscribeMobileRailEditRequest(() => editMobileRail(true))
-    : undefined, [answersRailEditRequest]);
+  // only the fresh-chat composer answers, never a widget or open-chat one. A
+  // guide asks for one look by name, and any phone chat's composer shows it.
+  const freshChat = !session;
+  useEffect(() => phoneLayout
+    ? subscribeMobileRailEditRequest((view) => { if (view || freshChat) editMobileRail(true, view); })
+    : undefined, [phoneLayout, freshChat]);
   const newSessionHarnessSelection: HarnessSelection = stagedHarnessId
     ? { mode: "pinned", harnessId: stagedHarnessId }
     : selectedDraftHarness
