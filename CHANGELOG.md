@@ -7,6 +7,22 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — REMATCH and the coach
+
+### Added
+
+- The coach can work with the REMATCH workout app. Connect the phone from the
+  coach's page (⋯ → Settings → REMATCH app) with a QR code or a link. The coach
+  then sees finished workouts, personal bests and, if you share them, health
+  totals. A workout you ask it for appears in the app.
+
+### Fixed
+
+- A package's address for other apps (outside `/api`) could answer with
+  Polyth's own page instead, when another package asked who was calling first.
+
+---
+
 ## Unreleased — Queue where Send was
 
 ### Added

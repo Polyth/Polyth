@@ -607,6 +607,44 @@ that is no longer offered is kept and reported `missing`.
   changes or the project goes.
   They are never written to the store, a file or a log.
 
+## REMATCH app sync
+
+The REMATCH phone app shares its training statistics with one Coach project and
+downloads the workouts the coach makes. The wire types are the app's
+(`src/domain/coachWire.ts` in its repository); `src/rematchWire.ts` is this
+side's reading of them. Contract v1; a breaking change becomes `/v2`.
+
+- **Phone half** (`src/rematchRoutes.ts`), outside `/api`, so without a tenant:
+  `POST /hooks/coach/rematch/v1/pair {code, device}` → `{token, deviceId}`;
+  `POST …/sync` and `DELETE …/device` with `Authorization: Bearer rmt_…`. The
+  token is the only authority, and the project is resolved again on every request
+  (`personSpaceContext` → `coachProject`), so a removed person or project stops
+  working. 401 makes the app forget its token, so it is answered only when it is
+  certain; anything unclear is a 503. Bodies up to 512 KB, 30 calls a minute per
+  phone; wrong pairing codes are slowed down, a right one never is.
+- **Person half:** `GET /api/personal-coach/rematch`, `POST …/rematch/code`
+  (`rematch://coach?v=1&u=<public origin>&c=<code>`; one use, ten minutes, in
+  memory only; needs `POLYTH_PUBLIC_ORIGIN` to be https) and
+  `DELETE …/rematch/devices/:id`. Page: the coach's ⋯ → Settings → REMATCH app
+  (Settings → Packages → Personal Coach).
+- **Data** (`src/rematch.ts`): `rematch.json` beside `coach.db`, mode 0600. Phones
+  (token as SHA-256), the last snapshot, the app's catalogue, published workouts.
+  `Start over` erases it and so ends the phones' tokens; disconnecting a phone
+  keeps the data. A file that cannot be read is never overwritten.
+- **Sync rules.** `stats` replace what is held when `seq` is not lower than the
+  newest of that phone. A malformed row is left out and counted, never refused.
+  What to send follows from what the phone reports in the same call, so a
+  reinstalled app gets every live workout again. A withdrawn id is sent until it
+  is reported `archived`.
+- **Tools** (`src/rematchTools.ts`): `coach_rematch_read`, `_catalog`, `_publish`,
+  `_withdraw`. A draft is checked against the catalogue the phone uploaded and the
+  app's own structure rules (`src/rematchWorkout.ts`, a mirror of
+  `validateStructure` in REMATCH: change both). Nothing is published while a hold
+  covers every practice, or after strong pain. A pain report from the app is a
+  question for the coach to ask, never a hold by itself.
+- **Checking a real body:** put it into `test/fixtures/rematch-sync.<name>.json`
+  without personal data; `test/rematch.test.ts` picks it up.
+
 ## Adopting the legacy store
 
 Before projects there was one store per (person, Space):

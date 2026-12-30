@@ -62,6 +62,7 @@ import { guardedCatalog, guardrailsForUser } from "./accountGuardrails.ts";
 import { harnessAllowedFor, limitedCatalog, limitsForUser } from "./accountLimits.ts";
 import { sessionClosedTo } from "./sessionSharing.ts";
 import { privateHarnessCatalog, type HarnessAccess } from "./accountPermissions.ts";
+import { declinesWithoutTenant } from "./routeRegistry.ts";
 import { createProxyTrust, type ProxyTrust } from "./trustedProxy.ts";
 import { logHttp500 } from "./httpLog.ts";
 import { httpErrorDiagnostics, lifecyclePassError } from "./errorDiagnostics.ts";
@@ -1624,18 +1625,11 @@ async function dispatchHttp(
           json: (code, body) => json(res, code, body),
         };
         for (const route of deps.routes) {
-          // Outside /api a contributed route is offered the SPA shell and
-          // static assets, where an anonymous visitor has no tenant. A route
-          // that reads `rc.space` there is simply not applicable — it must not
-          // turn the lock screen into a 401 JSON body. Anything already
-          // written, and every /api path, keeps the real failure.
+          // A denial here must not turn the lock screen into a 401 JSON body.
           try {
             if (await route(rc)) return;
           } catch (error) {
-            const code = (error as { code?: string } | null)?.code;
-            const denial = error instanceof AuthorizationError
-              || code === "unauthorized" || code === "forbidden";
-            if (!denial || path.startsWith("/api/") || res.headersSent) throw error;
+            if (!declinesWithoutTenant(error, rc)) throw error;
           }
         }
       }

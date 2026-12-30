@@ -3,6 +3,7 @@ import type { WebPackageHost } from "@polyth/web-sdk";
 import type { CoachApi, CoachProfileDto, CoachSettingsPatch } from "./api.ts";
 import { RemindersForm, useReminders } from "./RemindersForm.tsx";
 import type { CoachUi } from "./parts.tsx";
+import { RematchConnect } from "./RematchConnect.tsx";
 import type { CoachClient } from "./store.ts";
 import { t } from "./strings.ts";
 
@@ -180,6 +181,8 @@ export default function CoachSettingsPage({
           )}
 
           {profile.onboardingState !== "complete" && <p className="set-row-hint">{t("coach.settings.setupPending")}</p>}
+
+          <RematchConnect api={api} ui={ui} friendlyError={friendlyError} />
 
           <div className="set-row" data-settings-item="personal-coach-data">
             <div className="set-row-text">
