@@ -6,6 +6,6 @@
   "license": "Apache-2.0",
   "main": "index.js",
   "dependencies": {
-    "tar8": "npm:tar@8.1.2"
+    "tar8": "npm:tar@8.2.3"
   }
 }
