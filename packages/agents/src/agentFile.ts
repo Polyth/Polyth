@@ -134,7 +134,7 @@ export function parseAgentFile(
   const meta: Record<string, string> = {};
   for (const line of m[1]!.split(/\r?\n/)) {
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
+    const kv = /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/.exec(line);
     if (!kv) return { error: `invalid frontmatter line: ${line.slice(0, 60)}` };
     if (!(KEYS as readonly string[]).includes(kv[1]!)) return { error: `unknown key "${kv[1]}"` };
     if (kv[1]! in meta) return { error: `duplicate key "${kv[1]}"` };
@@ -275,6 +275,6 @@ export function serializeAgentFile(spec: AgentFileSpec): string {
 
 /** A filesystem-safe agent id derived from a name. */
 export function agentIdFrom(name: string): string {
-  const slug = name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  const slug = name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
   return slug || "agent";
 }
