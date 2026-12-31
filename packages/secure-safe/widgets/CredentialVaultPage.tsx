@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { DEFAULT_SECURE_SAFE_APPROVAL, type SecureSafeApproval, type SecureSafeEntryDto, type SecureSafePartition } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
@@ -44,6 +44,10 @@ export default function CredentialVaultPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
+  const uid = useId();
+  const editPanel = useRef<HTMLDivElement>(null);
+  const editTitle = useRef<HTMLHeadingElement>(null);
+  const openedRow = useRef<string | null>(null);
 
   const refresh = async () => {
     setLoading(true);
@@ -68,6 +72,29 @@ export default function CredentialVaultPage() {
 
   useEffect(() => { void refresh(); }, []);
 
+  // The form opens in the row's place: bring all of it into view and move
+  // focus there, then hand both back to the row once it closes.
+  useLayoutEffect(() => {
+    const opened = openedRow.current;
+    openedRow.current = editing?.entry.id ?? null;
+    if (editing) {
+      const panel = editPanel.current;
+      const title = editTitle.current;
+      if (!panel || !title) return;
+      panel.scrollIntoView?.({ block: "nearest" });
+      // A form taller than the pane shows its start.
+      title.scrollIntoView?.({ block: "nearest" });
+      // On touch a focused field would raise the keyboard over the form.
+      const touch = window.matchMedia?.("(pointer: coarse)").matches === true;
+      const field = touch ? null : panel.querySelector("input");
+      (field ?? title).focus({ preventScroll: true });
+    } else if (opened) {
+      const button = document.getElementById(`${uid}-edit-${opened}`);
+      button?.closest(".set-row")?.scrollIntoView?.({ block: "nearest" });
+      button?.focus({ preventScroll: true });
+    }
+  }, [editing, uid]);
+
   const resetForm = () => {
     setEditing(null);
     setHandle("");
@@ -75,6 +102,7 @@ export default function CredentialVaultPage() {
     setPurpose("");
     setApproval(DEFAULT_SECURE_SAFE_APPROVAL);
     setValue("");
+    setError("");
   };
 
   const save = async (event: FormEvent) => {
@@ -107,8 +135,11 @@ export default function CredentialVaultPage() {
         if (target === "personal") await vaultApi.savePersonal(input);
         else await api.saveSecureSafe(input);
       }
+      // An edited row comes back with its saved text, so reload before its form
+      // closes; the add form clears at once, ready for the next credential.
+      if (editing) await refresh();
       resetForm();
-      await refresh();
+      if (!editing) await refresh();
     } catch (cause) {
       if ((cause as { code?: string } | null)?.code === "conflict") {
         // The short name is taken (for example a chat request already saved
@@ -155,9 +186,109 @@ export default function CredentialVaultPage() {
   const canAdd = access.personal || access.canManageSpace;
   const canSubmit = !busy && label.trim() !== "" && handle.trim() !== "" && !handleInvalid && (editing !== null || value !== "");
 
-  const entryRows = (rows: SecureSafeEntryDto[], partition: SecureSafePartition, editable: boolean) => rows.map((entry) => (
+  const isEdited = (entry: SecureSafeEntryDto, partition: SecureSafePartition) =>
+    editing?.partition === partition && editing.entry.id === entry.id;
+  // False once the entry was deleted elsewhere: its form then stays at the end
+  // of the page, with everything typed into it.
+  const editsInPlace = personal.some((entry) => isEdited(entry, "personal")) || entries.some((entry) => isEdited(entry, "space"));
+
+  const form = (
+    <form className="credential-vault-form" onSubmit={(event) => void save(event)}>
+      {!editing && access.personal && access.canManageSpace && (
+        <div className="settings-field">
+          <span className="settings-field-label" aria-hidden="true">{tr("settings.securesafepage.saveTo")}</span>
+          <Select
+            label={tr("settings.securesafepage.saveTo")}
+            value={target}
+            options={[
+              { value: "personal", label: tr("settings.securesafepage.saveToMe") },
+              { value: "space", label: tr("settings.securesafepage.saveToSpace") },
+            ]}
+            onChange={(next) => setTarget(next === "space" ? "space" : "personal")}
+          />
+        </div>
+      )}
+      <div className="credential-vault-form-row">
+        <FormField label={tr("settings.securesafepage.label")} hint={tr("settings.securesafepage.labelHint")}>
+          {(field) => (
+            <TextInput {...field} value={label} required placeholder={tr("settings.securesafepage.deploymentToken")} onChange={(event) => setLabel(event.target.value)} />
+          )}
+        </FormField>
+        <FormField
+          label={tr("settings.securesafepage.handle")}
+          hint={tr("settings.securesafepage.handleHint")}
+          {...(handleInvalid ? { error: tr("settings.securesafepage.handleInvalid") } : {})}
+        >
+          {(field) => (
+            <TextInput
+              {...field}
+              className="mono"
+              value={handle}
+              required
+              placeholder={tr("settings.securesafepage.deployToken")}
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(event) => setHandle(event.target.value)}
+            />
+          )}
+        </FormField>
+      </div>
+      <FormField label={tr("settings.securesafepage.purpose")} hint={tr("settings.securesafepage.purposeHint")} optional>
+        {(field) => (
+          <TextInput {...field} value={purpose} placeholder={tr("settings.securesafepage.usedForProductionDeployments")} onChange={(event) => setPurpose(event.target.value)} />
+        )}
+      </FormField>
+      <div className="settings-field">
+        <span className="settings-field-label" aria-hidden="true">{tr("settings.securesafepage.approval")}</span>
+        <Select
+          label={tr("settings.securesafepage.approval")}
+          ariaLabel={tr("settings.securesafepage.approval")}
+          value={approval}
+          searchable={false}
+          options={APPROVAL_LEVELS.map((option) => ({
+            value: option.value,
+            label: tr(option.label),
+            detail: tr(option.detail),
+          }))}
+          onChange={(next) => setApproval(next === "safe" || next === "auto" || next === "always" ? next : "full")}
+        />
+        <span className="settings-field-hint ui-meta">{tr("settings.securesafepage.approvalHint")}</span>
+      </div>
+      <FormField
+        label={tr("settings.securesafepage.credentialValue")}
+        hint={editing ? tr("settings.securesafepage.leaveBlankToKeepCurrentValue") : tr("settings.securesafepage.theValueIsClearedAsSoonAs")}
+      >
+        {(field) => (
+          <TextInput
+            {...field}
+            type="password"
+            autoComplete="off"
+            value={value}
+            required={!editing}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        )}
+      </FormField>
+      {error && <div className="credential-vault-status" role="alert">{error}</div>}
+      <div className="credential-vault-form-actions">
+        {editing && <Button size="sm" variant="ghost" onClick={resetForm}>{tr("common.cancel")}</Button>}
+        <Button size="sm" variant="primary" type="submit" busy={busy} disabled={!canSubmit}>
+          {editing ? tr("common.save") : tr("settings.securesafepage.addToSecureSafe")}
+        </Button>
+      </div>
+    </form>
+  );
+
+  const entryRows = (rows: SecureSafeEntryDto[], partition: SecureSafePartition, editable: boolean) => rows.map((entry) => isEdited(entry, partition) ? (
+    <div key={entry.id} ref={editPanel} className="credential-vault-edit" role="group" aria-labelledby={`${uid}-edit-title`}>
+      <h4 ref={editTitle} className="settings-section-title" id={`${uid}-edit-title`} tabIndex={-1}>
+        {tr("settings.securesafepage.editCredential", { label: entry.label })}
+      </h4>
+      {form}
+    </div>
+  ) : (
     <Row
-      key={entry.handle}
+      key={entry.id}
       label={entry.label}
       hint={<>
         <span className="credential-vault-handle mono">{entry.handle}</span>
@@ -166,7 +297,7 @@ export default function CredentialVaultPage() {
       </>}
     >
       {editable && <>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit(entry, partition)}>{tr("common.edit")}</Button>
+        <Button id={`${uid}-edit-${entry.id}`} size="sm" variant="ghost" disabled={busy} onClick={() => edit(entry, partition)}>{tr("common.edit")}</Button>
         <Button size="sm" variant="ghost" className="credential-vault-delete" disabled={busy} onClick={() => void remove(entry, partition)}>{tr("common.delete")}</Button>
       </>}
     </Row>
@@ -215,94 +346,11 @@ export default function CredentialVaultPage() {
         )}
         {entryRows(entries, "space", access.canManageSpace)}
       </Section>
-      {(canAdd || editing) && <Section
+      {(canAdd || editing) && !editsInPlace && <Section
         title={editing ? tr("settings.securesafepage.editCredential", { label: editing.entry.label }) : tr("settings.securesafepage.addCredential")}
         hint={tr("settings.securesafepage.securityNote")}
       >
-        <form className="credential-vault-form" onSubmit={(event) => void save(event)}>
-          {!editing && access.personal && access.canManageSpace && (
-            <div className="settings-field">
-              <span className="settings-field-label" aria-hidden="true">{tr("settings.securesafepage.saveTo")}</span>
-              <Select
-                label={tr("settings.securesafepage.saveTo")}
-                value={target}
-                options={[
-                  { value: "personal", label: tr("settings.securesafepage.saveToMe") },
-                  { value: "space", label: tr("settings.securesafepage.saveToSpace") },
-                ]}
-                onChange={(next) => setTarget(next === "space" ? "space" : "personal")}
-              />
-            </div>
-          )}
-          <div className="credential-vault-form-row">
-            <FormField label={tr("settings.securesafepage.label")} hint={tr("settings.securesafepage.labelHint")}>
-              {(field) => (
-                <TextInput {...field} value={label} required placeholder={tr("settings.securesafepage.deploymentToken")} onChange={(event) => setLabel(event.target.value)} />
-              )}
-            </FormField>
-            <FormField
-              label={tr("settings.securesafepage.handle")}
-              hint={tr("settings.securesafepage.handleHint")}
-              {...(handleInvalid ? { error: tr("settings.securesafepage.handleInvalid") } : {})}
-            >
-              {(field) => (
-                <TextInput
-                  {...field}
-                  className="mono"
-                  value={handle}
-                  required
-                  placeholder={tr("settings.securesafepage.deployToken")}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  onChange={(event) => setHandle(event.target.value)}
-                />
-              )}
-            </FormField>
-          </div>
-          <FormField label={tr("settings.securesafepage.purpose")} hint={tr("settings.securesafepage.purposeHint")} optional>
-            {(field) => (
-              <TextInput {...field} value={purpose} placeholder={tr("settings.securesafepage.usedForProductionDeployments")} onChange={(event) => setPurpose(event.target.value)} />
-            )}
-          </FormField>
-          <div className="settings-field">
-            <span className="settings-field-label" aria-hidden="true">{tr("settings.securesafepage.approval")}</span>
-            <Select
-              label={tr("settings.securesafepage.approval")}
-              ariaLabel={tr("settings.securesafepage.approval")}
-              value={approval}
-              searchable={false}
-              options={APPROVAL_LEVELS.map((option) => ({
-                value: option.value,
-                label: tr(option.label),
-                detail: tr(option.detail),
-              }))}
-              onChange={(next) => setApproval(next === "safe" || next === "auto" || next === "always" ? next : "full")}
-            />
-            <span className="settings-field-hint ui-meta">{tr("settings.securesafepage.approvalHint")}</span>
-          </div>
-          <FormField
-            label={tr("settings.securesafepage.credentialValue")}
-            hint={editing ? tr("settings.securesafepage.leaveBlankToKeepCurrentValue") : tr("settings.securesafepage.theValueIsClearedAsSoonAs")}
-          >
-            {(field) => (
-              <TextInput
-                {...field}
-                type="password"
-                autoComplete="off"
-                value={value}
-                required={!editing}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            )}
-          </FormField>
-          {error && <div className="credential-vault-status" role="alert">{error}</div>}
-          <div className="credential-vault-form-actions">
-            {editing && <Button size="sm" variant="ghost" onClick={resetForm}>{tr("common.cancel")}</Button>}
-            <Button size="sm" variant="primary" type="submit" busy={busy} disabled={!canSubmit}>
-              {editing ? tr("common.save") : tr("settings.securesafepage.addToSecureSafe")}
-            </Button>
-          </div>
-        </form>
+        {form}
       </Section>}
     </div>
   );

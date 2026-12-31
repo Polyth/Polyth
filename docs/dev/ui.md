@@ -7527,6 +7527,13 @@ empty or error markup.
   the controls. `HighlightedText` marks search words (shared with
   `textMatch.ts`). Quiet buttons inside a row take the raised step so they
   stay visible on the list surface.
+- **Editing a listed entry.** Edit opens the form in the row's own place (Credential
+  Vault, MCP servers), or as a dialog or sub-page. Never only fill a form
+  elsewhere on the page: below the fold, above all on a phone, the button looks
+  dead. Bring the form into view and move focus to its first field, or to its
+  title on touch, where a focused field raises the keyboard; closing gives view
+  and focus back to the row. Pinned for the Vault in
+  `packages/secure-safe/test/web-credentialVaultEdit.test.ts`.
 - **Rows that open in place.** A long page reads as a summary with
   `DisclosureRow({ label, value, open, animate?, onToggle, onOpened?, rowId?, children })`
   inside an `ItemList`: one line with the name and the current value, the

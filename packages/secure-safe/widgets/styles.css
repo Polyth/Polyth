@@ -139,6 +139,24 @@
   color: var(--red);
 }
 
+/* Edit turns a row into its form, in the row's place. The card reaches past the
+   list by its own padding, so its title and fields keep the rows' text edge. */
+.pkg-credential-vault .credential-vault-edit {
+  min-width: 0;
+  margin: var(--space-2) calc(-1 * var(--space-3));
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--surface-overlay);
+  box-shadow: inset 0 0 0 1px var(--borderless-edge);
+  scroll-margin-block: var(--space-3);
+}
+
+.pkg-credential-vault .credential-vault-edit > .settings-section-title {
+  outline: none;
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: var(--space-5);
+}
+
 .pkg-credential-vault .credential-vault-form {
   display: flex;
   flex-direction: column;
