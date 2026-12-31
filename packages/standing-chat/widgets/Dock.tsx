@@ -21,7 +21,7 @@ export interface StandingAway {
 }
 
 export function StandingDock({ latest, news, onLatest, awaited, away, talk, cards, input, config, entryActions, details }: Pick<StandingProps, "talk" | "cards" | "entryActions" | "details"> & {
-  /** The end is out of view and the reader may want it. */
+  /** The end is out of view. */
   latest: boolean;
   /** What has come there meanwhile. */
   news: number;
@@ -35,13 +35,13 @@ export function StandingDock({ latest, news, onLatest, awaited, away, talk, card
 }) {
   return (
     <div className="standing-dock">
-      {!away && (latest || awaited) && (
+      {(latest || awaited) && (
         <div className="standing-pills">
           {awaited && (
-            <button type="button" className="standing-pill" data-awaited onClick={awaited.onGo}><Icon icon={ArrowUpIcon} size="sm" /><span>{awaited.label}</span></button>
+            <button type="button" className="jump-latest" data-awaited onClick={awaited.onGo}><Icon icon={ArrowUpIcon} size="sm" /><span>{awaited.label}</span></button>
           )}
           {latest && (
-            <button type="button" className="standing-pill" aria-label={news > 0 ? undefined : tr("standing.toLatest")} title={tr("standing.toLatest")} onClick={onLatest}>
+            <button type="button" className="jump-latest" aria-label={news > 0 ? undefined : tr("standing.toLatest")} title={tr("standing.toLatest")} onClick={onLatest}>
               <Icon icon={ArrowDownIcon} size="sm" />{news > 0 && <span>{tr("standing.newBelow", { count: news })}</span>}
             </button>
           )}

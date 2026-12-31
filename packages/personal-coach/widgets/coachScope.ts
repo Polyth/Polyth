@@ -8,7 +8,7 @@ export interface CoachEntry {
   projectId: string;
   api: CoachJourneyApi;
   client: CoachClient;
-  /** The conversation: it outlives the page, with the reader's place and draft. */
+  /** The conversation: it outlives the page, with what was read and the draft. */
   stream: StandingStream;
   /** The section of the page in sight. */
   place: CoachPlace;

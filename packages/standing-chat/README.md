@@ -85,10 +85,13 @@ export function Diary({ sessionId }: { sessionId: string | null }) {
 - **Stream.** Today is open, the past is folded: these two weeks by day, then by
   week, month and year. Older months are read quietly. A part folds and unfolds
   in place, and the line under the finger stays under it.
-- **Reader's place.** Opens at the first news, else at the start of today with
-  the last past line above it, else where the reader was half an hour ago.
-  Follows an answer until its first line reaches the date, never pulls a reader
-  who has scrolled up, tells what came below.
+- **Reader's place.** Opens at the newest, whatever was read by then: at the end,
+  or at the start of a today that fits, with the last past line above it. Where
+  the news begins is marked above. Another view of the page leads back to where
+  the reader was; leaving the page does not. Follows an answer until its first
+  line reaches the date and never pulls a reader who has scrolled up. While the
+  end is out of view, the button of every chat leads there and says how much
+  came meanwhile.
 - **History.** Calendar, filters by kind, what is worth reading again, and a
   search that knows word forms, near misses and named times («коліно в
   листопаді»). A result opens in the stream, with the way back and to its
@@ -160,9 +163,9 @@ function Journal({ sessionId }: { sessionId: string | null }) {
 }
 ```
 
-Keep the stream outside the component (one per counterpart): it holds the
-reader's place and draft between visits, and with `keep: "<name>"` the draft
-past a reload too. `StandingProps` in
+Keep the stream outside the component (one per counterpart): it holds what was
+read and the draft between visits, and with `keep: "<name>"` the draft past a
+reload too. `StandingProps` in
 [`widgets/types.ts`](widgets/types.ts) documents every option. The ones that
 shape a variant:
 

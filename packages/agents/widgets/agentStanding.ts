@@ -21,7 +21,7 @@ const request: StandingRequest = (path, init) => sessionFetch(path, init ? {
   ...(init.signal ? { signal: init.signal } : {}),
 } : undefined);
 
-/** One stream per agent, so the reader's place and kept draft survive leaving the page. */
+/** One stream per agent, so that what was read and the kept draft survive leaving the page. */
 export function agentStream({ id, seenAt }: ScheduleTaskDto): StandingStream {
   let stream = streams.get(id);
   if (!stream) {

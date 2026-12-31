@@ -27,7 +27,7 @@ import type { StandingStreamState } from "./stream.ts";
 import type { StandingEnd } from "./talk.ts";
 import type { StandingProps, StandingTarget } from "./types.ts";
 
-/** The reader is brought back to where they were for this long; after that a visit begins anew. */
+/** Another view of the page leads back to where the reader was for this long; after that a visit begins anew. */
 const SAME_VISIT_MS = 30 * 60_000;
 /** The end in view for this long has been read. */
 const READ_MS = 1_200;
@@ -143,6 +143,8 @@ export function StandingPane({
     const created = createStandingScroll(scroller.current!, { onChange: onPlace, still: motionIsReduced });
     scroll.current = created;
     opened.current = false;
+    // What was told of another stream is not true of this one.
+    onPlace(created.getState());
     // What grows by itself (an answer being written, an opened record) says so here.
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => created.settle()) : null;
     watch?.observe(scroller.current!);
@@ -176,7 +178,7 @@ export function StandingPane({
       opened.current = true;
       present.here = true;
       const { place: was } = stream;
-      now.open(!news && was && Date.now() - was.at < SAME_VISIT_MS ? was : null);
+      now.open(was && Date.now() - was.at < SAME_VISIT_MS ? was : null);
       if (ending.current) now.follow();
     } else if (mine && mine !== last.current.mine) {
       now.follow();

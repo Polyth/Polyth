@@ -512,7 +512,7 @@ test("while one reads up the field stays whole and what is worth going to are pi
     } as never)));
   });
   const field = () => box.querySelector("textarea")!;
-  const pills = () => [...box.querySelectorAll<HTMLElement>(".standing-pill")];
+  const pills = () => [...box.querySelectorAll<HTMLElement>(".standing-pills > button")];
   t.after(() => act(async () => { root.unmount(); box.remove(); }));
   await draw(false);
   assert.equal(pills().length, 0);

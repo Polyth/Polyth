@@ -118,7 +118,7 @@
 .standing[data-bubbles] .standing-stream { padding-block: var(--space-3) var(--space-4); }
 .standing[data-bubbles] .standing-stream > * + * { margin-block-start: var(--space-4); }
 /* The way to what waits is there at the end too, under the last signs and not on them. scroll.ts follows this mark. */
-.standing[data-bubbles] .standing-main:has([data-awaited]) [data-standing-end] { block-size: var(--control-h-sm); }
+.standing[data-bubbles] .standing-main:has([data-awaited]) [data-standing-end] { block-size: var(--tap); }
 /* Nothing is kept free under today: its words end where they end. */
 .standing[data-bubbles] * + .standing-day[data-today]:not([data-empty]) { min-block-size: 0; }
 .standing[data-bubbles] :is([data-gap="first"], [data-gap="part"], [data-gap="turn"]) { --standing-gap: var(--space-3); }

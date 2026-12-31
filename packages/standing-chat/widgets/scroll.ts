@@ -5,10 +5,8 @@
 // (standing.css): Safari has none, and two of them would correct each other.
 
 export interface StandingScrollState {
-  /** The end is out of view by more than a line or two. */
+  /** The end is out of view by more than a line or two, and the reader is not on the way to it. */
   endHidden: boolean;
-  /** The reader went up since the end was last in view. */
-  left: boolean;
   /** The day at the top of the view. */
   day: string | null;
 }
@@ -18,7 +16,7 @@ export interface StandingSpot { key: string; offset: number }
 
 export interface StandingScroll {
   getState(): StandingScrollState;
-  /** Put the view where this visit begins, once the first page is drawn. */
+  /** Once the first page is drawn: at the newest, whatever was read by now, or back at a spot. */
   open(spot?: StandingSpot | null): void;
   /** This element must not move in the next change: the line under the finger. */
   hold(element: Element): void;
@@ -61,10 +59,9 @@ export interface StandingScrollOptions {
 export const coveredTop = (scroller: Element): number => Number.parseFloat(scroller.ownerDocument.defaultView?.getComputedStyle(scroller).scrollPaddingTop ?? "") || 0;
 
 export function createStandingScroll(scroller: HTMLElement, { onChange, still = () => true }: StandingScrollOptions = {}): StandingScroll {
-  let state: StandingScrollState = { endHidden: false, left: false, day: null };
+  let state: StandingScrollState = { endHidden: false, day: null };
   let opened = false;
   let following = true;
-  let left = false;
   let answer: Element | null = null;
   /** The key outlives the element: a day that ended is drawn anew among the past ones. */
   let resting: { element: Element; key?: string; top: number } | null = null;
@@ -137,21 +134,25 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
   const rest = (element = firstRow()): void => {
     resting = element ? { element, key: (element as HTMLElement).dataset.row, top: top(element) } : null;
     extent = most();
-    const next: StandingScrollState = { endHidden: below() > AWAY, left, day: dayAt(element) };
-    if (next.endHidden === state.endHidden && next.left === state.left && next.day === state.day) return;
+    const next: StandingScrollState = { endHidden: !gliding && below() > AWAY, day: dayAt(element) };
+    if (next.endHidden === state.endHidden && next.day === state.day) return;
     state = next;
     onChange?.(state);
   };
-  const stand = (): void => {
-    following = below() <= SLACK;
-    if (following) left = false;
-  };
+  const stand = (): void => { following = below() <= SLACK; };
 
   const stopGlide = (): void => {
     if (!gliding) return;
     clearTimeout(gliding);
     gliding = null;
     expected = scroller.scrollTop;
+  };
+  /** By the reader, on the way to the end: they are where they stopped it. */
+  const interrupt = (): void => {
+    if (!gliding) return;
+    stopGlide();
+    stand();
+    rest();
   };
 
   const onScroll = (): void => {
@@ -160,7 +161,6 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     if (Math.abs(at - expected) < 1) return;
     // The stream got shorter and the browser put the view at its new end: nobody scrolled.
     if (at < expected && most() < extent && at >= most() - 1) { scroll.settle(); return; }
-    if (at < expected) left = true;
     expected = at;
     stand();
     // They came down through the answer themselves: now its end is followed.
@@ -168,22 +168,19 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     rest();
   };
   scroller.addEventListener("scroll", onScroll, { passive: true });
-  scroller.addEventListener("wheel", stopGlide, { passive: true });
-  scroller.addEventListener("touchstart", stopGlide, { passive: true });
+  scroller.addEventListener("wheel", interrupt, { passive: true });
+  scroller.addEventListener("touchstart", interrupt, { passive: true });
 
   const scroll: StandingScroll = {
     getState: () => state,
     open(spot) {
       opened = true;
       covered = coveredTop(scroller);
-      left = false;
       answer = null;
       if (spot && scroll.restore(spot)) return;
-      const marker = scroller.querySelector("[data-standing-new]");
       const today = scroller.querySelector("[data-today]");
       const end = scroller.querySelector("[data-standing-end]");
-      if (marker) by(top(marker) - leadOf(marker) - REST);
-      else if (today && end) {
+      if (today && end) {
         const past = [...scroller.querySelectorAll(ROW)].findLast((row) => top(row) < top(today));
         const line = past ? top(today) - top(past) : 0;
         const hint = line <= view() * HINT_SHARE ? line : 0;
@@ -217,7 +214,6 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     follow() {
       stopGlide();
       following = true;
-      left = false;
       answer = null;
       scroll.settle();
     },
@@ -226,14 +222,12 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     },
     toEnd() {
       const distance = below() + REST;
-      if (still() || distance > view() * 1.5) { scroll.follow(); return; }
-      following = true;
-      left = false;
-      answer = null;
-      rest();
-      if (distance <= 0) return;
+      if (still() || distance <= 0 || distance > view() * 1.5) { scroll.follow(); return; }
       stopGlide();
+      following = true;
+      answer = null;
       gliding = setTimeout(() => { stopGlide(); rest(); scroll.settle(); }, GLIDE_MS);
+      rest();
       scroller.scrollTo({ top: scroller.scrollTop + distance, behavior: "smooth" });
     },
     land(element) {
@@ -243,7 +237,6 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
       const tall = height(element) > view() * 2 / 3 - REST;
       by(top(element) - (tall ? edge : Math.max(edge, view() / 3)));
       answer = null;
-      left = true;
       stand();
       rest(element);
     },
@@ -259,7 +252,6 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
       opened = true;
       answer = null;
       by(top(row) - spot.offset);
-      left = true;
       stand();
       rest(row);
       return true;
@@ -267,8 +259,8 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
     destroy() {
       stopGlide();
       scroller.removeEventListener("scroll", onScroll);
-      scroller.removeEventListener("wheel", stopGlide);
-      scroller.removeEventListener("touchstart", stopGlide);
+      scroller.removeEventListener("wheel", interrupt);
+      scroller.removeEventListener("touchstart", interrupt);
     },
   };
   return scroll;

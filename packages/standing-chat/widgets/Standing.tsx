@@ -109,7 +109,7 @@ export function Standing(props: StandingProps) {
   const scroll = useRef<StandingScroll | null>(null);
   const landing = useRef<Landing | null>(null);
   const [, draw] = useReducer((count: number) => count + 1, 0);
-  const [place, setPlace] = useState<StandingScrollState>({ endHidden: false, left: false, day: null });
+  const [place, setPlace] = useState<StandingScrollState>({ endHidden: false, day: null });
 
   // ---- today ----
   const [above, setAbove] = useState(false);
@@ -137,6 +137,8 @@ export function Standing(props: StandingProps) {
   const visible = useVisible();
   const hiddenAt = useRef<number | null>(null);
   useEffect(() => { quietly(stream.enter()); }, [stream]);
+  // Whoever leaves the page has left the conversation: it opens at its newest again.
+  useEffect(() => () => { stream.place = null; }, [stream]);
   useEffect(() => {
     if (!visible) { hiddenAt.current = Date.now(); return; }
     if (hiddenAt.current === null) return;
@@ -305,19 +307,23 @@ export function Standing(props: StandingProps) {
     });
   }, [stream, toConversation, closeList]);
 
-  const goBack = useCallback(() => {
+  /** What the jumps had opened is folded again, and the reader is where they were before them, or at the end. */
+  const endJumps = useCallback((toEnd = false) => {
     const from = before.current;
     before.current = null;
     clearFound();
     setAway(null);
-    if (from) {
-      stream.refold(from.open);
-      stream.place = from.spot && { ...from.spot, at: Date.now() };
-      landing.current = null;
-      returning.current = from;
-    }
+    if (!from) return;
+    const spot = toEnd ? null : from.spot;
+    stream.refold(from.open);
+    stream.place = spot && { ...spot, at: Date.now() };
+    landing.current = null;
+    returning.current = { ...from, spot };
+  }, [stream]);
+  const goBack = useCallback(() => {
+    endJumps();
     away?.back.go();
-  }, [stream, away]);
+  }, [endJumps, away]);
   const returning = useRef<Before | null>(null);
   // Once the parts a jump had opened are closed again.
   useLayoutEffect(() => {
@@ -326,6 +332,15 @@ export function Standing(props: StandingProps) {
     returning.current = null;
     if (!to.spot || !scroll.current.restore(to.spot)) scroll.current.follow();
   });
+
+  const toLatest = (): void => {
+    if (away) endJumps(true); else scroll.current?.toEnd();
+    // The button goes with the press: the focus it had goes to the last message.
+    const last = [...root.current!.querySelectorAll<HTMLElement>(".standing-stream [data-holds]")].at(-1);
+    if (!last || !document.activeElement?.closest(".standing-pills")) return;
+    last.tabIndex = -1;
+    last.focus({ preventScroll: true });
+  };
 
   const openHistory = useCallback((query?: string) => {
     if (query !== undefined) history.setQuery(query);
@@ -734,8 +749,8 @@ export function Standing(props: StandingProps) {
                 )}
                 </div>
                 <StandingDock
-                  latest={!listed && place.endHidden && (place.left || news > 0)} news={news} onLatest={() => scroll.current?.toEnd()} away={bar}
-                  awaited={awaits && toAwaited && above && !listed ? { label: awaits.label, onGo: toAwaited } : null}
+                  latest={!listed && place.endHidden} news={news} onLatest={toLatest} away={bar}
+                  awaited={awaits && toAwaited && above && !listed && !away ? { label: awaits.label, onGo: toAwaited } : null}
                   talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} config={own?.chat?.config} entryActions={entryActions} details={details}
                 />
               </div>

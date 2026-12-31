@@ -62,7 +62,7 @@ test("the status that leads to a request is one line, short on a phone, and the 
       <p class="standing-status" data-waits="true" data-leads="true"><button type="button"><span data-short="Waiting for you"><span>${full}</span></span></button></p></div></div></div>
       <div class="standing-actions"><button style="inline-size:40px">.</button></div></div></header>
     <div class="standing-body"><div class="standing-main"><div class="standing-scroll"><div class="standing-column standing-stream"><section class="standing-day" data-today><div class="standing-row" id="last">Last words</div><div data-standing-end></div></section></div></div>
-    <div class="standing-dock"><div class="standing-pills"><button type="button" class="standing-pill" data-awaited="true"><span>Waiting for an answer: 1</span></button></div><div class="standing-column">.</div></div></div></div>
+    <div class="standing-dock"><div class="standing-pills"><button type="button" class="jump-latest" data-awaited="true"><span>Waiting for an answer: 1</span></button></div><div class="standing-column">.</div></div></div></div>
   </div></div>`;
   const browser = await chromium.launch({ executablePath, headless: true });
   try {
@@ -75,7 +75,7 @@ test("the status that leads to a request is one line, short on a phone, and the 
         const words = document.querySelector<HTMLElement>("[data-short] > span")!;
         return {
           line: box(".standing-status > button").height, letters: parseFloat(getComputedStyle(document.querySelector(".standing-status > button")!).fontSize), end: box(".standing-status > button").right, actions: box(".standing-actions").left,
-          hidden: getComputedStyle(words).display === "none", mark: box("[data-standing-end]").height, pill: box(".standing-pill").height,
+          hidden: getComputedStyle(words).display === "none", mark: box("[data-standing-end]").height, pill: box(".jump-latest").height,
         };
       });
       assert.equal(seen.hidden, short, `${width}px: ${short ? "only that it waits" : "what it waits for"}`);

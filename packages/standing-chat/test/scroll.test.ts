@@ -43,7 +43,7 @@ function page(folds: Line[], days: Array<{ day: string; rows: Line[]; today?: bo
     clientHeight: { get: () => extent.view },
     scrollHeight: { get: () => height(scroller) },
     scrollTop: { get: () => (at = clamp(at)), set: (value: number) => { at = clamp(value); } },
-    scrollTo: { value: ({ top }: { top: number }) => { at = clamp(top); } },
+    scrollTo: { configurable: true, value: ({ top }: { top: number }) => { at = clamp(top); } },
   });
   window.Element.prototype.getBoundingClientRect = function (this: unknown) {
     const element = this as Element;
@@ -78,7 +78,7 @@ test("a visit begins at the start of a today that fits, with the last folded lin
   scroll.open();
   assert.equal(view.top("f2"), 0);
   assert.equal(view.top("e1"), 44 + DATE);
-  assert.deepEqual(scroll.getState(), { endHidden: false, left: false, day: "2026-12-15" });
+  assert.deepEqual(scroll.getState(), { endHidden: false, day: "2026-12-15" });
 });
 
 test("the last line of the past is shown whole or not at all", () => {
@@ -115,23 +115,23 @@ test("a stream that got shorter by itself is not a reader who went up", () => {
   view.row("f1").dataset.h = "20";
   view.scroller.dispatchEvent(new (view.scroller.ownerDocument.defaultView as unknown as { Event: typeof Event }).Event("scroll"));
   scroll.settle();
-  assert.deepEqual([view.top("f2"), scroll.getState().left], [0, false]);
+  assert.equal(view.top("f2"), 0);
 });
 
-test("a long today opens at its end, news at the news", () => {
-  const long = page([{ key: "f1", h: 44 }], [{ day: "2026-12-15", rows: day(12), today: true }]);
-  const scroll = createStandingScroll(long.scroller);
-  scroll.open();
-  // Nothing is left under it to scroll to: the reader is at the end.
-  assert.equal(long.top("e12") + 80, VIEW);
-  assert.equal(scroll.getState().endHidden, false);
-
-  const news = page([], [{ day: "2026-12-15", rows: day(12), today: true, newAt: 2 }]);
-  const other = createStandingScroll(news.scroller);
-  other.open();
-  assert.equal(news.top("e3"), DATE + 16 + 20);
-  // It opened there: no button offers to leave.
-  assert.deepEqual([other.getState().endHidden, other.getState().left], [true, false]);
+test("a long today opens at its end, also when most of it is not read yet", () => {
+  for (const newAt of [undefined, 0, 2]) {
+    const long = page([{ key: "f1", h: 44 }], [{ day: "2026-12-15", rows: day(12), today: true, ...(newAt === undefined ? {} : { newAt }) }]);
+    const scroll = createStandingScroll(long.scroller);
+    scroll.open();
+    // Nothing is left under it to scroll to: the reader is at the end.
+    assert.equal(long.top("e12") + 80, VIEW, `the news begins at ${newAt}`);
+    assert.equal(scroll.getState().endHidden, false);
+    // And stays there with what is still on its way: days that open by themselves, a font, one more message.
+    long.row("f1").dataset.h = "900";
+    long.add("e12", "e13", 300);
+    scroll.settle();
+    assert.equal(long.top("e13") + 300, VIEW);
+  }
 });
 
 test("what is read stays still while things open, grow and arrive above it", () => {
@@ -143,7 +143,6 @@ test("what is read stays still while things open, grow and arrive above it", () 
   view.add("y1", "late picture", 300);
   scroll.settle();
   assert.equal(view.top("e3"), before);
-  assert.equal(scroll.getState().left, true);
   view.row("late picture").remove();
   scroll.settle();
   assert.equal(view.top("e3"), before);
@@ -194,8 +193,8 @@ test("an answer is followed until its first line meets the date, then read from 
   answer.dataset.h = "2600";
   scroll.settle();
   assert.equal(view.top("answer"), DATE + 16);
-  // They were carried here, they did not leave.
-  assert.equal(scroll.getState().left, false);
+  // The rest of it is below: there is a way there.
+  assert.equal(scroll.getState().endHidden, true);
   assert.ok(said.isConnected);
 });
 
@@ -204,13 +203,13 @@ test("going up stops the following, coming down to the end resumes it", () => {
   const scroll = createStandingScroll(view.scroller);
   scroll.open();
   view.scrollBy(-300);
-  assert.deepEqual([scroll.getState().endHidden, scroll.getState().left], [true, true]);
+  assert.equal(scroll.getState().endHidden, true);
   const before = view.top("e12");
   view.add("e20", "more", 200);
   scroll.settle();
   assert.equal(view.top("e12"), before);
   view.scrollBy(5_000);
-  assert.deepEqual([scroll.getState().endHidden, scroll.getState().left], [false, false]);
+  assert.equal(scroll.getState().endHidden, false);
   view.add("more", "and more", 200);
   scroll.settle();
   assert.ok(view.top("and more") + 200 <= VIEW);
@@ -244,4 +243,26 @@ test("the end has no spot of its own, and stays the end when the view shrinks", 
   view.extent.view = 300;
   scroll.settle();
   assert.ok(view.top("e20") + 80 <= 300);
+});
+
+test("on the way to the end it counts as reached, until the reader stops the way", () => {
+  const view = page([], [{ day: "2026-12-15", rows: day(20), today: true }]);
+  const changes: boolean[] = [];
+  const scroll = createStandingScroll(view.scroller, { still: () => false, onChange: ({ endHidden }) => changes.push(endHidden) });
+  scroll.open();
+  view.scrollBy(-300);
+  assert.equal(scroll.getState().endHidden, true);
+  // The smooth way there takes a while: here it has not begun to move.
+  Object.defineProperty(view.scroller, "scrollTo", { value: () => undefined });
+  scroll.toEnd();
+  assert.equal(scroll.getState().endHidden, false, "the button went with the press");
+  const { Event: Press } = view.scroller.ownerDocument.defaultView as unknown as { Event: typeof Event };
+  view.scroller.dispatchEvent(new Press("touchstart"));
+  assert.equal(scroll.getState().endHidden, true, "stopped by a finger, they are where they stopped it");
+  const before = view.top("e12");
+  view.add("e20", "more", 200);
+  scroll.settle();
+  assert.equal(view.top("e12"), before, "and nothing pulls them on");
+  assert.deepEqual(changes, [false, true, false, true]);
+  scroll.destroy();
 });

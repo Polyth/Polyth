@@ -78,8 +78,9 @@ export interface StandingStream {
   chooseInMatter(id: string, result: string, option: string, words?: string): Promise<{ result: StandingResultDto; said: boolean }>;
   /** Keep what is being written in a matter; undefined takes it away. */
   note(id: string, change: { words?: string; edit?: MatterEdit | undefined }): void;
-  /** Where the reader was and what they were writing, so that coming back finds both. */
+  /** Where the reader was, while another view of the page is open. */
   place: (StandingSpot & { at: number }) | null;
+  /** What they were writing, so that coming back finds it. */
   draft: string;
   /** Files that wait with it. */
   files: AttachmentRef[];
