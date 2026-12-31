@@ -453,6 +453,9 @@
       "title": "Risk-based testing and honest completion",
       "skill": ".agents/skills/polyth-testing/SKILL.md",
       "match": [
+        "scripts/check.mjs",
+        "scripts/check-reporter.mjs",
+        "scripts/edit.mjs",
         "scripts/test/**",
         "apps/*/test/**",
         "packages/*/test/**"
@@ -464,9 +467,13 @@
       ],
       "references": [
         "docs/agents/verification.md",
-        "docs/agents/evidence.md"
+        "docs/agents/evidence.md",
+        ".agents/skills/polyth-edit-check/SKILL.md"
       ],
-      "testHints": [],
+      "testHints": [
+        "scripts/test/check.test.ts",
+        "scripts/test/edit.test.ts"
+      ],
       "risk": "normal"
     },
     {

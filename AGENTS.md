@@ -11,6 +11,30 @@ Shared repository policy; client adapters point here; domain rules live in the o
 
 Do not scan the whole repo by default. For public contract changes enumerate affected consumers; the router is not a full dependency graph. Optional memory/MCP/subagents are never prerequisites.
 
+## Edit and check in one command
+
+Several edits, or any edit you would script with Python or sed, go into one call. Every block fits, or nothing is written and the answer shows what stands there instead. Send only what changes: part of a line is enough, a line `...` in the old text skips a long middle, `<<< all` replaces every match (a rename).
+
+```sh
+node scripts/edit.mjs <<'E' && node scripts/check.mjs
+@ path/to/file
+<<<
+old lines, copied from the file, enough to be unique
+===
+new lines
+>>>
+<<< after
+anchor line
+===
+lines to put below it
+>>>
+@+ path/to/new-file
+its whole text
+E
+```
+
+`check.mjs` runs the tests and type checks your change needs, keeps the host's limits itself and prints only failures; a failure the base has too is named apart. Nothing goes around it: no `flock`, `systemd-run`, `timeout`, `tail` or `grep`. `check.mjs PATH|PACKAGE` runs only that, `-r devel` the whole branch. Options and answers: [polyth-edit-check](.agents/skills/polyth-edit-check/SKILL.md).
+
 ## Policy vs. evidence
 
 The task and these invariants define intended behavior; current source, exported contracts and reproducible checks establish actual behavior. A defect in current code never waives a security rule; an old document never establishes a nonexistent API. Resolve conflicts at the owning boundary. Historical plans, handoffs, old test counts and agent reports belong in Git/PR/issue history; [known documentation drift](docs/agents/known-drift.md) is context, not completion evidence. Never infer support from a name, interface, flag, SDK marketing claim or generated file. Report **source-inspected / tested / live-verified / device-verified / unknown** honestly.
