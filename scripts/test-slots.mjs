@@ -14,7 +14,7 @@
 // heartbeat is reclaimed, so a killed run never blocks the next one.
 import { randomBytes } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir, totalmem } from "node:os";
+import { availableParallelism, getPriority, setPriority, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 
 export const SLOT_DIR_ENV = "POLYTH_TEST_SLOT_DIR";
@@ -35,6 +35,20 @@ export const MAX_HOLD_MS = 20 * 60_000;
 export const SLOT_MEMORY = 1024 ** 3;
 /** Share of RAM all test files on the host may use together by default. */
 export const MEMORY_SHARE = 0.25;
+
+/** Everything a check starts inherits this, so a busy host serves the live
+ *  Polyth server and the agents first; on an idle one it costs nothing. */
+export const CHECK_NICE = 10;
+
+/** Lowers this process and all it starts later. It never raises a run that is
+ *  already lower, and a refusal does not fail the check. */
+export function yieldCpu() {
+  try {
+    if (getPriority() < CHECK_NICE) setPriority(CHECK_NICE);
+  } catch {
+    // The run goes on at the priority it has.
+  }
+}
 
 const SLOT_PREFIX = "slot-";
 const SCRATCH_PREFIX = ".tmp-";

@@ -25,8 +25,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, freemem, totalmem } from "node:os";
 import { relative } from "node:path";
 import { createRunTmp } from "./run-tmp.mjs";
-import { RUN_ID_ENV, SLOT_DIR_ENV, listHolders, prepareSlotDir, slotCount, slotDir } from "./test-slots.mjs";
+import { RUN_ID_ENV, SLOT_DIR_ENV, listHolders, prepareSlotDir, slotCount, slotDir, yieldCpu } from "./test-slots.mjs";
 
+yieldCpu();
 const MB = 1024 * 1024;
 const args = process.argv.slice(2);
 // Resolved before the private TMPDIR replaces this environment's, so the test

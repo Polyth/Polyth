@@ -19,7 +19,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KNOWN_RED } from "./ci/typecheck.mjs";
-import { acquireSlot, listHolders, prepareSlotDir, slotCount, slotDir } from "./test-slots.mjs";
+import { acquireSlot, listHolders, prepareSlotDir, slotCount, slotDir, yieldCpu } from "./test-slots.mjs";
 
 /** Test files beyond this many are left out unless --all: the closest ones
  *  find most of what a change breaks, and a run stays about a minute. */
@@ -545,6 +545,7 @@ function warnAboutLinks() {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) return console.log(HELP);
+  yieldCpu();
   // Set by a git hook, they would point git at this repository inside the copy.
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) delete process.env[name];
   const here = process.cwd();

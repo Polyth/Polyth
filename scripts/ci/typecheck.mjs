@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { yieldCpu } from "../test-slots.mjs";
 
 // Projects that cannot be made green yet, each with the reason. A project that
 // turns green fails the run until it is removed here, so the list only shrinks.
@@ -72,6 +73,7 @@ function runProject(root, dir, heapMb) {
 }
 
 async function main() {
+  yieldCpu();
   const root = process.cwd();
   const only = process.argv.slice(2).map((a) => a.replace(/\/$/, ""));
   const tracked = execFileSync("git", ["ls-files", "--", "tsconfig.json", "*/tsconfig.json"], {

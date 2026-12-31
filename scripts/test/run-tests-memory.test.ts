@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
-import { HELD_ENV, RUN_ID_ENV, SLOTS_ENV } from "../test-slots.mjs";
+import { CHECK_NICE, HELD_ENV, RUN_ID_ENV, SLOTS_ENV } from "../test-slots.mjs";
 
 const repo = join(import.meta.dirname, "../..");
 
@@ -36,6 +36,22 @@ test("no test hands a Playwright handle straight to assert", () => {
     .filter((file) => handleAssert.test(readFileSync(file, "utf8")))
     .map((file) => relative(repo, file));
   assert.deepEqual(offenders, [], "assert a count or a boolean instead, e.g. await page.locator(sel).count()");
+});
+
+test("run-tests gives test processes a lower CPU priority than the live server", { skip: process.platform !== "linux" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-run-tests-nice-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "nice.test.mjs");
+  writeFileSync(file, 'import { getPriority } from "node:os";\nimport test from "node:test";\ntest(`nice=${getPriority()}`, () => {});\n');
+  const { NODE_TEST_CONTEXT: _context, [HELD_ENV]: _held, [RUN_ID_ENV]: _run, ...env } = process.env;
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, "../run-tests.mjs"), "--test-reporter=spec", file], {
+    env: { ...env, [SLOTS_ENV]: "0" },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, 0, output);
+  assert.ok(Number(/nice=(-?\d+)/.exec(output)?.[1]) >= CHECK_NICE, output);
 });
 
 test("run-tests kills one runaway test process and lets the rest of the run finish", { skip: process.platform !== "linux" }, (t) => {
