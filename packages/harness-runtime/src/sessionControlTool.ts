@@ -918,6 +918,21 @@ export function registerPolythSessionControl(
         return (await host.services.get(SERVER_SESSION_ISOLATION)?.delegatedChildren(ctx.sessionId))
           ?.find((child) => child.sessionId === session.id);
       };
+      /** The caller has dealt with this chat itself (`handled`): a wake about
+       *  it that waits for the caller's turn to end would only repeat that. */
+      const dealtWith = async (continuedAfter?: number) => {
+        if (!ctx.sessionId || ctx.sessionId === session.id) return undefined;
+        try {
+          return await watchService().handled?.(space, {
+            sourceSessionId: session.id,
+            targetSessionId: ctx.sessionId,
+            ...(continuedAfter !== undefined ? { continuedAfter } : {}),
+          });
+        } catch (error) {
+          console.warn(`[polyth] queued wakes for ${ctx.sessionId} were not withdrawn: ${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      };
       if (action === "agent.merge" || action === "agent.discard" || action === "agent.resolve") {
         if (!ctx.sessionId) return invalid(`${action} requires a calling Polyth session`);
         if (session.parentId !== ctx.sessionId) return invalid(`${action} applies only to agents you spawned`);
@@ -950,6 +965,7 @@ export function registerPolythSessionControl(
           }
           const released = await isolation.discard(session.id);
           await options.delegations?.revalidate?.(ctx.sessionId);
+          await dealtWith();
           return {
             output: JSON.stringify({
               sessionId: session.id,
@@ -964,6 +980,7 @@ export function registerPolythSessionControl(
           if (child.state !== "conflict") {
             return invalid(`"${session.title}" has no merge conflict to resolve; call agent.merge`);
           }
+          const before = await host.store.latestSeq(session.id);
           await isolation.resolveWithAgent(session.id);
           await options.delegations?.revalidate?.(ctx.sessionId);
           let resolveWatch: ServerSessionWatchDto | undefined;
@@ -975,6 +992,7 @@ export function registerPolythSessionControl(
               delivery: "wake",
               once: true,
             });
+            await dealtWith(before);
           }
           return {
             output: JSON.stringify({
@@ -989,6 +1007,7 @@ export function registerPolythSessionControl(
         try {
           const result = await isolation.mergeDelegated(session.id);
           await options.delegations?.revalidate?.(ctx.sessionId);
+          await dealtWith();
           return {
             output: JSON.stringify({
               sessionId: session.id,
@@ -1140,6 +1159,7 @@ export function registerPolythSessionControl(
         const selectedModel = model(parameters.model);
         const agent = text(parameters.agent);
         const busy = session.status === "working" || session.status === "waiting";
+        const before = await host.store.latestSeq(session.id);
         // Stamped with the caller: a turn its interrupt stops must not wake it as news.
         const sendResult = await scoped.sessions.send(session.id, {
           text: parameters.text,
@@ -1150,8 +1170,18 @@ export function registerPolythSessionControl(
         const outcome = sendResult.queueId
           ? sendResult.interrupting ? "interrupting" : "queued"
           : delivery === "steer" && busy ? "steered" : "started";
+        const watch = await dealtWith(before);
         return {
-          output: JSON.stringify({ sessionId: session.id, delivery, outcome, note: SEND_OUTCOME_NOTES[outcome], sendResult }),
+          output: JSON.stringify({
+            sessionId: session.id,
+            delivery,
+            outcome,
+            note: SEND_OUTCOME_NOTES[outcome],
+            ...(watch?.withdrawn
+              ? { notice: "It had already ended its previous turn. The queued wake about that was withdrawn, and you are woken when it ends again." }
+              : {}),
+            sendResult,
+          }),
           metadata: { action, projectId: targetProjectId },
         };
       }
@@ -1168,6 +1198,7 @@ export function registerPolythSessionControl(
         await (ctx.sessionId && host.runWithArchiveActor
           ? host.runWithArchiveActor(ctx.sessionId, archive)
           : archive());
+        await dealtWith();
         return { output: JSON.stringify({ session: publicSession(await scoped.sessions.snapshot(session.id)) }), metadata: { action, projectId: targetProjectId } };
       }
       if (action === "session.restore") {

@@ -627,6 +627,7 @@ test("the package registers its skill and tools, and a run an agent starts wakes
   const wake = harness.sent.find((entry) => entry.sessionId === "parent");
   assert.ok(wake, "the parent chat is woken");
   assert.equal(wake.input.hiddenUserMessage, true);
+  assert.equal(wake.input.delivery, "notice", "a parent that is working hears of it in that turn");
   assert.match(wake.input.text ?? "", /^Workflow "Review" \(run [0-9a-f-]{36}\): (finished|failed|stopped)\. /);
   // A chat of another Space's project, or a chat this context cannot see, is refused.
   await assert.rejects(run({ action: "runs" }, { ...ctx, sessionId: "elsewhere" }), /not available/);

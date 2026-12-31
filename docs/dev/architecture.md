@@ -122,7 +122,8 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   authoritative worktree-path validation + branch/state projection metadata,
   send with **delivery admission** (`normal` | `steer` | `queue` | `interrupt`,
   steer falls back to queue with `delivery/fallback-queued`, or to interrupt when the
-  runtime cannot steer; an interrupt admission returns `interrupting: true`), queue CRUD + dispatch,
+  runtime cannot steer; an interrupt admission returns `interrupting: true`; `notice`, which only the
+  server and its packages send, is described under **Automatic notices** below), queue CRUD + dispatch,
   and validated memory narrowing (`memory.read` / `memory.remember`: `inherit` or
   `off`). Narrowing is carried in canonical user/message and queue records,
   survives retries and recovery, and cannot enable or broaden project policy.
@@ -252,10 +253,8 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
     process, or one of up to 4 of its parents, writes stdout/stderr to a file
     named after a live task in the chat's `nativeBackgroundTasks` is not
     registered. The tool answers that the harness will wake the chat.
-  - A wake that fires while the chat is mid-turn reaches it only after that
-    turn ends. Its text then gives the UTC time of the event and says that,
-    if the turn already dealt with it, there is nothing more to do. Timeouts
-    get no such note.
+  - A wake that fires while the chat is mid-turn joins that turn, like every
+    automatic notice (below).
   - The chat shows what it waits for: a started wait is recorded through
     `SessionService.recordWait` (`session/wait-armed`, its end
     `session/wait-ended`) into `SessionProjection.waits`, the same list wake
@@ -279,6 +278,40 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   recovery legitimately re-derives a turn Polyth had lost — fencing it would
   drop recovered work. Closing that gap needs a recovery-aware admission rule,
   not a blanket refusal.
+
+  **Automatic notices** (`delivery: "notice"`): a watched chat that ended, a
+  package wait, a pull request watch, a finished workflow run, a permission
+  request handed to an agent, a harness's background work that finished or was
+  lost, and the continuation of a turn the tool watchdog cut or that ended
+  without an answer. A chat that already works must hear of these in that turn:
+  one that ran afterwards as its own turn only repeated what the chat had dealt
+  with.
+  - An idle chat gets a notice at once, as its own hidden turn. A working one
+    keeps it in the queue until a step of its turn takes it
+    (`SessionService.takeNotices`), which removes the row and records
+    `delivery/steered` with `hiddenUserMessage` and the `queueIds`. It never
+    interrupts, and HTTP does not accept the mode.
+  - Claude Code takes them itself after each step
+    (`RuntimeCapabilities.turnNotices`, the `SERVER_TURN_NOTICES` service): a
+    `PostToolBatch` hook, or `PostToolUse` below 2.1.328, returns them as
+    `additionalContext` (`packages/backend-claude/src/turnNotices.ts`). Every
+    other harness gets them with its next successful Polyth tool result
+    (`agentTools.ts`; a JSON object gains `notice`). `polyth-tools` in the
+    shell never carries them, as a command may cut or parse its output.
+  - One step takes at most 10,000 characters of them, the most Claude Code shows
+    its model from a hook. The rest join the next step, and one longer than that
+    (a CI log) runs as its own turn.
+  - Those no step took run as one turn when the queue reaches them
+    (`Store.foldNotices`). The text says when each arrived, and that the turn
+    may end without a word if they are dealt with (`maySayNothing`): such a
+    turn is not `turn/incomplete` and sends no push. Claude Code 2.1.358 asks
+    once for a visible answer after an empty one, so a line may still appear.
+  - A notice queued for one person never joins a turn that acts for another.
+  - An agent's run counts a notice that joined its turn as it counts a wake: it
+    does not wait for that work any more (`packages/agents/src/runSettlement.ts`).
+  - The reminder about unmerged delegated work is no notice. It waits for the
+    turn's end, because that turn may merge the work, and is withdrawn then.
+
   Tool watchdog: one tool call with no observed activity for its Space's
   silence limit is stopped, unless its own processes are seen working
   ([process check](../architecture/multi-harness.md)). The limit is 10 (default),
@@ -490,9 +523,9 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   `replyDelegatedPermission`); a person may still answer the card. Delegation
   is refused for (legacy) composer-shell confirmations, root sessions and guarded
   Spaces, and a delegated mirror no longer holds its parent `waiting` or
-  queues the deciding turn behind it. The wake queues while the parent's turn
-  runs, so a parent blocked inside a native in-turn subagent tool cannot
-  decide until that turn ends. A `notify` seam fires `attention` (permission/question that
+  queues the deciding turn behind it. The wake is an automatic notice: it joins
+  the parent's running turn at its next step, so a parent blocked inside a
+  native in-turn subagent tool cannot decide until that tool returns. A `notify` seam fires `attention` (permission/question that
   actually reached the UI) and `turnStopped` for out-of-page delivery.
 - `sessionSweep.ts` — pristine-session garbage collection. A session whose log
   never left the create/reconcile lifecycle (no prompt, no package/tool/browser

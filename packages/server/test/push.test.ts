@@ -451,6 +451,38 @@ test("notifier: a child's end is quiet when the parent will act on it, loud when
   ]);
 });
 
+test("notifier: a turn that heard only what the chat already knew and said nothing is not announced", async () => {
+  const sent: PushPayload[] = [];
+  const nothingNew = "Task 1 finished.\n\nIf you already dealt with it there, end this turn without writing anything: the user has nothing new to read.";
+  const turn = (prompt: string, reply?: string) => [
+    { seq: 1, type: "assistant/message", data: { text: "The answer before" } },
+    { seq: 2, type: "user/message", data: { text: prompt, hiddenUserMessage: true } },
+    { seq: 3, type: "turn/started", data: {} },
+    ...(reply ? [{ seq: 4, type: "assistant/message", data: { text: reply } }] : []),
+    { seq: 5, type: "turn/stopped", data: { reason: "completed" } },
+  ] as unknown as SessionEvent[];
+  const logs: Record<string, SessionEvent[]> = {
+    silent: turn(nothingNew),
+    spoke: turn(nothingNew, "Task 1 broke the build"),
+    empty: turn("Task 1 finished."),
+    "silent-child": turn(nothingNew),
+    "spoke-child": turn(nothingNew, "Done after all"),
+  };
+  const notifier = createPushNotifier({
+    send: async (p) => { sent.push(p); },
+    projection: async (id) => ({
+      id, projectId: "p", title: id, status: "idle", ...(id.endsWith("-child") ? { parentId: "root" } : {}), createdAt: 1, updatedAt: 1,
+    } as SessionProjection),
+    tail: async (id) => logs[id] ?? [],
+  });
+  for (const id of Object.keys(logs)) {
+    notifier.turnStopped(id, "completed");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.deepEqual(sent.map((p) => p.key), ["spoke:turn:idle", "empty:turn:idle", "spoke-child:subagent:idle"]);
+  assert.match(sent[0]!.body, /Task 1 broke the build/);
+});
+
 test("notifier: after the settle, a chat working again is not announced as finished; a failure still is", async () => {
   const sent: PushPayload[] = [];
   const mk = (id: string, status: string, extra: Partial<SessionProjection> = {}) => [id, {

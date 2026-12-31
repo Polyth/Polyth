@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import type {
   AgentRuntime,
   ProjectService,
@@ -37,7 +37,7 @@ const projection = (id: string): SessionProjection => ({
   updatedAt: 1,
 });
 
-function harness() {
+function harness(options: { nextTurnWithinMs?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-session-watch-"));
   const dbPath = join(dir, "sessions.db");
   const store = createStore(dbPath);
@@ -52,6 +52,7 @@ function harness() {
     store,
     sessions: () => sessions,
     broadcast: { event() {} },
+    ...options,
   });
   return { dir, dbPath, store, sessions, sends, coordinator };
 }
@@ -113,7 +114,7 @@ test("one terminal event wakes every subscribed target without polling", async (
 
   assert.deepEqual(h.sends.map((send) => send.sessionId).sort(), ["target-a", "target-b"]);
   for (const send of h.sends) {
-    assert.equal(send.input.delivery, "normal");
+    assert.equal(send.input.delivery, "notice");
     assert.equal(send.input.hiddenUserMessage, true);
     assert.match(send.input.text, /failed/);
     assert.match(send.input.clientOperationId ?? "", /^[0-9a-f-]{36}$/);
@@ -528,6 +529,124 @@ test("canonical runtime completion wakes the caller through the real queue path"
   assert.match(queued[0]?.text ?? "", /completed successfully/);
   assert.equal((await h.store.sessionWatchStopsAfter(source.id, 0)).length, 1);
   assert.equal(await h.store.sessionWatch(watch.id), undefined);
+});
+
+/** Chats of one project on a scripted runtime, watched as on the server. */
+function workingChats(t: TestContext, options: { nextTurnWithinMs?: number } = {}) {
+  const h = harness();
+  const listeners = new Set<(id: string, event: RuntimeEvent) => void>();
+  const emit = (id: string, event: RuntimeEvent) => { for (const listener of listeners) listener(id, event); };
+  const prompts: string[] = [];
+  const runtime: AgentRuntime = {
+    capabilities: async () => ({ streaming: true, permissions: true, questions: true, compaction: false, subagents: false, turnNotices: true }),
+    models: async () => [], agents: async () => [],
+    ensureSession: async (input) => `backend-${input.sessionId}`,
+    sessions: async () => [], history: async () => [],
+    startTurn: async (input) => {
+      prompts.push(input.text);
+      emit(input.sessionId, { type: "turn/started", turnId: `turn-${prompts.length}` });
+    },
+    abort: async () => {}, replyPermission: async () => {}, replyQuestion: async () => {},
+    onEvent(listener) { listeners.add(listener); return { dispose: () => listeners.delete(listener) }; },
+    dispose: async () => {},
+  };
+  const project = { id: "project-watch", name: "Watch", path: h.dir, spaceId: space.spaceId, createdAt: 1 };
+  const sessions = createSessionService({
+    store: h.store, queue: h.store,
+    projects: {
+      get: async (id) => id === project.id ? project : undefined,
+      list: async () => [project], add: async () => project,
+      create: async () => project, remove: async () => {},
+    },
+    permissions: { evaluate: () => "allow", addRule() {}, rules: () => [] } as unknown as PermissionService,
+    broadcast: { event() {}, projection() {} },
+    runtimes: { forProject: async () => runtime },
+    notify: { attention() {}, turnStopped(id) { void coordinator.kick(id); } },
+  });
+  const coordinator = createSessionWatchCoordinator({ store: h.store, sessions: () => sessions, broadcast: { event() {} }, ...options });
+  t.after(async () => {
+    await coordinator.close();
+    await h.coordinator.close();
+    sessions.dispose();
+    await h.store.close();
+  });
+  const until = async (done: () => Promise<boolean>): Promise<void> => {
+    for (let attempt = 0; attempt < 200 && !(await done()); attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(await done());
+  };
+  const start = async (title: string, text: string): Promise<string> => {
+    const { id } = await sessions.create({ projectId: project.id, title });
+    await sessions.send(id, { text });
+    return id;
+  };
+  const finish = (id: string): void => {
+    emit(id, { type: "assistant/message", partId: "answer", text: "done" });
+    emit(id, { type: "turn/stopped", reason: "completed", turnId: id });
+  };
+  const settled = async (id: string): Promise<void> => {
+    await until(async () => (await h.store.projection(id))?.status === "idle");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+  return { store: h.store, sessions, coordinator, prompts, start, finish, settled, until };
+}
+
+test("a delegator that is working hears of its tasks in that turn, and no turn of its own follows", async (t) => {
+  const { store, sessions, coordinator, prompts, start, finish, settled, until } = workingChats(t);
+  const delegator = await start("delegator", "delegate four tasks and review them");
+  const tasks: string[] = [];
+  for (const title of ["one", "two", "three", "four"]) {
+    const id = await start(title, title);
+    tasks.push(id);
+    await coordinator.create(space, { sourceSessionId: id, targetSessionId: delegator });
+  }
+  tasks.forEach(finish);
+  await until(async () => (await sessions.queueList(delegator)).length === 4);
+
+  // It has reviewed the first two itself; its next step hears of the others.
+  for (const id of tasks.slice(0, 2)) await coordinator.handled(space, { sourceSessionId: id, targetSessionId: delegator });
+  const joined = await sessions.takeNotices!(delegator, "harness") ?? "";
+  assert.deepEqual(tasks.map((id) => joined.includes(`Session: ${id}`)), [false, false, true, true]);
+
+  finish(delegator);
+  await settled(delegator);
+  assert.equal(prompts.length, 5, "one turn for the delegator and one for each task");
+  assert.deepEqual(await sessions.queueList(delegator), []);
+  assert.deepEqual(await store.sessionWatches(), []);
+});
+
+test("a delegator hears of a task once, after the last message it queued there", async (t) => {
+  const { sessions, coordinator, prompts, start, finish, settled, until } = workingChats(t);
+  const delegator = await start("delegator", "delegate a task");
+  const task = await start("task", "the first part");
+  await coordinator.create(space, { sourceSessionId: task, targetSessionId: delegator });
+  await sessions.send(task, { text: "the second part", delivery: "queue" });
+  finish(delegator);
+  await settled(delegator);
+
+  finish(task);
+  await until(async () => prompts.length === 3);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(prompts, ["delegate a task", "the first part", "the second part"], "the first part is not the end");
+  finish(task);
+  await until(async () => prompts.length === 4);
+  assert.match(prompts[3]!, /^A watched Polyth session has terminated\./);
+});
+
+test("a delegator hears of a task whose next message someone took back", async (t) => {
+  const { sessions, coordinator, prompts, start, finish, settled, until } = workingChats(t, { nextTurnWithinMs: 300 });
+  const delegator = await start("delegator", "delegate a task");
+  const task = await start("task", "the task");
+  await coordinator.create(space, { sourceSessionId: task, targetSessionId: delegator });
+  finish(delegator);
+  await settled(delegator);
+  await sessions.send(task, { text: "one more thing", delivery: "queue" });
+  const [waiting] = await sessions.queueList(task);
+  await sessions.queueEditStart!(task, waiting!.id);
+  finish(task);
+  await settled(task);
+  await sessions.queueRemove(task, waiting!.id);
+  await until(async () => prompts.length === 3);
+  assert.match(prompts[2]!, new RegExp(`^A watched Polyth session has terminated\\.\nSession: ${task}\n`));
 });
 
 test("a delegated child's wake tells its delegator how isolated work comes back", async () => {
@@ -1087,6 +1206,210 @@ test("a read cannot withdraw wakes across Spaces", async (t) => {
     sourceSessionId: "child", targetSessionId: "target", throughSeq: 99,
   }), { code: "not-found" });
   assert.equal((await h.store.queueList("target")).length, 1);
+});
+
+const queuedStops = async (h: ReturnType<typeof busyTargetHarness>, id = "target"): Promise<string[]> =>
+  (await h.store.queueList(id)).map((item) => item.text.split("\n").find((line) => line.startsWith("Terminal event seq: ")) ?? "");
+
+test("a chat that dealt with a delegated chat itself hears nothing more about it", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  const ends = {
+    finished: { reason: "completed" },
+    failing: { reason: "error" },
+    stopped: { reason: "aborted" },
+    held: { reason: "aborted", paused: true },
+    building: { reason: "completed", background: { count: 1, names: ["npm test"] } },
+  };
+  const sources = Object.keys(ends) as Array<keyof typeof ends>;
+  await seed(h.store, "target", "other", ...sources);
+  await h.occupy("target");
+  for (const source of [...sources, "other"]) {
+    await h.coordinator.create(space, { sourceSessionId: source, targetSessionId: "target" });
+  }
+  for (const source of sources) {
+    await h.store.append(source, "turn/stopped", { ...ends[source], turnId: source });
+    await h.coordinator.kick(source);
+  }
+  await h.store.append("other", "turn/stopped", { reason: "completed", turnId: "other" });
+  await h.coordinator.kick("other");
+  assert.equal((await h.store.queueList("target")).length, 6, "every wake waits behind the running turn");
+
+  for (const source of sources) {
+    assert.deepEqual(
+      await h.coordinator.handled(space, { sourceSessionId: source, targetSessionId: "target" }),
+      { withdrawn: 1, watching: false },
+      source,
+    );
+  }
+  const left = await h.store.queueList("target");
+  assert.deepEqual(left.map((item) => item.text.split("\n")[1]), ["Session: other"]);
+  assert.deepEqual(await h.coordinator.list(space), [], "no one-shot watch outlives the work it waited for");
+
+  await h.store.append("held", "turn/stopped", { reason: "completed", turnId: "later" });
+  await h.coordinator.kick("held");
+  assert.equal((await h.store.queueList("target")).length, 1);
+});
+
+test("a stop whose wake is still on its way is withdrawn with the rest, and a repeating watch goes on", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.occupy("target");
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  const repeating = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target", once: false });
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "one" });
+  assert.deepEqual(
+    await h.coordinator.handled(space, { sourceSessionId: "child", targetSessionId: "target" }),
+    { withdrawn: 1, watching: true },
+  );
+  await h.coordinator.kick("child");
+  assert.deepEqual(await h.store.queueList("target"), []);
+  assert.deepEqual((await h.coordinator.list(space)).map((watch) => watch.id), [repeating.id]);
+});
+
+test("a follow-up takes back the wake of the turn before it, and the next end still wakes", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.occupy("target");
+  const pair = { sourceSessionId: "child", targetSessionId: "target" };
+  await h.coordinator.create(space, pair);
+  const first = await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "one" });
+  await h.coordinator.kick("child");
+  assert.deepEqual(await h.coordinator.list(space), [], "the one-shot watch has fired");
+
+  assert.deepEqual(await h.coordinator.handled(space, { ...pair, continuedAfter: first.seq }), { withdrawn: 1, watching: true });
+  assert.deepEqual(await h.store.queueList("target"), []);
+
+  const second = await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "two" });
+  await h.coordinator.kick("child");
+  assert.deepEqual(await queuedStops(h), [`Terminal event seq: ${second.seq}`]);
+
+  // The follow-up's own end is news, however quickly it came.
+  assert.deepEqual(await h.coordinator.handled(space, { ...pair, continuedAfter: first.seq }), { withdrawn: 0, watching: false });
+  assert.deepEqual(await queuedStops(h), [`Terminal event seq: ${second.seq}`]);
+});
+
+test("a follow-up answered before its wake was taken back is still reported", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.occupy("target");
+  const pair = { sourceSessionId: "child", targetSessionId: "target" };
+  await h.coordinator.create(space, pair);
+  const first = await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "one" });
+  await h.coordinator.kick("child");
+  const second = await h.store.append("child", "turn/stopped", { reason: "error", turnId: "two" });
+  await h.coordinator.kick("child");
+  await h.coordinator.handled(space, { ...pair, continuedAfter: first.seq });
+  assert.deepEqual(await queuedStops(h), [`Terminal event seq: ${second.seq}`]);
+});
+
+test("a turn that ends with a message waiting behind it is not the end", async (t) => {
+  const h = harness();
+  t.after(async () => { await h.coordinator.close(); await h.store.close(); });
+  await seed(h.store, "child", "target", "log");
+  const pair = { sourceSessionId: "child", targetSessionId: "target" };
+  const watch = await h.coordinator.create(space, pair);
+  await h.coordinator.create(space, { ...pair, targetSessionId: "log", once: false });
+  const { item } = await h.store.enqueue("child", "one more thing", "queue");
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "one" });
+  await h.coordinator.kick("child");
+  assert.deepEqual(h.sends.map((send) => send.sessionId), ["log"], "only a repeating watch reports every turn");
+
+  // The message has left the queue, and its turn has not begun yet.
+  await h.store.append("child", "user/message", { text: "one more thing" });
+  await h.store.queueRemove("child", item.id);
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.length, 1);
+  assert.ok(await h.store.sessionWatch(watch.id), "it waits for the turn that message starts");
+
+  const second = await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "two" });
+  await h.coordinator.kick("child");
+  const wakes = h.sends.filter((send) => send.sessionId === "target");
+  assert.equal(wakes.length, 1);
+  assert.match(wakes[0]!.input.text, new RegExp(`completed successfully\nTerminal event seq: ${second.seq}\n`));
+  assert.equal(await h.store.sessionWatch(watch.id), undefined);
+});
+
+test("a message that never starts a turn hides the end of the one before it for a short while only", async (t) => {
+  const h = harness({ nextTurnWithinMs: 100 });
+  t.after(async () => { await h.coordinator.close(); await h.store.close(); });
+  await seed(h.store, "stuck", "taken back", "target");
+  for (const id of ["stuck", "taken back"]) {
+    h.sends.length = 0;
+    const watch = await h.coordinator.create(space, { sourceSessionId: id, targetSessionId: "target" });
+    const { item } = await h.store.enqueue(id, "one more thing", "queue");
+    const stop = await h.store.append(id, "turn/stopped", { reason: "completed" });
+    await h.coordinator.kick(id);
+    assert.equal(h.sends.length, 0);
+    if (id === "taken back") await h.store.queueRemove(id, item.id);
+
+    for (let attempt = 0; attempt < 200 && !h.sends.length; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await h.coordinator.kick(id);
+    assert.equal(h.sends.length, 1, id);
+    assert.match(h.sends[0]!.input.text, new RegExp(`completed successfully\nTerminal event seq: ${stop.seq}\n`));
+    assert.equal(await h.store.sessionWatch(watch.id), undefined);
+  }
+});
+
+test("a failed turn is reported even with a message waiting behind it", async (t) => {
+  const h = harness();
+  t.after(async () => { await h.coordinator.close(); await h.store.close(); });
+  await seed(h.store, "child", "target");
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  await h.store.enqueue("child", "one more thing", "queue");
+  await h.store.append("child", "turn/stopped", { reason: "error", error: "boom" });
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.length, 1);
+  assert.match(h.sends[0]!.input.text, /Result: failed/);
+});
+
+test("a stop reported late is not the end of a chat that works again", async (t) => {
+  const h = harness();
+  t.after(async () => { await h.coordinator.close(); await h.store.close(); });
+  await seed(h.store, "child", "target");
+  const stopLate = async (next: { text: string; keepAlive?: true }): Promise<number> => {
+    await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+    await h.store.append("child", "turn/stopped", { reason: "completed" });
+    await h.store.append("child", "user/message", next);
+    await h.store.upsertProjection({ ...projection("child"), status: "working" });
+    h.sends.length = 0;
+    await h.coordinator.kick("child");
+    return h.sends.length;
+  };
+  assert.equal(await stopLate({ text: "now the second part" }), 0);
+  await h.store.append("child", "turn/stopped", { reason: "completed" });
+  await h.store.upsertProjection(projection("child"));
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.length, 1, "the turn it was in reports instead");
+
+  // Nobody is told when such a turn ends, so the stop before it is the last.
+  assert.equal(await stopLate({ text: "keep the prompt cache warm", keepAlive: true }), 1);
+});
+
+test("a chat cannot deal with one of another Space", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.store.upsertProjection({ ...projection("foreign"), spaceId: "space-other" });
+  await h.occupy("target");
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "one" });
+  await h.coordinator.kick("child");
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  const foreign: SpaceContext = { ...space, spaceId: "space-other", spaceSlug: "space-other" };
+  for (const [scope, source, target] of [[space, "child", "foreign"], [foreign, "child", "target"], [foreign, "child", "foreign"]] as const) {
+    for (const continuedAfter of [undefined, 99]) {
+      await assert.rejects(
+        h.coordinator.handled(scope, { sourceSessionId: source, targetSessionId: target, continuedAfter }),
+        { code: "not-found" },
+      );
+    }
+  }
+  assert.equal((await h.store.queueList("target")).length, 1);
+  assert.equal((await h.coordinator.list(space)).length, 1);
 });
 
 /** The real `archive` behind a coordinator it tells, as the server wires them. */

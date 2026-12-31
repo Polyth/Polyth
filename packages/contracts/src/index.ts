@@ -4304,6 +4304,13 @@ export interface SessionService {
   queueEditCancel?(sessionId: string, queueId: string): Promise<void>;
   queueReorder?(sessionId: string, ids: string[]): Promise<QueueItemDto[]>;
   queueRemove?(sessionId: string, queueId: string): Promise<void>;
+  /** Hands the automatic notices waiting in this chat's queue
+   *  (`DeliveryMode` "notice") to its running turn: they leave the queue and
+   *  come back as one text for the caller to show the model at this step.
+   *  `undefined` when none waits or no turn runs. `via` says who asks: the
+   *  harness itself, or a Polyth tool result, which leaves them to a harness
+   *  that takes them at every step (`RuntimeCapabilities.turnNotices`). */
+  takeNotices?(sessionId: string, via: "harness" | "tool"): Promise<string | undefined>;
   /** Pin/unpin a model-visible message by its canonical source-event sequence. */
   pinContext?(sessionId: string, sourceEventSeq: number): Promise<SessionEvent>;
   unpinContext?(sessionId: string, sourceEventSeq: number): Promise<SessionEvent>;
@@ -5670,6 +5677,9 @@ export interface RuntimeCapabilities {
   contextOccupancy?: TelemetryQuality;
   /** The harness can predict the next user prompt after a turn. */
   promptSuggestions?: boolean;
+  /** The runtime adds waiting notices to its running turn itself, after every
+   *  step (`SessionService.takeNotices`). */
+  turnNotices?: boolean;
   /** Model, effort and agent are frozen when the native session is created (a
    *  CLI launch). A selection change is not a per-turn option: it needs a fresh
    *  native leg launched with that selection. Runtimes that set this also
@@ -8505,7 +8515,12 @@ export interface TerminalClosedData {
 
 // ---------------------------------------------------------------- delivery & queue
 
-export type DeliveryMode = "normal" | "steer" | "queue" | "interrupt";
+/** How a message reaches a chat whose turn is running. `notice` is for the
+ *  server's own automatic wakes (never read from HTTP): it joins the running
+ *  turn at its next step (`SessionService.takeNotices`), waits in the queue
+ *  while it cannot, and never interrupts. Notices still waiting when the chat
+ *  is free run as one turn. */
+export type DeliveryMode = "normal" | "steer" | "queue" | "interrupt" | "notice";
 
 export interface QueueItemDto {
   id: string;
@@ -8536,7 +8551,9 @@ export interface QueueDispatchedData { queueId: string }
 export interface QueueEditedData { queueId: string; text: string }
 export interface QueueReorderedData { ids: string[] }
 export interface QueueRemovedData { queueId: string }
-export interface DeliverySteeredData { text: string }
+/** `queueIds`: queued notices that joined the running turn; like every notice
+ *  they are model-visible only. */
+export interface DeliverySteeredData { text: string; hiddenUserMessage?: boolean; queueIds?: string[] }
 export interface DeliveryFallbackQueuedData { queueId: string; reason: string }
 
 export interface SendResult {

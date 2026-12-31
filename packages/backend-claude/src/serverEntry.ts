@@ -13,7 +13,7 @@ import { restrictingRulesFromSettings, type WorkspacePolicyRules } from "@polyth
 import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf, queryHarnessCli } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
-import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
+import { localOnlyRemoteAccess, SERVER_TURN_NOTICES, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { readClaudeAuthReport } from "./authStatus.ts";
 import { claudeAuthFingerprint, createClaudeRuntime, discoverClaudeModels, invalidateClaudeModelCache, CLAUDE_CAPABILITIES, type ClaudeRemoteWorkspace } from "./index.ts";
 import { openRemoteHandsSession } from "./remoteHands.ts";
@@ -288,6 +288,10 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
         },
     });
     const settings = preferences;
+    const turnNotices = () => {
+        const notices = host.services.get(SERVER_TURN_NOTICES);
+        return notices ? { takeNotices: (sessionId: string) => notices.take(sessionId) } : {};
+    };
     const stateFile = (context: Parameters<HarnessProvider["createRuntime"]>[0]) => {
         const key = createHash("sha256").update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"])).digest("hex");
         return harnessRuntimeStateFile(host.spaceStorage(context.space!), harnessId, key);
@@ -470,7 +474,7 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                 const authority = await createHarnessProcessAuthority(stateFile(context));
                 try {
                     const sdk = await loadTitleSafeClaudeSdk(CLAUDE_REMOTE_BINARY, process.env, { host: remote, cwd: context.cwd });
-                    const runtime = await createClaudeRuntime(context, sdk, authority, { harnessId, authFingerprint: remoteFingerprint(remote), launchPreferences: () => settings.launch(context) });
+                    const runtime = await createClaudeRuntime(context, sdk, authority, { harnessId, authFingerprint: remoteFingerprint(remote), launchPreferences: () => settings.launch(context), ...turnNotices() });
                     const capabilities = runtime.capabilities.bind(runtime);
                     runtime.capabilities = async () => ({ ...await capabilities(), title: "emulated" as const });
                     // Utility print-mode turns are a local CLI run; a remote
@@ -500,6 +504,7 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                     harnessId,
                     authFingerprint: fingerprint(),
                     launchPreferences: () => settings.launch(context),
+                    ...turnNotices(),
                     ...(account ? { accountDir: account.dir } : {}),
                     ...(here ? { remoteWorkspace: claudeRemoteWorkspace({
                         remote: here.remote,

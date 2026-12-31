@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { createStore } from "@polyth/session";
+import { createStore, maySayNothing } from "@polyth/session";
 
 function freshDir(): string {
   return mkdtempSync(join(tmpdir(), "polyth-queue-"));
@@ -228,6 +228,109 @@ test("projection decoder tolerates new optional metadata fields", async () => {
     await store.upsertProjection({ id: "s2", projectId: "p1", title: "Old", status: "idle", createdAt: 1, updatedAt: 1 });
     const old = await store.projection("s2");
     assert.equal(old?.attention, undefined);
+  } finally {
+    await store.close();
+  }
+});
+
+test("waiting notices join the running turn once, as one text, and leave people's messages queued", async () => {
+  const store = createStore(join(freshDir(), "q.db"));
+  try {
+    const first = await store.enqueue("s1", "A finished.", "notice", undefined, undefined, undefined, true);
+    await store.enqueue("s1", "typed by a person", "queue");
+    const second = await store.enqueue("s1", "B finished.", "notice", undefined, undefined, undefined, true);
+    assert.equal((await store.queueList("s1"))[0]?.delivery, "notice");
+
+    const text = await store.takeNotices("s1");
+    assert.match(text ?? "", /^\[polyth\] This arrived while you were working\. .+\n\nA finished\.\n\nB finished\.$/);
+    assert.deepEqual((await store.queueList("s1")).map((item) => item.text), ["typed by a person"]);
+    assert.equal(await store.takeNotices("s1"), undefined, "a notice is told once");
+
+    const events = await store.events("s1");
+    assert.deepEqual(events.filter((event) => event.type === "queue/removed").map((event) => event.data.queueId), [first.item.id, second.item.id]);
+    const joined = events.filter((event) => event.type === "delivery/steered");
+    assert.deepEqual(joined.map((event) => event.data), [{ text, hiddenUserMessage: true, queueIds: [first.item.id, second.item.id] }]);
+  } finally {
+    await store.close();
+  }
+});
+
+test("notices beyond what one step can take join the next, and one too long for any waits for its own turn", async () => {
+  const store = createStore(join(freshDir(), "q.db"));
+  try {
+    const log = `CI failed. ${"x".repeat(12_000)}`;
+    for (const text of [`A ${"a".repeat(6_000)}`, log, `B ${"b".repeat(6_000)}`, "C finished."]) {
+      await store.enqueue("s1", text, "notice", undefined, undefined, undefined, true);
+    }
+    assert.match(await store.takeNotices("s1") ?? "", /\.\n\nA a+\n\nC finished\.$/);
+    assert.match(await store.takeNotices("s1") ?? "", /\.\n\nB b+$/);
+    assert.equal(await store.takeNotices("s1"), undefined);
+    assert.deepEqual((await store.queueList("s1")).map((item) => item.text), [log]);
+  } finally {
+    await store.close();
+  }
+});
+
+test("a notice queued for one person neither joins nor shares a turn that acts for another", async () => {
+  const store = createStore(join(freshDir(), "q.db"));
+  const notice = (text: string, userId?: string) =>
+    store.enqueue("s1", text, "notice", undefined, undefined, undefined, true, undefined, userId ? { userId } : undefined);
+  try {
+    await notice("nobody's");
+    await notice("Ann's", "ann");
+    await notice("Ben's", "ben");
+    await notice("Ann's second", "ann");
+    await store.foldNotices("s1");
+    const [head, rest, ...none] = await store.queueList("s1");
+    assert.deepEqual(none, []);
+    assert.match(head!.text, /^\[polyth\] 3 notices waited .+oldest first.+\n\n1\. Arrived at \d\d:\d\d:\d\d UTC\nnobody's\n\n2\. .+\nAnn's\n\n3\. .+\nAnn's second\n\n/);
+    assert.deepEqual(head!.author, { userId: "ann" });
+    assert.equal(rest!.text, "Ben's");
+
+    assert.equal(await store.takeNotices("s1", "ann"), undefined);
+    assert.match(await store.takeNotices("s1", "ben") ?? "", /Ben's$/);
+  } finally {
+    await store.close();
+  }
+});
+
+test("only notices at the queue head are folded, and folded words are final", async () => {
+  const store = createStore(join(freshDir(), "q.db"));
+  const texts = async () => (await store.queueList("s1")).map((item) => item.text);
+  try {
+    const typed = await store.enqueue("s1", "typed", "queue");
+    await store.enqueue("s1", "late", "notice", undefined, undefined, undefined, true);
+    await store.foldNotices("s1");
+    assert.deepEqual(await texts(), ["typed", "late"], "a person's message goes first as it is");
+
+    await store.queueRemove("s1", typed.item.id);
+    await store.foldNotices("s1");
+    const [folded] = await texts();
+    assert.match(folded!, /^late\n\nThis arrived at \d\d:\d\d:\d\d UTC and waited for your previous turn to end\./);
+    assert.equal(maySayNothing(folded!), true);
+    assert.equal(maySayNothing("late"), false);
+    await store.foldNotices("s1");
+    assert.deepEqual(await texts(), [folded]);
+    assert.equal(await store.takeNotices("s1"), undefined, "its own turn is what it waits for now");
+  } finally {
+    await store.close();
+  }
+});
+
+test("a message waits to run until its turn is accepted, and one held for review does not", async () => {
+  const store = createStore(join(freshDir(), "q.db"));
+  try {
+    assert.equal(await store.queueWaiting("s1"), false);
+    await store.enqueue("s1", "next", "queue");
+    assert.equal(await store.queueWaiting("s1"), true);
+    assert.equal(await store.queueWaiting("s2"), false);
+    const sending = await store.reserveQueueHead({ sessionId: "s1" });
+    assert.equal(sending.kind, "reserved");
+    assert.equal(await store.queueWaiting("s1"), true, "one being sent may still come back");
+    const { operationId } = sending.reservation.operation;
+    await store.claimOperation(operationId);
+    await store.confirmQueueReservation(operationId);
+    assert.equal(await store.queueWaiting("s1"), false);
   } finally {
     await store.close();
   }

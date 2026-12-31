@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { createStore, deriveMessages, effectiveHistory, rewindDraft } from "@polyth/session";
 import type {
   AgentRuntime, JsonObject, ModelMessage, ModelRef, Project, ProjectService, RuntimeBranchRequest,
-  RuntimeEndpoint, RuntimeEvent, RuntimeLifecycleNotification, RuntimeSessionBinding, RuntimeSnapshot,
+  RuntimeEndpoint, RuntimeEvent, RuntimeLifecycleNotification, RuntimeSessionBinding, RuntimeSnapshot, UserTurnInput,
 } from "@polyth/contracts";
 import { createSessionService, type Broadcaster, type MemoryRuntimeService } from "../src/sessions.ts";
 import { sessionSummary } from "../src/sessionSummary.ts";
@@ -17,7 +17,7 @@ import type { PermissionService } from "@polyth/permissions";
 
 type Emit = (sessionId: string, ev: RuntimeEvent) => void;
 
-function fakeRuntime(opts: { steering?: boolean; steerResult?: boolean; nativeCommands?: boolean; harnessId?: string } = {}) {
+function fakeRuntime(opts: { steering?: boolean; steerResult?: boolean; nativeCommands?: boolean; harnessId?: string; turnNotices?: boolean } = {}) {
   const listeners = new Set<Emit>();
   const startedTexts: string[] = [];
   const steeredTexts: string[] = [];
@@ -41,6 +41,7 @@ function fakeRuntime(opts: { steering?: boolean; steerResult?: boolean; nativeCo
     capabilities: async () => ({
       streaming: true, permissions: true, questions: true, compaction: false, subagents: false,
       steering: opts.steering ?? false,
+      ...(opts.turnNotices ? { turnNotices: true } : {}),
       ...(opts.nativeCommands ? { commands: { discovery: "native" as const, invoke: "raw-native-input" as const } } : {}),
     }),
     ...(opts.nativeCommands ? {
@@ -243,6 +244,115 @@ test("hidden repeated prompt stays hidden through durable queue dispatch", async
   assert.equal(users.length, 2);
   assert.equal((users[0]!.data as { hiddenUserMessage?: boolean }).hiddenUserMessage, undefined);
   assert.equal((users[1]!.data as { hiddenUserMessage?: boolean }).hiddenUserMessage, true);
+  await store.close();
+});
+
+const notice = (text: string, extra: Partial<UserTurnInput> = {}): UserTurnInput => ({ text, delivery: "notice", ...extra });
+
+test("a notice to a working chat joins its turn and starts none of its own", async () => {
+  const fake = fakeRuntime({ turnNotices: true });
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "Delegator" });
+  await sessions.send(id, { text: "review the four tasks" });
+  await flush();
+
+  const clientOperationId = "d2719d26-743e-4f7f-8cb0-55c3e5ad5d7b";
+  const sent = await sessions.send(id, notice("Task 1 finished.", { clientOperationId }));
+  assert.deepEqual(sent, { queueId: clientOperationId, queued: true });
+  assert.equal(await sessions.takeNotices!(id, "tool"), undefined, "this harness takes them itself");
+  assert.match(await sessions.takeNotices!(id, "harness") ?? "", /\n\nTask 1 finished\.$/);
+  assert.equal(await sessions.takeNotices!(id, "harness"), undefined);
+  // A sender that never heard the answer sends it again.
+  assert.deepEqual(await sessions.send(id, notice("Task 1 finished.", { clientOperationId })), sent);
+
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.deepEqual(fake.startedTexts, ["review the four tasks"]);
+  assert.equal(await sessions.takeNotices!(id, "harness"), undefined, "no turn runs");
+  await store.close();
+});
+
+test("a tool result brings notices to a harness that cannot take them itself", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "Delegator" });
+  await sessions.send(id, { text: "go" });
+  await flush();
+  await sessions.send(id, notice("Task 1 finished."));
+  assert.match(await sessions.takeNotices!(id, "tool") ?? "", /Task 1 finished\.$/);
+  await store.close();
+});
+
+test("notices no step took run as one hidden turn, and an idle chat gets one as it is", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "Delegator" });
+  await sessions.send(id, { text: "go" });
+  await flush();
+  for (const task of [1, 2, 3]) await sessions.send(id, notice(`Task ${task} finished.`));
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.equal(fake.startedTexts.length, 2, "one turn for the three of them");
+  assert.match(fake.startedTexts[1]!, /3 notices waited[^]+Task 1 finished\.[^]+Task 2 finished\.[^]+Task 3 finished\./);
+  const prompt = (await store.events(id)).findLast((event) => event.type === "user/message");
+  assert.equal(prompt?.data.hiddenUserMessage, true);
+
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.equal(fake.startedTexts.length, 2);
+  await sessions.send(id, notice("Task 4 finished."));
+  await flush();
+  assert.equal(fake.startedTexts[2], "Task 4 finished.");
+  await store.close();
+});
+
+test("a wake an older server already delivered is not delivered again as a notice", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "Delegator" });
+  const wake = { text: "Task 1 finished.", hiddenUserMessage: true, clientOperationId: "9c1f8f0a-51c4-4a0e-9d0f-6a5e0b8f2c11" };
+  await sessions.send(id, { ...wake, delivery: "normal" });
+  await flush();
+  fake.emit(id, { type: "assistant/message", partId: "a", text: "Reviewed." });
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  await sessions.send(id, { ...wake, delivery: "notice" });
+  await flush();
+  assert.deepEqual(fake.startedTexts, ["Task 1 finished."]);
+  assert.deepEqual(await sessions.queueList(id), []);
+  await store.close();
+});
+
+test("background work that ends while the next turn already runs joins that turn", async () => {
+  const fake = fakeRuntime({ turnNotices: true });
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "Builder" });
+  await sessions.send(id, { text: "go" });
+  await flush();
+  fake.emit(id, { type: "runtime/wake-requested", wakeId: "task-1", reason: "background-task", text: "The build you started has finished." });
+  await flush();
+  assert.match(await sessions.takeNotices!(id, "harness") ?? "", /\n\nThe build you started has finished\.$/);
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.deepEqual(fake.startedTexts, ["go"]);
+  await store.close();
+});
+
+test("a notice for one person stays out of a turn that acts for another", async () => {
+  const fake = fakeRuntime({ turnNotices: true });
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "Shared" });
+  await sessions.send(id, { text: "Ann's question" }, { author: { userId: "ann" } });
+  await flush();
+  await sessions.send(id, notice("Ben's timer elapsed."), { author: { userId: "ben", via: "schedule" } });
+  assert.equal(await sessions.takeNotices!(id, "harness"), undefined);
+  await sessions.send(id, notice("Ann's timer elapsed."), { author: { userId: "ann", via: "schedule" } });
+  assert.match(await sessions.takeNotices!(id, "harness") ?? "", /working\.[^]+\n\nAnn's timer elapsed\.$/);
+
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.match(fake.startedTexts[1]!, /^Ben's timer elapsed\./);
+  assert.equal((await store.projection(id))?.actor?.userId, "ben");
   await store.close();
 });
 

@@ -362,6 +362,18 @@ export function pageToolOutput(
   };
 }
 
+/** A tool's output with what arrived for the chat meanwhile. A JSON object
+ *  stays one: the chat reads links and lists out of it. */
+const withNotice = (output: string, notice: string): string => {
+  try {
+    const value: unknown = JSON.parse(output);
+    if (value && typeof value === "object" && !Array.isArray(value)) return JSON.stringify({ ...value, notice });
+  } catch {
+    // Plain text.
+  }
+  return `${output}\n\n${notice}`;
+};
+
 export function createAgentToolBridge(opts: {
   executor(id: string): ToolExecutor | undefined;
   contribution?(id: string): { descriptor: AgentCapabilityDescriptor; execute?: ToolExecutor } | undefined;
@@ -377,6 +389,9 @@ export function createAgentToolBridge(opts: {
   outputCache?: SessionOutputCache;
   /** The person the session acts for when the call runs (its `actor`). */
   actorOf?: (sessionId: string) => Promise<string | undefined>;
+  /** Takes the notices waiting for the calling chat, to join its running turn
+   *  with this call's result (`SessionService.takeNotices`). */
+  takeNotices?: (grant: AgentToolGrant, runtimeSessionId?: string) => Promise<string | undefined>;
   /** Opens the protected Credential Vault form in the owning session and
    *  waits for the person; see `ToolExecutionContext.requestSecret`. */
   requestSecret?: (
@@ -532,6 +547,10 @@ export function createAgentToolBridge(opts: {
     if (request.kind === "text") return { status: 200, body: { output: request.text } };
     return invoke(token, grant, request.tool.id, request.input as JsonObject, signal, runtimeSessionId);
   };
+  const answer = async (outcome: NonNullable<InvocationResult>, grant: AgentToolGrant, runtimeSessionId?: string): Promise<JsonObject> => {
+    const notice = outcome.status === 200 ? await opts.takeNotices?.(grant, runtimeSessionId).catch(() => undefined) : undefined;
+    return notice ? { ...outcome.body, output: withNotice(String(outcome.body.output ?? ""), notice) } : outcome.body;
+  };
   const pendingMcp = new Map<string, AbortController>();
   const mcpRequestKey = (token: string, id: unknown): string => `${token}\0${JSON.stringify(id)}`;
 
@@ -655,16 +674,11 @@ export function createAgentToolBridge(opts: {
           const input = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
             ? params.arguments as JsonObject
             : {};
-          const outcome = await dispatch(
-            token!,
-            grant,
-            id,
-            input,
-            controller.signal,
-            runtimeSessionIdFromMeta(params._meta),
-          );
+          const runtimeSession = runtimeSessionIdFromMeta(params._meta);
+          const outcome = await dispatch(token!, grant, id, input, controller.signal, runtimeSession);
           if (!outcome || controller.signal.aborted || rc.req.aborted || rc.res?.destroyed) return true;
-          const error = outcome.body.error as { message?: unknown } | undefined;
+          const result = await answer(outcome, grant, runtimeSession);
+          const error = result.error as { message?: unknown } | undefined;
           if (outcome.status >= 400 || error) {
             respond({
               content: [{ type: "text", text: typeof error?.message === "string" ? error.message : "tool failed" }],
@@ -672,9 +686,9 @@ export function createAgentToolBridge(opts: {
             });
           } else {
             respond({
-              content: [{ type: "text", text: String(outcome.body.output ?? "") }],
-              ...(outcome.body.metadata && typeof outcome.body.metadata === "object"
-                ? { structuredContent: outcome.body.metadata }
+              content: [{ type: "text", text: String(result.output ?? "") }],
+              ...(result.metadata && typeof result.metadata === "object"
+                ? { structuredContent: result.metadata }
                 : {}),
             });
           }
@@ -712,16 +726,11 @@ export function createAgentToolBridge(opts: {
       rc.res?.once?.("close", abort);
       try {
         const input = (body.arguments ?? {}) as JsonObject;
-        const outcome = await dispatch(
-          token!,
-          grant,
-          id,
-          input,
-          controller.signal,
-          runtimeSessionId(body.runtimeSessionId),
-        );
+        const runtimeSession = runtimeSessionId(body.runtimeSessionId);
+        const outcome = await dispatch(token!, grant, id, input, controller.signal, runtimeSession);
         if (outcome && !controller.signal.aborted && !rc.req.aborted && !rc.res?.destroyed) {
-          rc.json(outcome.status, outcome.body);
+          // A command line may cut or parse what the tool printed.
+          rc.json(outcome.status, body.shell === true ? outcome.body : await answer(outcome, grant, runtimeSession));
         }
         return true;
       } finally {

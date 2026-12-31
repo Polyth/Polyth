@@ -39,7 +39,7 @@ const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
   previewRewindFiles: "collaborate", previewRewindRestore: "collaborate",
   runShell: "collaborate", compact: "collaborate", queueEditStart: "collaborate", queueEdit: "collaborate",
   queueSendNow: "collaborate", queueEditCancel: "collaborate", queueReorder: "collaborate",
-  queueRemove: "collaborate", pinContext: "collaborate", unpinContext: "collaborate",
+  queueRemove: "collaborate", takeNotices: "collaborate", pinContext: "collaborate", unpinContext: "collaborate",
   confirmBorrowedRuntimeEpoch: "collaborate", requestAutomaticTitle: "collaborate",
   switchHarness: "collaborate", cancelHarnessSwitch: "collaborate", restartRuntime: "collaborate",
   organize: "collaborate",

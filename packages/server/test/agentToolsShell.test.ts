@@ -14,7 +14,7 @@ const run = promisify(execFile);
 
 /** A stand-in for the bridge's REST route: one tool, bearer-checked. */
 async function toolServer(expectedToken: () => string) {
-  const calls: Array<{ id: unknown; arguments: unknown }> = [];
+  const calls: Array<{ id: unknown; arguments: unknown; shell: unknown }> = [];
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -34,8 +34,8 @@ async function toolServer(expectedToken: () => string) {
         }] }));
         return;
       }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: unknown; arguments: { action?: string } };
-      calls.push({ id: body.id, arguments: body.arguments });
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: unknown; arguments: { action?: string }; shell?: unknown };
+      calls.push({ id: body.id, arguments: body.arguments, shell: body.shell });
       if (body.arguments.action === "fail") {
         res.statusCode = 400;
         res.end(JSON.stringify({ error: { code: "invalid-input", message: "unknown action" } }));
@@ -79,6 +79,7 @@ test("polyth-tools lists, describes and calls tools under the grant file's token
     assert.match(called.stdout, /messages of \{"action":"session.messages"/);
     // The capability id, not the display name, goes to the bridge.
     assert.equal(server.calls[0]!.id, "harness-runtime.polyth-control");
+    assert.equal(server.calls[0]!.shell, true, "its output is a command's, with nothing added");
 
     const failed = await cli(env, ["call", "polyth", '{"action":"fail"}']);
     assert.equal(failed.code, 1);

@@ -219,9 +219,12 @@ async function runCli(argv) {
       return 2;
     }
   }
-  const result = await call("POST", tool
-    ? { id: tool.id ?? tool.name, arguments: args }
-    : { id: more.id, arguments: { action: command, tool: name, ...(command === "call" ? { arguments: args } : {}) } });
+  const result = await call("POST", {
+    shell: true,
+    ...(tool
+      ? { id: tool.id ?? tool.name, arguments: args }
+      : { id: more.id, arguments: { action: command, tool: name, ...(command === "call" ? { arguments: args } : {}) } }),
+  });
   if (result.error) {
     process.stderr.write(`${result.error.message ?? "tool failed"}\n`);
     return 1;

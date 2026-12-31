@@ -669,10 +669,10 @@ export default function registerPackage(
         event.parentSessionId,
         {
           text: event.text,
-          delivery: "normal",
+          delivery: "notice",
           hiddenUserMessage: true,
-          // Every notice is its own turn: the same unit may be refused twice
-          // with the same message, and the second wake must still arrive.
+          // Every notice counts: the same unit may be refused twice with the
+          // same message, and the second wake must still arrive.
           clientOperationId: randomUUID(),
         },
         event.launchedBy ? { author: { userId: event.launchedBy, via: "delegation" } } : undefined

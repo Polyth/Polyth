@@ -584,6 +584,12 @@ export async function settleScheduledRun(
         abort = { reason: str(event, "reason"), source: str(event, "source") };
         continue;
       }
+      if (phase === "turn" && event.type === "delivery/steered") {
+        // A notice that joined the turn: work that reported here wakes nobody later.
+        const joined = (event.data as { queueIds?: unknown }).queueIds;
+        if (Array.isArray(joined)) woken = Math.min(woken + joined.length, launched.size);
+        continue;
+      }
       if (phase === "turn" && opts.onActivity) noteActivity(event);
       if (phase === "turn") {
         const launch = backgroundLaunch(event);

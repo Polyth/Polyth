@@ -97,6 +97,7 @@ import { isAside } from "./conversationText.ts";
 import { createChatRows } from "./chatRows.ts";
 import { findWords, foldedText, matchesSearchTerms, plainLine, searchExcerpt, searchTermStem, searchTerms, type FoldedText } from "./searchText.ts";
 import { polythCompactionForEpoch } from "./compaction.ts";
+import { fittingNotices, joiningNotices, waitedNotices } from "./notices.ts";
 import { PACKAGE_CONTEXT_OPEN } from "./packageContext.ts";
 import {
   parsePromptHistoryCandidate,
@@ -382,6 +383,7 @@ export {
 } from "./packageContext.ts";
 export { latestCompletedExchange, type CompletedExchange } from "./nextAction.ts";
 export { memoryShortened } from "./memoryShortened.ts";
+export { maySayNothing } from "./notices.ts";
 
 export { stripDenseContent } from "./denseContent.ts";
 
@@ -556,6 +558,17 @@ export interface Store extends SessionPersistence {
   /** Validates ids are an exact permutation for the session; positions update transactionally. */
   queueReorder(sessionId: string, ids: string[]): Promise<QueueItemDto[]>;
   queueRemove(sessionId: string, queueId: string): Promise<boolean>;
+  /** Whether a message waits to run next. One being sent counts until its turn
+   *  is accepted, one held for review does not. */
+  queueWaiting(sessionId: string): Promise<boolean>;
+  /** Takes the waiting notices that fit into one step of the running turn out
+   *  of the queue and records them as `delivery/steered`. The text for the
+   *  model, or nothing. One queued for someone other than `personId`, whom that
+   *  turn acts for, stays: a queued message runs as whoever queued it. */
+  takeNotices(sessionId: string, personId?: string): Promise<string | undefined>;
+  /** Folds the notices behind a notice at the queue head into it, so they run
+   *  as one turn. Notices of different people stay apart, as in `takeNotices`. */
+  foldNotices(sessionId: string): Promise<void>;
   /** @deprecated Compatibility-only destructive pop. Runtime dispatch must
    * use reserveQueueHead/confirmQueueReservation/releaseQueueReservation. */
   queueShift(sessionId: string): Promise<QueueItemDto | undefined>;
@@ -3631,7 +3644,7 @@ export function createStore(dbPath: string): Store {
       sessionId: r.session_id,
       position: Number(r.position),
       text: r.text,
-      delivery: (["normal", "steer", "queue", "interrupt"].includes(r.delivery) ? r.delivery : "queue") as DeliveryMode,
+      delivery: (["normal", "steer", "queue", "interrupt", "notice"].includes(r.delivery) ? r.delivery : "queue") as DeliveryMode,
       createdAt: Number(r.created_at),
       ...(attachments ? { attachments } : {}),
       ...(command ? { command } : {}),
@@ -3759,6 +3772,55 @@ export function createStore(dbPath: string): Store {
     )
       .run(sessionId, queueId);
     return Promise.resolve(Number(res.changes) > 0);
+  }
+
+  function queueWaiting(sessionId: string): Promise<boolean> {
+    return Promise.resolve(Boolean(prep(
+      "SELECT 1 FROM session_queue WHERE session_id = ? AND held_for_review = 0 LIMIT 1",
+    ).get(sessionId)));
+  }
+
+  // Text only: nothing else could join a running turn or another notice.
+  const waitingNotices = (sessionId: string): QueueRow[] => prep(
+    `SELECT * FROM session_queue
+     WHERE session_id = ? AND delivery = 'notice' AND reservation_operation_id IS NULL AND held_for_review = 0
+       AND attachments IS NULL AND command IS NULL AND memory IS NULL
+     ORDER BY position`,
+  ).all(sessionId) as unknown as QueueRow[];
+  const noticePerson = (row: QueueRow): string | undefined => parseQueueAuthor(row.author)?.userId;
+  /** The notices that may share a turn acting for `personId`. */
+  const noticesFor = (rows: readonly QueueRow[], personId: string | undefined): QueueRow[] =>
+    rows.filter((row) => !noticePerson(row) || noticePerson(row) === personId);
+  const dropQueuedNotice = (sessionId: string, queueId: string): void => {
+    prep("DELETE FROM session_queue WHERE queue_id = ?").run(queueId);
+    appendInTransaction(sessionId, "queue/removed", { queueId }, { ignorable: true });
+  };
+
+  async function takeNotices(sessionId: string, personId?: string): Promise<string | undefined> {
+    return transaction(() => {
+      const notices = fittingNotices(noticesFor(waitingNotices(sessionId), personId).map(rowToQueueItem));
+      if (notices.length === 0) return undefined;
+      const text = joiningNotices(notices);
+      const queueIds = notices.map((notice) => notice.id);
+      for (const queueId of queueIds) dropQueuedNotice(sessionId, queueId);
+      appendInTransaction(sessionId, "delivery/steered", { text, hiddenUserMessage: true, queueIds }, { ignorable: true });
+      return text;
+    });
+  }
+
+  async function foldNotices(sessionId: string): Promise<void> {
+    transaction(() => {
+      const head = prep("SELECT queue_id FROM session_queue WHERE session_id = ? ORDER BY position LIMIT 1")
+        .get(sessionId) as { queue_id: string } | undefined;
+      const rows = waitingNotices(sessionId);
+      if (!head || rows[0]?.queue_id !== head.queue_id) return;
+      const named = rows.find(noticePerson);
+      const together = noticesFor(rows, named && noticePerson(named));
+      // Marked as an ordinary row: its words are final now.
+      prep("UPDATE session_queue SET text = ?, author = ?, delivery = 'queue' WHERE queue_id = ?")
+        .run(waitedNotices(together.map(rowToQueueItem)), named?.author ?? null, head.queue_id);
+      for (const row of together.slice(1)) dropQueuedNotice(sessionId, row.queue_id);
+    });
   }
 
   function queueShift(sessionId: string): Promise<QueueItemDto | undefined> {
@@ -6107,6 +6169,9 @@ export function createStore(dbPath: string): Store {
     queueEdit,
     queueReorder,
     queueRemove,
+    queueWaiting,
+    takeNotices,
+    foldNotices,
     queueShift,
     reserveQueueHead,
     queueReservation,

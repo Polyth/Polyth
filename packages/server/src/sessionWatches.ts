@@ -32,6 +32,7 @@ const SESSION_WATCH_WAIT_KIND = "session";
 
 interface SessionWatchCoordinator extends ServerSessionWatchService {
   withdrawObserved: NonNullable<ServerSessionWatchService["withdrawObserved"]>;
+  handled: NonNullable<ServerSessionWatchService["handled"]>;
   /** Event-driven kick from the canonical turnStopped seam. */
   kick(sourceSessionId: string): Promise<void>;
   /** The target's pause ended: deliver the wakes held for it. */
@@ -117,28 +118,32 @@ const dto = (watch: DurableSessionWatch): ServerSessionWatchDto => ({
   createdAt: watch.createdAt,
 });
 
-// Lines of a terminal wake that `observedCompletionWake` reads back.
+// Lines of a wake that `readWake` reads back.
 const WAKE_HEADER = "A watched Polyth session has terminated.";
 /** The turn ended, the work did not. The watch stays armed for a next turn,
  *  but work that ends without one (or never ends) reports nothing more. */
 const WAKE_RUNNING_HEADER = "A watched Polyth session ended its turn, but its background work is still running.";
+const WAKE_PAUSED_HEADER = "A watched Polyth session was paused by a person.";
+const WAKE_ARCHIVED_HEADER = "A watched Polyth session was archived and will not report.";
+const WAKE_HEADERS: readonly string[] = [WAKE_HEADER, WAKE_RUNNING_HEADER, WAKE_PAUSED_HEADER, WAKE_ARCHIVED_HEADER];
 const WAKE_SESSION = "Session: ";
 const WAKE_COMPLETED = "Result: completed successfully";
 const WAKE_BACKGROUND = "Background work: ";
 const WAKE_STOP_SEQ = "Terminal event seq: ";
 
-/** A wake this module queued for a completed stop of `sourceSessionId` at or
- *  before `throughSeq`. One that carries live background work (also in the
- *  older wording, under WAKE_HEADER) is never matched: that note is news the
- *  source's messages do not show. */
-const observedCompletionWake = (item: QueueItemDto, sourceSessionId: string, throughSeq: number): boolean => {
-  if (item.hiddenUserMessage !== true) return false;
+/** A queued wake of this module about `sourceSessionId`: the stop it reports (0
+ *  for an archive), and whether the source's own messages show the same. They
+ *  do not show a failure, or live background work (also noted under
+ *  WAKE_HEADER in the older wording). */
+const readWake = (item: QueueItemDto, sourceSessionId: string): { stopSeq: number; shown: boolean } | undefined => {
   const lines = item.text.split("\n");
-  if (lines[0] !== WAKE_HEADER || lines[1] !== `${WAKE_SESSION}${sourceSessionId}`) return false;
-  if (!lines.includes(WAKE_COMPLETED) || lines.some((line) => line.startsWith(WAKE_BACKGROUND))) return false;
+  if (item.hiddenUserMessage !== true || !WAKE_HEADERS.includes(lines[0]!)
+    || lines[1] !== `${WAKE_SESSION}${sourceSessionId}`) return undefined;
   const stopLine = lines.find((line) => line.startsWith(WAKE_STOP_SEQ));
-  const stopSeq = stopLine ? Number(stopLine.slice(WAKE_STOP_SEQ.length)) : Number.NaN;
-  return Number.isSafeInteger(stopSeq) && stopSeq > 0 && stopSeq <= throughSeq;
+  return {
+    stopSeq: stopLine ? Number(stopLine.slice(WAKE_STOP_SEQ.length)) : 0,
+    shown: lines.includes(WAKE_COMPLETED) && !lines.some((line) => line.startsWith(WAKE_BACKGROUND)),
+  };
 };
 
 // The text is a pure function of immutable facts (ids, stop, parentage): a
@@ -152,11 +157,11 @@ const messageFor = (
 ): string => {
   if (reason === "paused") {
     return [
-      "A watched Polyth session was paused by a person.",
-      `Session: ${source.id}`,
+      WAKE_PAUSED_HEADER,
+      `${WAKE_SESSION}${source.id}`,
       `Project: ${source.projectId}`,
       "Result: paused",
-      `Terminal event seq: ${stopSeq}`,
+      `${WAKE_STOP_SEQ}${stopSeq}`,
       "",
       "Its turn was interrupted, but its work is neither finished nor failed: the person will continue it or stop it. Do not replace, restart or message it, and do not treat its partial result as final; agents cannot continue it. This watch stays armed and reports again when it ends. Meanwhile continue whatever does not depend on it.",
     ].join("\n");
@@ -197,8 +202,8 @@ const wakeOperationId = (watch: DurableSessionWatch, seq: number): string =>
     .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5");
 
 const archivedMessageFor = (source: SessionProjection): string => [
-  "A watched Polyth session was archived and will not report.",
-  `Session: ${source.id}`,
+  WAKE_ARCHIVED_HEADER,
+  `${WAKE_SESSION}${source.id}`,
   `Project: ${source.projectId}`,
   "",
   "Continue without waiting for it; inspect its transcript if you need its partial result.",
@@ -215,15 +220,29 @@ const archiveIsNews = (data: JsonObject, watch: DurableSessionWatch): boolean =>
     && (watch.once || data.unfinished === true);
 };
 
+/** How long a one-shot watch holds a completed turn back for the message that
+ *  waits behind it. Such a message starts within seconds; one that was taken
+ *  back or refused, or whose queue stands still, must not hide the end. */
+const NEXT_TURN_WITHIN_MS = 60_000;
+
+interface HeldStop {
+  seq: number;
+  over: boolean;
+  timer: NodeJS.Timeout;
+}
+
 export function createSessionWatchCoordinator(deps: {
   store: Store;
   sessions(): SessionService;
   broadcast: { event(event: SessionEvent): void };
   now?: () => number;
+  /** Tests only: `NEXT_TURN_WITHIN_MS`. */
+  nextTurnWithinMs?: number;
 }): SessionWatchCoordinator {
   const now = deps.now ?? Date.now;
   let closing = false;
   const tails = new Map<string, Promise<void>>();
+  const holds = new Map<string, HeldStop>();
 
   const open = (): void => {
     if (closing) fail("unavailable", "session watch service is shutting down");
@@ -266,49 +285,22 @@ export function createSessionWatchCoordinator(deps: {
     deps.broadcast.event(event);
   };
 
-  const wake = async (
-    watch: DurableSessionWatch,
-    source: SessionProjection,
-    reason: ServerSessionWatchReason,
-    stopSeq: number,
-    background?: SessionLiveBackgroundWork,
-  ): Promise<void> => {
-    let operationId = watch.pendingSeq === stopSeq ? watch.pendingOperationId : undefined;
+  /** `text` reports the source's event `seq`. A target that is working gets it
+   *  in its running turn. */
+  const wake = async (watch: DurableSessionWatch, seq: number, text: string): Promise<void> => {
+    let operationId = watch.pendingSeq === seq ? watch.pendingOperationId : undefined;
     if (!operationId) {
-      operationId = wakeOperationId(watch, stopSeq);
+      operationId = wakeOperationId(watch, seq);
       const updated = await deps.store.updateSessionWatch(watch.id, {
         cursorSeq: watch.cursorSeq,
-        pendingSeq: stopSeq,
+        pendingSeq: seq,
         pendingOperationId: operationId,
       });
       if (!updated) return fail("not-found", "session watch disappeared before delivery");
     }
     await deps.sessions().send(watch.targetSessionId, {
-      text: messageFor(source, reason, stopSeq, watch.targetSessionId, background),
-      delivery: "normal",
-      hiddenUserMessage: true,
-      clientOperationId: operationId,
-    });
-  };
-
-  const wakeArchived = async (
-    watch: DurableSessionWatch,
-    source: SessionProjection,
-    archiveSeq: number,
-  ): Promise<void> => {
-    let operationId = watch.pendingSeq === archiveSeq ? watch.pendingOperationId : undefined;
-    if (!operationId) {
-      operationId = wakeOperationId(watch, archiveSeq);
-      const updated = await deps.store.updateSessionWatch(watch.id, {
-        cursorSeq: watch.cursorSeq,
-        pendingSeq: archiveSeq,
-        pendingOperationId: operationId,
-      });
-      if (!updated) return fail("not-found", "session watch disappeared before delivery");
-    }
-    await deps.sessions().send(watch.targetSessionId, {
-      text: archivedMessageFor(source),
-      delivery: "normal",
+      text,
+      delivery: "notice",
       hiddenUserMessage: true,
       clientOperationId: operationId,
     });
@@ -398,6 +390,47 @@ export function createSessionWatchCoordinator(deps: {
     await reconcileTarget(targetSessionId);
   };
 
+  /** What follows a completed stop: another turn, which runs or has ended
+   *  since, or a message that has yet to start one. A turn that only keeps the
+   *  prompt cache warm reports no end of its own. */
+  const followedBy = async (
+    sourceSessionId: string,
+    stop: DurableSessionWatchStop,
+    stops: readonly DurableSessionWatchStop[],
+  ): Promise<"turn" | "message" | undefined> => {
+    if (stops.some((later) => later.seq > stop.seq && parseStop(later).reason)) return "turn";
+    // Asked before the log: a message leaves the queue only once it is there.
+    const waiting = await deps.store.queueWaiting(sourceSessionId);
+    const sent = (await deps.store.eventsOfTypes?.(sourceSessionId, ["user/message"], stop.seq, Number.MAX_SAFE_INTEGER))
+      ?.some((event) => (event.data as { keepAlive?: unknown }).keepAlive !== true) ?? false;
+    const status = (await deps.store.projection(sourceSessionId))?.status;
+    if (sent && (status === "working" || status === "waiting")) return "turn";
+    return waiting || sent ? "message" : undefined;
+  };
+
+  /** Whether the message behind a completed stop still has time to start its
+   *  turn. The watch looks again when that time is up. */
+  const holdBack = (watchId: string, seq: number): boolean => {
+    const held = holds.get(watchId);
+    if (held?.seq === seq) return !held.over;
+    clearTimeout(held?.timer);
+    const hold: HeldStop = {
+      seq,
+      over: false,
+      timer: setTimeout(() => {
+        hold.over = true;
+        void serialized(watchId)
+          .catch((error) => console.error("[polyth] held session watch delivery failed", error))
+          .finally(() => {
+            if (holds.get(watchId) === hold) holds.delete(watchId);
+          });
+      }, deps.nextTurnWithinMs ?? NEXT_TURN_WITHIN_MS),
+    };
+    hold.timer.unref();
+    holds.set(watchId, hold);
+    return true;
+  };
+
   const drainWatch = async (watchId: string): Promise<void> => {
     while (!closing) {
       const watch = await deps.store.sessionWatch(watchId);
@@ -455,11 +488,20 @@ export function createSessionWatchCoordinator(deps: {
           // A wake into a session a person paused would continue it: it waits
           // for the pause to end (kickTarget), in order.
           if (current.delivery === "wake" && target.paused) return;
+          // With another turn to come, this one was not the end.
+          if (reason === "completed" && current.once) {
+            const next = await followedBy(source.id, stop, stops);
+            if (next === "turn") {
+              await advance(current, stop.seq);
+              continue;
+            }
+            if (next === "message" && !archive && holdBack(current.id, stop.seq)) return;
+          }
           const background = reason === "completed" ? storedBackground(stop.data) : undefined;
           if (current.delivery === "observe") {
             await appendObservation(current, source, reason, stop.seq);
           } else {
-            await wake(current, source, reason, stop.seq, background);
+            await wake(current, stop.seq, messageFor(source, reason, stop.seq, current.targetSessionId, background));
           }
           // Neither a pause nor a turn that left background work running is
           // the end: even a one-shot watch stays armed for it.
@@ -480,7 +522,7 @@ export function createSessionWatchCoordinator(deps: {
       if (!current) return;
       if (target.status !== "archived" && archiveIsNews(archive.data, current)) {
         if (target.paused) return;
-        await wakeArchived(current, source, archive.seq);
+        await wake(current, archive.seq, archivedMessageFor(source));
       }
       await endWatch(current.id, current.targetSessionId);
       return;
@@ -497,6 +539,52 @@ export function createSessionWatchCoordinator(deps: {
     } finally {
       if (tails.get(watchId) === settled) tails.delete(watchId);
     }
+  };
+
+  /** Watches from `cursorSeq` on. createSessionWatch performs the final
+   *  duplicate/cycle check and insert in the Store transaction; the immediate
+   *  drain closes the race with a stop recorded meanwhile, without polling. */
+  const arm = async (
+    space: SpaceContext,
+    input: Pick<DurableSessionWatch, "sourceSessionId" | "targetSessionId" | "events" | "delivery" | "once" | "cursorSeq">,
+  ): Promise<ServerSessionWatchDto> => {
+    const { watch } = await deps.store.createSessionWatch({ ...input, id: randomUUID(), spaceId: space.spaceId, createdAt: now() });
+    await serialized(watch.id);
+    await reconcileTarget(input.targetSessionId);
+    return dto((await deps.store.sessionWatch(watch.id)) ?? watch);
+  };
+
+  /** Takes wakes about the source that wait for the target's turn to end back
+   *  out of its queue; one still on its way there is let in first. The row id
+   *  is the wake's client operation id, so a retried send of the same stop
+   *  replays the withdrawn operation instead of queueing it again. */
+  const withdraw = async (
+    space: SpaceContext,
+    { sourceSessionId, targetSessionId }: { sourceSessionId: string; targetSessionId: string },
+    known: (wake: { stopSeq: number; shown: boolean }) => boolean,
+  ): Promise<number> => {
+    open();
+    if (sourceSessionId === targetSessionId) return 0;
+    await Promise.all([
+      assertSpaceSession(space, sourceSessionId, "source"),
+      assertSpaceSession(space, targetSessionId, "target"),
+    ]);
+    const sessions = deps.sessions();
+    if (!sessions.queueList || !sessions.queueRemove) return 0;
+    const watches = await deps.store.sessionWatches({ sourceSessionId, targetSessionId });
+    await Promise.allSettled(watches.map((watch) => serialized(watch.id)));
+    let withdrawn = 0;
+    for (const item of await sessions.queueList(targetSessionId)) {
+      const wake = readWake(item, sourceSessionId);
+      if (!wake || !known(wake)) continue;
+      try {
+        await sessions.queueRemove(targetSessionId, item.id);
+        withdrawn += 1;
+      } catch {
+        // Dispatched or removed meanwhile: nothing left to withdraw.
+      }
+    }
+    return withdrawn;
   };
 
   return {
@@ -520,25 +608,16 @@ export function createSessionWatchCoordinator(deps: {
         return fail("invalid-input", "cannot watch an archived chat; restore it first");
       }
 
-      // Snapshot the current durable tail before insertion: watches never fire
-      // retroactively. createSessionWatch performs the final duplicate/cycle
-      // check and insert in the Store transaction. The immediate drain below
-      // closes the latestSeq→insert race without polling.
+      // Watches never fire retroactively.
       const cursorSeq = await deps.store.latestSeq(input.sourceSessionId);
-      const persisted = await deps.store.createSessionWatch({
-        id: randomUUID(),
-        spaceId: space.spaceId,
+      return arm(space, {
         sourceSessionId: input.sourceSessionId,
         targetSessionId: input.targetSessionId,
         events,
         delivery,
         once,
         cursorSeq,
-        createdAt: now(),
       });
-      await serialized(persisted.watch.id);
-      await reconcileTarget(input.targetSessionId);
-      return dto((await deps.store.sessionWatch(persisted.watch.id)) ?? persisted.watch);
     },
 
     async list(space, input = {}) {
@@ -562,33 +641,24 @@ export function createSessionWatchCoordinator(deps: {
       return removed;
     },
 
-    // A wake into a busy target waits in its queue until that turn ends. If
-    // the turn meanwhile read the source's finished result, delivering the
-    // wake would start a second turn only to announce it. The queue row id is
-    // the wake's client operation id, so a retried send of the same stop
-    // replays the withdrawn operation instead of queueing it again.
-    async withdrawObserved(space, input) {
-      open();
-      const { sourceSessionId, targetSessionId, throughSeq } = input;
-      if (!Number.isSafeInteger(throughSeq) || throughSeq <= 0 || sourceSessionId === targetSessionId) return 0;
-      await Promise.all([
-        assertSpaceSession(space, sourceSessionId, "source"),
-        assertSpaceSession(space, targetSessionId, "target"),
-      ]);
-      const sessions = deps.sessions();
-      if (!sessions.queueList || !sessions.queueRemove) return 0;
-      const observed = (await sessions.queueList(targetSessionId))
-        .filter((item) => observedCompletionWake(item, sourceSessionId, throughSeq));
-      let withdrawn = 0;
-      for (const item of observed) {
-        try {
-          await sessions.queueRemove(targetSessionId, item.id);
-          withdrawn += 1;
-        } catch {
-          // Dispatched or removed meanwhile: nothing left to withdraw.
-        }
+    async withdrawObserved(space, { throughSeq, ...pair }) {
+      if (!Number.isSafeInteger(throughSeq) || throughSeq <= 0) return 0;
+      return withdraw(space, pair, (wake) => wake.shown && wake.stopSeq <= throughSeq);
+    },
+
+    async handled(space, { continuedAfter, ...pair }) {
+      const withdrawn = await withdraw(space, pair, (wake) => continuedAfter === undefined || wake.stopSeq <= continuedAfter);
+      const armed = (await deps.store.sessionWatches(pair)).filter((watch) => watch.delivery === "wake");
+      if (continuedAfter === undefined) {
+        const ended = armed.filter((watch) => watch.once);
+        for (const watch of ended) await endWatch(watch.id, watch.targetSessionId);
+        return { withdrawn, watching: ended.length < armed.length };
       }
-      return withdrawn;
+      if (withdrawn > 0 && armed.length === 0) {
+        await arm(space, { ...pair, events: [...DEFAULT_EVENTS], delivery: "wake", once: true, cursorSeq: continuedAfter });
+        return { withdrawn, watching: true };
+      }
+      return { withdrawn, watching: armed.length > 0 };
     },
 
     async kick(sourceSessionId) {
@@ -636,6 +706,7 @@ export function createSessionWatchCoordinator(deps: {
     async close() {
       if (closing) return;
       closing = true;
+      for (const { timer } of holds.values()) clearTimeout(timer);
       await Promise.allSettled([...tails.values(), ...targetTails.values()]);
     },
   };

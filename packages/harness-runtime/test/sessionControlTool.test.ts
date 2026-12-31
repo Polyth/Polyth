@@ -613,7 +613,12 @@ test("agent.spawn can isolate a child in its own worktree, and the delegator mer
   services.provide(serverServiceKey("harness.capabilities"), registry);
   services.provide(SERVER_SESSION_ISOLATION, isolation);
   const watchRows: ServerSessionWatchDto[] = [];
+  const dealtWith: object[] = [];
   services.provide(SERVER_SESSION_WATCHES, {
+    async handled(_space, input) {
+      dealtWith.push(input);
+      return { withdrawn: 0, watching: false };
+    },
     async create(_space, input) {
       const watch: ServerSessionWatchDto = {
         id: `watch-${watchRows.length + 1}`,
@@ -633,6 +638,7 @@ test("agent.spawn can isolate a child in its own worktree, and the delegator mer
   const noted: string[] = [];
   const host = {
     services,
+    store: { async latestSeq() { return 7; } },
     forSpace: () => ({ projects: projectService, sessions }),
   } as unknown as ServerPackageHost;
   const revalidated: string[] = [];
@@ -768,6 +774,8 @@ test("agent.spawn can isolate a child in its own worktree, and the delegator mer
   assert.equal(watchRows.length, watchesBeforeResolve + 1, "the delegator is woken when the resolution ends");
   assert.equal(resolving.watch.targetSessionId, "caller");
 
+  assert.deepEqual(dealtWith.splice(0), [{ sourceSessionId: "isolated-child", targetSessionId: "caller", continuedAfter: 7 }],
+    "a refused merge leaves the child to report; a resolution goes on with it");
   children.set("isolated-child", delegatedRow("isolated-child"));
   calls.splice(0);
   const merged = JSON.parse((await execute({
@@ -776,6 +784,7 @@ test("agent.spawn can isolate a child in its own worktree, and the delegator mer
   }, toolContext)).output) as { merged: boolean; commit: string; into: string; finalized: boolean };
   assert.deepEqual([merged.merged, merged.into, merged.finalized], [true, "polyth/isolate/caller", true]);
   assert.ok(calls.includes("merge:isolated-child"));
+  assert.deepEqual(dealtWith.splice(0), [{ sourceSessionId: "isolated-child", targetSessionId: "caller" }]);
   // Two structured conflicts, one resolve and the merge each revalidate a
   // queued merge reminder before the tool returns (before the turn can end).
   assert.deepEqual(revalidated.splice(0), ["caller", "caller", "caller", "caller"]);
@@ -792,6 +801,7 @@ test("agent.spawn can isolate a child in its own worktree, and the delegator mer
   }, toolContext)).output) as { discarded: boolean; droppedChanges: boolean };
   assert.deepEqual([dropped.discarded, dropped.droppedChanges], [true, true]);
   assert.deepEqual(revalidated, ["caller"], "a discard revalidates the queued reminder too");
+  assert.deepEqual(dealtWith, [{ sourceSessionId: "quiet-child", targetSessionId: "caller" }]);
 
   await registration.dispose();
 });
@@ -1124,6 +1134,7 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
   services.provide(serverServiceKey("harness.capabilities"), registry);
   const host = {
     services,
+    store: { async latestSeq() { return 7; } },
     forSpace: () => ({
       projects: { async list() { return [project]; }, async get() { return project; } } as unknown as ProjectService,
       sessions,
@@ -1165,6 +1176,62 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
   };
   assert.equal(got.session.paused, true, "the delegator sees the pause, not just an idle session");
   await registration.dispose();
+});
+
+test("a chat that answers or archives another takes back its waiting wakes about it", async (t) => {
+  const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
+  const log: unknown[] = [];
+  let withdrawn = 1;
+  const services = createServerServiceRegistry();
+  const registry = createCapabilityContributionRegistry();
+  services.provide(serverServiceKey("harness.capabilities"), registry);
+  services.provide(SERVER_SESSION_WATCHES, {
+    async create() { throw new Error("not used"); },
+    async list() { return []; },
+    async remove() { return false; },
+    async handled(scope, input) {
+      if (withdrawn < 0) throw new Error("the watch service is closing");
+      log.push([scope.spaceId, input]);
+      return { withdrawn, watching: withdrawn > 0 };
+    },
+  });
+  const host = {
+    services,
+    store: { async latestSeq(id: string) { log.push(`seq of ${id}`); return 7; } },
+    forSpace: () => ({
+      projects: { async list() { return [project]; }, async get() { return project; } } as unknown as ProjectService,
+      sessions: {
+        async snapshot(id: string) { return projection(id); },
+        async send(id: string) { log.push(`send to ${id}`); return { turnId: "next" }; },
+        async archive(id: string) { log.push(`archive ${id}`); },
+      } as unknown as SessionService,
+    }),
+  } as unknown as ServerPackageHost;
+  const registration = registerPolythSessionControl(host);
+  t.after(() => registration.dispose());
+  registry.resolve(context);
+  const execute = registry.executor("harness-runtime.polyth-control")!;
+  const run = async (action: string, sessionId: string) => JSON.parse((await execute({
+    action, parameters: { sessionId, ...(action === "session.send" ? { text: "one more thing" } : {}) },
+  }, toolContext)).output) as { outcome?: string; notice?: string };
+  const pair = { sourceSessionId: "child", targetSessionId: "caller" };
+
+  // The log's end is read before the message can add to it.
+  assert.match((await run("session.send", "child")).notice ?? "", /already ended its previous turn.+withdrawn.+woken when it ends again/);
+  assert.deepEqual(log.splice(0), ["seq of child", "send to child", [space.spaceId, { ...pair, continuedAfter: 7 }]]);
+  await run("session.archive", "child");
+  assert.deepEqual(log.splice(0), ["archive child", [space.spaceId, pair]]);
+
+  withdrawn = 0;
+  assert.equal((await run("session.send", "child")).notice, undefined);
+  log.splice(0);
+  await run("session.send", "caller");
+  assert.deepEqual(log.splice(0), ["seq of caller", "send to caller"], "a follow-up to itself is about no other chat");
+
+  const warn = t.mock.method(console, "warn", () => {});
+  withdrawn = -1;
+  assert.equal((await run("session.send", "child")).outcome, "started", "the message went out all the same");
+  assert.equal(warn.mock.callCount(), 1);
 });
 
 test("agent.spawn sends its prompt with the create when the server can start a chat", async () => {

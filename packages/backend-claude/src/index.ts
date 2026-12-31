@@ -22,6 +22,7 @@ import {claudeAuthFingerprint, claudeCliVersion, claudeMcpServersDelivery, claud
 import { countsWithoutBilling, createContextBreakdownCache, groupClaudeContext, usesCustomEndpoint } from "./contextBreakdown.ts";
 import { claudeOverlays, removeClaudeMcpConfigFiles, writeClaudeMcpConfigFile } from "./provisioner.ts";
 import type { RemoteHandsSession } from "./remoteHands.ts";
+import { withTurnNotices } from "./turnNotices.ts";
 import { CLAUDE_QUESTION_DISMISSED, CLAUDE_QUESTION_TOOL, CLAUDE_QUESTION_UNREADABLE, claudeQuestionAnswers, claudeQuestionItems, parseClaudeQuestions, type ClaudeQuestion } from "./questions.ts";
 
 /** How many unadmitted model events may pass before the native loop is
@@ -397,6 +398,9 @@ export interface ClaudeRuntimeOptions {
     accountDir?: string;
     /** Replaces KEPT_RESUME_TIMEOUT_MS; a test's seam. */
     resumeTimeoutMs?: number;
+    /** Takes the notices waiting for a chat whose turn is running, to add them
+     *  after its current step (turnNotices.ts). */
+    takeNotices?: (sessionId: string) => Promise<string | undefined>;
 }
 export interface ClaudeRemoteWorkspace {
     /** Local, empty directory the CLI runs in; its transcripts key on it. */
@@ -901,8 +905,10 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         const mcpServers = overlay?.mcpServers || hands ? { ...(overlay?.mcpServers ?? {}), ...(hands?.mcpServers ?? {}) } : undefined;
         // Probed only when the launch depends on the version, and once per
         // executable for the process.
-        const cliVersion = mcpServers || overlay?.plugins ? await claudeCliVersion(claudeExecutable()) : undefined;
+        const cliVersion = mcpServers || overlay?.plugins || options.takeNotices ? await claudeCliVersion(claudeExecutable()) : undefined;
         const mcpServersDelivery = mcpServers ? claudeMcpServersDelivery(cliVersion) : undefined;
+        const { takeNotices } = options;
+        const hooks = takeNotices ? withTurnNotices(hands?.hooks, cliVersion, () => takeNotices(sid)) : hands?.hooks;
         try {
             query = sdk.query({ prompt: prompts(), options: { cwd: sdkCwd, ...(keptFile ? { resume: keptFile } : resume ? { resume: id } : { sessionId: id }), pathToClaudeCodeExecutable: claudeExecutable(), permissionMode: "default", includePartialMessages: true,
                     // A private session leaves no transcript in
@@ -931,7 +937,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                     // 'initialize'`, so the shipped build has it. The cast
                     // only keeps tsc green against the stale local copy.
                     ...(mcpServersDelivery ? { mcpServersDelivery } as { mcpServersDelivery?: "argv" | "initialize" } : {}),
-                    ...(hands ? { hooks: hands.hooks } : {}),
+                    ...(hooks ? { hooks } : {}),
                     ...(overlay?.plugins ? { plugins: overlay.plugins } : {}),
                     // `initialize` needs Claude Code 2.1.261; an older CLI
                     // exits on `--await-initialize`, so it gets `argv`.
@@ -1583,7 +1589,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         appliedWorkspaceDirectories = [...directories];
     };
     const runtime: AgentRuntime = {
-        capabilities: async () => CLAUDE_CAPABILITIES,
+        capabilities: async () => ({ ...CLAUDE_CAPABILITIES, ...(options.takeNotices ? { turnNotices: true } : {}) }),
         commands: async () => [...nativeCommands],
         models: () => catalog(), agents: async () => [],
         createSessionOperation: create, resetSessionOperation: create,

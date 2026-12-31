@@ -11,6 +11,7 @@ import { readFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { atomicWriteSync } from "@polyth/plugins";
 import type { JsonObject, NotificationKind, RateLimitRetry, SessionEvent, SessionProjection } from "@polyth/contracts";
+import { maySayNothing } from "@polyth/session";
 import type { NotificationAccount } from "./notifications.ts";
 
 // ---- base64url helpers ---------------------------------------------------------
@@ -928,9 +929,12 @@ export function createPushNotifier(deps: {
     event.type === "assistant/message" && typeof (event.data as JsonObject | undefined)?.text === "string"
     && ((event.data as JsonObject).text as string).trim() !== "";
   /** The closing reply's excerpt and its seq (what the person reads in the chat). */
-  const replyNotice = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<{ text: string; seq?: number }> => {
-    const reply = finalReplyFromTail(await tailWindow(sessionId, isReply));
-    return { text: plainTextExcerpt(reply?.text, cap), ...(reply ? { seq: reply.seq } : {}) };
+  const replyNotice = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<{ text: string; seq?: number; nothingNew?: boolean }> => {
+    const tail = await tailWindow(sessionId, isReply);
+    const reply = finalReplyFromTail(tail);
+    if (reply) return { text: plainTextExcerpt(reply.text, cap), seq: reply.seq };
+    const prompt = tail.findLast((event) => event.type === "user/message");
+    return { text: "", nothingNew: prompt !== undefined && maySayNothing(eventText(prompt, "text") ?? "") };
   };
   /** The error excerpt and the stop that carries the adapter's classification:
    *  one tail read serves the notification body, limit detection and the seq. */
@@ -1023,7 +1027,9 @@ export function createPushNotifier(deps: {
           if (woken) return;
           let content = "";
           if (!parent.spaceId || !proj.spaceId || parent.spaceId === proj.spaceId) {
-            const detail = (reason === "error" ? await errorNotice(sessionId, 140) : await replyNotice(sessionId, 140)).text;
+            const notice: { text: string; nothingNew?: boolean } = reason === "error" ? await errorNotice(sessionId, 140) : await replyNotice(sessionId, 140);
+            if (notice.nothingNew) return;
+            const detail = notice.text;
             if (detail) content = plainTextExcerpt(`${proj.title || "Delegated agent"}${reason === "error" ? " failed" : ""}: ${detail}`);
           }
           await deps.send(buildPushPayload("subagent", {
@@ -1056,6 +1062,7 @@ export function createPushNotifier(deps: {
         }
         if (resumed(proj)) return;
         const reply = await replyNotice(sessionId);
+        if (reply.nothingNew) return;
         await deps.send(buildPushPayload("completed", {
           sessionId,
           sessionTitle: proj.title,

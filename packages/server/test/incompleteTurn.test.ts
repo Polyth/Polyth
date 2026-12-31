@@ -167,6 +167,27 @@ test("an empty completed turn is recorded, then continued once with a stable ope
   assert.equal((await continuations(h.store, id)).length, 1);
 });
 
+test("a turn that only heard of what it already knew may end without a word", async (t) => {
+  const h = harness();
+  t.after(() => teardown(h));
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Nothing new" });
+  await h.sessions.send(id, { text: "hello" });
+  await h.sessions.send(id, { text: "Task 1 finished.", delivery: "notice" });
+  h.emit(id, { type: "assistant/message", partId: "a", text: "Task 1 is reviewed." });
+  h.emit(id, { type: "turn/stopped", turnId: "t1", reason: "completed" });
+  await waitFor(() => h.startedTexts.length === 2);
+  h.emit(id, { type: "turn/stopped", turnId: "t2", reason: "completed" });
+  await waitFor(async () => (await h.store.projection(id))?.status === "idle");
+  await flush(60);
+  assert.deepEqual(await incompletes(h.store, id), []);
+  assert.equal(h.startedTexts.length, 2);
+
+  // A notice that did not have to wait is news: an empty answer to it is not one.
+  await h.sessions.send(id, { text: "Task 2 finished.", delivery: "notice" });
+  h.emit(id, { type: "turn/stopped", turnId: "t3", reason: "completed" });
+  await waitFor(async () => (await continuations(h.store, id)).length === 1);
+});
+
 test("a reasoning-only turn counts as empty", async (t) => {
   const h = harness();
   t.after(() => teardown(h));

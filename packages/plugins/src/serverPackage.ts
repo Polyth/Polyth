@@ -942,10 +942,31 @@ export interface ServerSessionWatchService {
     targetSessionId: string;
     throughSeq: number;
   }): Promise<number>;
+  /** The target has dealt with the source itself, by merging, discarding or
+   *  archiving it: withdraws every wake about it still waiting in the
+   *  target's queue and ends the target's one-shot watches on it. With
+   *  `continuedAfter` the target sent the source more work instead, whose log
+   *  stood at that seq before: only wakes about earlier stops go, and a target
+   *  that loses one is watching again, so the source's next end wakes it. */
+  handled?(space: SpaceContext, input: {
+    sourceSessionId: string;
+    targetSessionId: string;
+    continuedAfter?: number;
+  }): Promise<{ withdrawn: number; watching: boolean }>;
 }
 
 export const SERVER_SESSION_WATCHES =
   serverServiceKey<ServerSessionWatchService>("session.watches");
+
+/** For a harness that adds waiting notices to its running turn itself
+ *  (`RuntimeCapabilities.turnNotices`): `SessionService.takeNotices` for one of
+ *  its own sessions, asked after every step. */
+export interface ServerTurnNotices {
+  take(sessionId: string): Promise<string | undefined>;
+}
+
+export const SERVER_TURN_NOTICES =
+  serverServiceKey<ServerTurnNotices>("session.turn-notices");
 
 export interface ServerDelegatedSessionInput {
   /** The delegating session; the child becomes its canonical subagent. */

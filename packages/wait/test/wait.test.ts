@@ -14,7 +14,7 @@ interface Rig {
   host: ServerPackageHost;
   dir: string;
   project: string;
-  sent: Array<{ sessionId: string; text: string; id: string | undefined; via: string | undefined }>;
+  sent: Array<{ sessionId: string; text: string; delivery: string | undefined; id: string | undefined; via: string | undefined }>;
   events: Array<{ type: string; data: Record<string, unknown> }>;
   holds: string[];
   releases: string[];
@@ -39,9 +39,9 @@ function rig(): Rig {
     personSpaceContext: (userId: string, spaceId: string) => space(spaceId, userId),
     forSpace: () => ({
       sessions: {
-        async send(sessionId: string, input: { text: string; clientOperationId?: string }, opts: { author?: { via?: string } }) {
+        async send(sessionId: string, input: { text: string; delivery?: string; clientOperationId?: string }, opts: { author?: { via?: string } }) {
           if (r.state.failSends > 0) { r.state.failSends -= 1; throw new Error("send failed"); }
-          r.sent.push({ sessionId, text: input.text, id: input.clientOperationId, via: opts.author?.via });
+          r.sent.push({ sessionId, text: input.text, delivery: input.delivery, id: input.clientOperationId, via: opts.author?.via });
           return {};
         },
       },
@@ -204,28 +204,21 @@ test("a guard answers a timer in place of arming it; one that fails lets it thro
   } finally { manager.dispose(); r.cleanup(); }
 });
 
-test("a wake that fires mid-turn says when it happened; an idle chat and a timeout get no such note", async () => {
+test("a wake is a notice: a working chat hears it in its turn, in the same words as an idle one", async () => {
   const r = rig();
   let t = Date.UTC(2026, 11, 1, 4, 21, 14);
   const manager = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
   try {
-    await manager.runTool({ seconds: 30, note: "run phase 2" }, r.ctx());
-    await manager.runTool({ seconds: 60 }, r.ctx());
-    await manager.runTool({ file: "never.txt", timeoutMinutes: 5 }, r.ctx());
-    r.state.status = "working";
-    t += 31_000;
-    await manager.tick();
-    assert.equal(r.sent.length, 1);
-    assert.match(r.sent[0]!.text, /^The timer elapsed \(30 seconds\)\.\nThis happened at 04:21:45 UTC, while you were busy with another turn, so this message waited for that turn to end\. If you already dealt with it there, there is nothing more to do\.\nYour note: run phase 2\nContinue your task\.$/);
-    r.state.status = "idle";
-    t += 30_000;
-    await manager.tick();
-    assert.doesNotMatch(r.sent[1]!.text, /while you were busy/);
-    r.state.status = "working";
-    t += 5 * 60_000;
-    await manager.tick();
-    assert.match(r.sent[2]!.text, /still not done after 5 minutes/);
-    assert.doesNotMatch(r.sent[2]!.text, /while you were busy/);
+    for (const status of ["working", "waiting", "idle"]) {
+      await manager.runTool({ seconds: 30, note: "run phase 2" }, r.ctx());
+      r.state.status = status;
+      t += 31_000;
+      await manager.tick();
+    }
+    assert.deepEqual(r.sent.map(({ text, delivery }) => ({ text, delivery })), Array(3).fill({
+      text: "The timer elapsed (30 seconds).\nYour note: run phase 2\nContinue your task.",
+      delivery: "notice",
+    }));
   } finally { manager.dispose(); r.cleanup(); }
 });
 

@@ -16,6 +16,11 @@ milestones are named after what shipped.
 - An agent that stopped only to wait, for a build or a timer, was reported as
   finished, and then again when it really was. You now hear of its work once,
   when nothing goes on with it. What it needs from you still arrives at once.
+- An agent that gave out work heard of each finished part only after its own
+  turn, and answered every such notice with a line saying it already knew.
+  Notices (a finished agent or command, a timer, a CI result) now reach it while
+  it works, and those about work it has already taken or dropped are withdrawn.
+  An agent about to work on its next message is no longer reported as finished.
 
 ### Changed
 

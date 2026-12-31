@@ -153,6 +153,79 @@ test("agent tool MCP HTTP transport stays loopback-only and uses the same scoped
   assert.equal(remoteIngress?.code, 403);
 });
 
+test("what arrived for the chat comes with a tool's result; a failed call and a command line leave it waiting", async () => {
+  const registry = createCapabilityContributionRegistry();
+  registry.register("example-feature", {
+    descriptor: {
+      id: "example-feature.echo", kind: "tool", owner: "example-feature", scope: "session", revision: "1",
+      name: "echo", description: "echo", inputSchema: { type: "object", properties: {} }, trust: "pure", mutating: false,
+    },
+    execute: async ({ output }) => {
+      if (typeof output !== "string") throw Object.assign(new Error("output is required"), { code: "invalid-input" });
+      return { output, metadata: { kept: true } };
+    },
+  });
+  let waiting: string | undefined;
+  let askedFor: Array<string | undefined> = [];
+  const bridge = createAgentToolBridge({
+    executor: (id) => registry.executor(id),
+    contribution: (id) => registry.contribution(id),
+    takeNotices: async (grant, runtimeSessionId) => {
+      askedFor = [grant.sessionId, runtimeSessionId];
+      const notice = waiting;
+      waiting = undefined;
+      if (notice === "broken") throw new Error("the queue is closing");
+      return notice;
+    },
+  });
+  const descriptor = registry.list()[0]!.descriptor as Extract<import("@polyth/contracts").AgentCapabilityDescriptor, { kind: "tool" }>;
+  const grant = bridge.mint({ spaceId: "space-a", projectId: "p", sessionId: "chat", cwd: "/tmp/p", tools: [descriptor] });
+  const request = async (path: string, body: Record<string, unknown>) => {
+    let captured: Record<string, unknown> = {};
+    await bridge.route({
+      path,
+      method: "POST",
+      ingress: { kind: "public-http", listenerId: "public", loopback: true, secure: false },
+      req: { headers: { authorization: `Bearer ${grant.token}` } },
+      body: async () => body,
+      json: (_code: number, value: Record<string, unknown>) => { captured = value; },
+    } as never);
+    return captured;
+  };
+  const post = async (args: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    await request(AGENT_TOOLS_PATH, { id: "example-feature.echo", arguments: args, runtimeSessionId: "native", ...extra }) as { output?: string; metadata?: unknown; error?: unknown };
+  const mcp = async (args: Record<string, unknown>) => {
+    const { result } = await request(AGENT_TOOLS_MCP_PATH, {
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo", arguments: args, _meta: { sessionID: "native" } },
+    }) as { result: { content: Array<{ text: string }>; structuredContent?: unknown; isError?: boolean } };
+    return { output: result.content[0]!.text, metadata: result.structuredContent, error: result.isError };
+  };
+  for (const call of [post, mcp]) {
+    waiting = "Task 1 finished.";
+    askedFor = [];
+    const text = await call({ output: "done" });
+    assert.equal(text.output, "done\n\nTask 1 finished.");
+    assert.deepEqual(text.metadata, { kept: true });
+    assert.deepEqual(askedFor, ["chat", "native"]);
+    assert.equal((await call({ output: "done" })).output, "done", "it is told once");
+
+    waiting = "Task 2 finished.";
+    assert.deepEqual(JSON.parse((await call({ output: '{"sessions":[]}' })).output!), { sessions: [], notice: "Task 2 finished." });
+    waiting = "Task 3 finished.";
+    assert.equal((await call({ output: "[1]" })).output, "[1]\n\nTask 3 finished.");
+
+    waiting = "Task 4 finished.";
+    assert.ok((await call({})).error);
+    assert.equal(waiting, "Task 4 finished.");
+
+    waiting = "broken";
+    assert.equal((await call({ output: "done" })).output, "done");
+  }
+  waiting = "Task 5 finished.";
+  assert.equal((await post({ output: "done" }, { shell: true })).output, "done");
+  assert.equal(waiting, "Task 5 finished.");
+});
+
 test("agent tool bridge authorizes the exact scoped grant before invoking", async () => {
   const registry = createCapabilityContributionRegistry();
   let executed = false;

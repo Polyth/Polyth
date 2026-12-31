@@ -75,6 +75,7 @@ import {
   type NativeWebViewHost,
   SERVER_SESSION_TITLE_GENERATOR,
   SERVER_SESSION_WATCHES,
+  SERVER_TURN_NOTICES,
   SERVER_MODEL_FAVORITES,
   SERVER_RUNTIME_CATALOG,
   SERVER_TURN_COMPLETION_BUS,
@@ -2463,6 +2464,10 @@ export async function boot(opts: BootOptions = {}) {
     contribution: (id) => capabilityContributions.contribution(id),
     outputCache,
     actorOf: async (sessionId) => (await store.projection(sessionId))?.actor?.userId,
+    takeNotices: async (grant, runtimeSessionId) => {
+      const sessionId = await resolveAgentToolSession?.({ ...grant, runtimeSessionId });
+      return sessionId ? sessionsImpl?.takeNotices?.(sessionId, "tool") : undefined;
+    },
     requestSecret: (sessionId, request, tool, signal) => {
       if (!requestAgentToolSecret) {
         return Promise.reject(Object.assign(new Error("Credential Vault requests are unavailable"), { code: "unsupported" }));
@@ -2947,6 +2952,9 @@ export async function boot(opts: BootOptions = {}) {
     broadcast,
   });
   services.provide(SERVER_SESSION_WATCHES, sessionWatches);
+  services.provide(SERVER_TURN_NOTICES, {
+    take: async (sessionId) => sessionsImpl?.takeNotices?.(sessionId, "harness"),
+  });
 
   // WS upgrade channels registered by packages (e.g. the terminal channel)
   // attach through this seam once the HTTP server exists — always BEFORE the

@@ -6,7 +6,8 @@ import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeEvent } from "@polyth/contracts";
-import { claudeChildEnv, createClaudeRuntime } from "../src/index.ts";
+import { claudeChildEnv, createClaudeRuntime, type ClaudeRuntimeOptions } from "../src/index.ts";
+import { withTurnNotices } from "../src/turnNotices.ts";
 import {
     setCapabilityLaunchSink,
     setCapabilityReceiptSink,
@@ -1077,6 +1078,7 @@ async function launchQueryOptions(
     t: { after(fn: () => void | Promise<void>): void },
     executable: string,
     overlay?: { mcpServers?: Record<string, unknown>; plugins?: unknown[] },
+    runtimeOptions?: ClaudeRuntimeOptions,
 ): Promise<any> {
     const saved = process.env.POLYTH_CLAUDE_BIN;
     process.env.POLYTH_CLAUDE_BIN = executable;
@@ -1094,8 +1096,9 @@ async function launchQueryOptions(
         return { async *[Symbol.asyncIterator]() {}, initializationResult: async () => ({}), supportedModels: async () => [], setModel: async () => {}, interrupt: async () => {}, close() {} } as any;
     }, getSessionInfo: async () => undefined, getSessionMessages: async () => [] };
     const authority = { authorityId: "owned", generation: 1, receipts: {}, releasedAuthorities: [], spawn() { throw new Error("no"); }, receipt: async () => {}, close: async () => {} } as Awaited<ReturnType<typeof createProcessAuthority>>;
-    const rt = await createClaudeRuntime(context, sdk, authority);
+    const rt = await createClaudeRuntime(context, sdk, authority, runtimeOptions);
     t.after(() => rt.dispose());
+    assert.equal((await rt.capabilities()).turnNotices, runtimeOptions?.takeNotices ? true : undefined);
     const outcome = await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, randomUUID());
     assert.equal(outcome.kind, "confirmed", "the native create still settles");
     return options;
@@ -1161,6 +1164,49 @@ test("an unreadable version keeps today's plugin delivery", async (t) => {
     const options = await launchQueryOptions(t, await fakeClaudeCli(t, "not a version"), { plugins });
     assert.equal(options.pluginDelivery, "initialize");
     assert.deepEqual(options.plugins, plugins);
+});
+
+test("what arrives for a working chat is added after each step of its turn, by a hook its CLI runs", async (t) => {
+    const waiting: Array<string | Error> = [];
+    const askedFor: string[] = [];
+    const takeNotices = async (sessionId: string) => {
+        askedFor.push(sessionId);
+        const next = waiting.shift();
+        if (next instanceof Error) throw next;
+        return next;
+    };
+    const warn = t.mock.method(console, "warn", () => {});
+    for (const [version, event] of [
+        ["2.1.358 (Claude Code)", "PostToolBatch"],
+        ["2.1.328 (Claude Code)", "PostToolBatch"],
+        ["not a version", "PostToolBatch"],
+        ["2.1.327 (Claude Code)", "PostToolUse"],
+    ] as const) {
+        const { hooks } = await launchQueryOptions(t, await fakeClaudeCli(t, version), undefined, { takeNotices });
+        assert.deepEqual(Object.keys(hooks), [event], version);
+        const [{ matcher, hooks: [afterStep] }] = hooks[event];
+        assert.equal(matcher, undefined, "after every tool");
+        assert.deepEqual(await afterStep({ hook_event_name: event }), {});
+        waiting.push("Task 1 finished.");
+        assert.deepEqual(await afterStep({ hook_event_name: event, agent_id: "helper" }), {}, "a native helper is not the chat");
+        assert.deepEqual(await afterStep({ hook_event_name: event }), {
+            hookSpecificOutput: { hookEventName: event, additionalContext: "Task 1 finished." },
+        });
+        waiting.push(new Error("the queue is closing"));
+        assert.deepEqual(await afterStep({ hook_event_name: event }), {}, "the turn goes on without them");
+        assert.equal(warn.mock.callCount(), 1);
+        warn.mock.resetCalls();
+    }
+    assert.deepEqual([...new Set(askedFor)], ["canonical"]);
+    assert.equal((await launchQueryOptions(t, await fakeClaudeCli(t, "2.1.358"))).hooks, undefined);
+});
+
+test("notices keep the hooks a remote project brings", () => {
+    const own = { hooks: [async () => ({})] };
+    const hooks = withTurnNotices({ PreToolUse: [own], PostToolUse: [own] }, [2, 1, 300], async () => undefined);
+    assert.deepEqual(hooks.PreToolUse, [own]);
+    assert.equal(hooks.PostToolUse?.[0], own);
+    assert.equal(hooks.PostToolUse?.length, 2);
 });
 
 test("the CLI version is probed once per executable", async (t) => {

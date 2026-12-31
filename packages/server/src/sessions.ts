@@ -160,6 +160,7 @@ import {
   recoveredUserText,
   unrestoredCompactionSeq,
   contextPressureText,
+  maySayNothing,
   pendingContextPressure,
   redactContinuity,
   sessionDebugRecentErrors,
@@ -298,10 +299,18 @@ const mergeMemoryNarrowing = (
   return read || remember ? { ...(read ? { read } : {}), ...(remember ? { remember } : {}) } : undefined;
 };
 
+/** What a message that has to wait in the queue keeps of its delivery. */
+const waitingDelivery = (delivery: DeliveryMode | undefined): DeliveryMode =>
+  delivery === "notice" ? "notice" : "queue";
+const queuedDelivery = (delivery: DeliveryMode | undefined): DeliveryMode =>
+  delivery === "steer" || delivery === "interrupt" ? delivery : waitingDelivery(delivery);
+
 // The author is server-stamped from the signed-in person, not client intent.
+// `notice` counts as `normal`: older servers sent the same wakes as that, and
+// one they already delivered must not conflict with its retry.
 const fingerprintClientAdmission = ({ author: _author, sentBySessionId: _sentBy, ...input }: UserTurnInput): string =>
   createHash("sha256")
-    .update(JSON.stringify(canonicalClientValue(input)))
+    .update(JSON.stringify(canonicalClientValue(input.delivery === "notice" ? { ...input, delivery: "normal" } : input)))
     .digest("hex");
 
 /** Model-visible continuation for a turn cut by the tool watchdog. The tool
@@ -448,6 +457,8 @@ interface QueueStore {
   queueEdit(sessionId: string, queueId: string, text: string): Promise<QueueItemDto | undefined>;
   queueReorder(sessionId: string, ids: string[]): Promise<QueueItemDto[]>;
   queueRemove(sessionId: string, queueId: string): Promise<boolean>;
+  takeNotices?(sessionId: string, personId?: string): Promise<string | undefined>;
+  foldNotices?(sessionId: string): Promise<void>;
   reserveQueueHead(input: {
     sessionId: string;
     mutationKind?: "turn-submit" | "turn-steer";
@@ -4353,7 +4364,7 @@ export function createSessionService(deps: {
           while (deferredRuntimeWakes.size > RUNTIME_WAKE_SESSIONS_MAX) deferredRuntimeWakes.delete(deferredRuntimeWakes.keys().next().value!);
           return;
         }
-        await service.send(sessionId, { text, delivery: "normal", hiddenUserMessage: true, clientOperationId });
+        await service.send(sessionId, { text, delivery: "notice", hiddenUserMessage: true, clientOperationId });
       })
       .catch((error: unknown) => {
         console.warn(`[polyth] runtime wake for ${sessionId} was not admitted: ${error instanceof Error ? error.message : String(error)}`);
@@ -4443,9 +4454,10 @@ export function createSessionService(deps: {
     if (!message) return;
     const sent = message.data as { keepAlive?: unknown; command?: unknown; hiddenUserMessage?: unknown; text?: unknown };
     if (sent.keepAlive === true || sent.command) return;
+    const mayBeEmpty = sent.hiddenUserMessage === true && typeof sent.text === "string" && maySayNothing(sent.text);
     const outputLimit = (stopped.data as { outputLimit?: unknown }).outputLimit === true;
     let kind: "length" | "empty" | undefined = outputLimit ? "length" : undefined;
-    if (!kind) {
+    if (!kind && !mayBeEmpty) {
       const { hasText, hasTool } = await turnWork();
       kind = !hasText && !hasTool ? "empty" : undefined;
     }
@@ -4475,7 +4487,7 @@ export function createSessionService(deps: {
         if (!proceed) return;
         await service.send(sessionId, {
           text: INCOMPLETE_CONTINUE_PROMPT,
-          delivery: "normal",
+          delivery: "notice",
           hiddenUserMessage: true,
           clientOperationId: incompleteContinueOperationId(sessionId, turnId),
         });
@@ -4643,7 +4655,7 @@ export function createSessionService(deps: {
       if (projection.resume || projection.paused) return;
       await service.send(sessionId, {
         text: lostBackgroundTasksText(lost),
-        delivery: "normal",
+        delivery: "notice",
         hiddenUserMessage: true,
         clientOperationId: runtimeWakeOperationId(sessionId, lostBackgroundTasksWakeId(lost)),
       });
@@ -9774,7 +9786,10 @@ export function createSessionService(deps: {
         }
         const reserved = await broadcastTail(
           sessionId,
-          () => deps.queue!.reserveQueueHead({ sessionId, mutationKind: "turn-submit" }),
+          async () => {
+            if (queued[0]!.delivery === "notice") await deps.queue!.foldNotices?.(sessionId);
+            return deps.queue!.reserveQueueHead({ sessionId, mutationKind: "turn-submit" });
+          },
         );
         if (reserved.kind === "empty") return;
         if (reserved.kind === "held") return;
@@ -10799,7 +10814,7 @@ export function createSessionService(deps: {
           return enqueueMessage(
             sessionId,
             input.text,
-            "queue",
+            waitingDelivery(input.delivery),
             "harness-switch",
             input.attachments,
             input.command,
@@ -10833,9 +10848,7 @@ export function createSessionService(deps: {
             code: "conflict",
           });
         }
-        const delivery = input.delivery === "steer" || input.delivery === "interrupt"
-          ? input.delivery
-          : "queue";
+        const delivery = queuedDelivery(input.delivery);
         const reason = active
           ? "turn-active"
           : barrier
@@ -11971,7 +11984,7 @@ export function createSessionService(deps: {
     });
     if (!plan) return;
     try {
-      await service.send(sessionId, { text: plan.text, autoResume: true });
+      await service.send(sessionId, { text: plan.text, autoResume: true, delivery: "notice" });
     } catch (error) {
       // Leave the session idle with the reason already durable; the user can
       // continue manually. No speculative retry loop.
@@ -15465,6 +15478,7 @@ export function createSessionService(deps: {
         const { author: _callerAuthor, sentBySessionId: _callerSentBy, ...rest } = input;
         const author = normalizeSessionPerson(admission?.author);
         input = { ...rest, ...(author ? { author } : {}), ...(sentBySessionId ? { sentBySessionId } : {}) };
+        if (input.delivery === "notice") input.hiddenUserMessage = true;
       }
       const execute = async (): Promise<SendResult> => {
       const validatedMemory = validateMemoryNarrowing(input.memory);
@@ -15562,7 +15576,7 @@ export function createSessionService(deps: {
         return enqueueMessage(
           sessionId,
           input.text,
-          "queue",
+          waitingDelivery(input.delivery),
           "paused",
           input.attachments,
           input.command,
@@ -15589,7 +15603,7 @@ export function createSessionService(deps: {
       let delivery: DeliveryMode = input.delivery ?? "normal";
       // Queue admission can bind this same client UUID to its durable queue
       // row. Steer/interrupt are live/destructive and therefore never replay.
-      if (input.clientOperationId && delivery !== "normal" && delivery !== "queue") {
+      if (input.clientOperationId && (delivery === "steer" || delivery === "interrupt")) {
         throw Object.assign(new Error("client operation identity cannot replay steer or interrupt"), { code: "invalid-input" });
       }
       if (input.clientOperationId) {
@@ -15641,7 +15655,7 @@ export function createSessionService(deps: {
         return enqueueMessage(
           sessionId,
           input.text,
-          delivery === "steer" || delivery === "interrupt" ? delivery : "queue",
+          queuedDelivery(delivery),
           "mutation-active",
           input.attachments,
           input.command,
@@ -15686,7 +15700,7 @@ export function createSessionService(deps: {
         const queuedResult = await enqueueMessage(
           sessionId,
           input.text,
-          "queue",
+          waitingDelivery(delivery),
           "compaction",
           input.attachments,
           input.command,
@@ -15764,7 +15778,7 @@ export function createSessionService(deps: {
           return enqueueMessage(
             sessionId,
             input.text,
-            "queue",
+            waitingDelivery(input.delivery),
             "harness-switch",
             input.attachments,
             input.command,
@@ -15892,7 +15906,7 @@ export function createSessionService(deps: {
         const queued = await enqueueMessage(
           sessionId,
           input.text,
-          delivery === "normal" ? "queue" : delivery,
+          queuedDelivery(delivery),
           reason,
           input.attachments,
           input.command,
@@ -16140,30 +16154,13 @@ export function createSessionService(deps: {
       }
 
       if (active && deps.queue) {
-        if (delivery === "queue") {
+        if (delivery === "queue" || delivery === "normal" || delivery === "notice") {
           return enqueueMessage(
             sessionId,
             input.text,
-            "queue",
-            undefined,
-            input.attachments,
-            input.command,
-            undefined,
-            input.clientOperationId,
-            clientRequestFingerprint,
-            hiddenUserMessage,
-            input.memory,
-            input.author,
-            input.displayText,
-          );
-        }
-        if (delivery === "normal") {
-          // idle race: the turn started between the client's check and admission
-          return enqueueMessage(
-            sessionId,
-            input.text,
-            "queue",
-            "turn-active",
+            waitingDelivery(delivery),
+            // idle race: the turn started between the client's check and admission
+            delivery === "normal" ? "turn-active" : undefined,
             input.attachments,
             input.command,
             undefined,
@@ -16401,7 +16398,7 @@ export function createSessionService(deps: {
           const res = await enqueueMessage(
             sessionId,
             input.text,
-            delivery === "steer" ? "steer" : "queue",
+            queuedDelivery(delivery),
             undefined,
             input.attachments,
             input.command,
@@ -16522,6 +16519,17 @@ export function createSessionService(deps: {
       const removed = await deps.queue.queueRemove(sessionId, queueId);
       if (!removed) throw Object.assign(new Error("queue item not found"), { code: "not-found" });
       await appendAndBroadcast(sessionId, "queue/removed", { queueId }, { ignorable: true });
+    },
+    async takeNotices(sessionId, via) {
+      if (!deps.queue?.takeNotices || !lastTurnId.has(sessionId)) return undefined;
+      // Asked at every step of a turn, and almost always there is none.
+      if (!(await deps.queue.queueList(sessionId)).some((item) => item.delivery === "notice")) return undefined;
+      if (via === "tool") {
+        const capabilities = await sessionRuntime.get(sessionId)?.capabilities().catch(() => undefined);
+        if (capabilities?.turnNotices) return undefined;
+      }
+      const person = (await store.projection(sessionId))?.actor?.userId;
+      return broadcastTail(sessionId, () => deps.queue!.takeNotices!(sessionId, person));
     },
 
     async pinContext(sessionId, sourceEventSeq) {
@@ -18973,11 +18981,12 @@ export function createSessionService(deps: {
       // The card no longer holds the parent for a person, so a parent parked
       // in `waiting` on it becomes admissible for the deciding turn.
       await withSessionLock(parentId, () => settleAfterLastRequest(parentId));
-      // A busy parent queues the wake; the operation id keeps a repeated
-      // delegation from admitting it twice.
+      // The child stands still until its parent answers: a busy one gets this
+      // in its running turn. The operation id keeps a repeated delegation from
+      // admitting it twice.
       await service.send(parentId, {
         text: delegatedPermissionPrompt(delegation.child, requestId, delegation.data),
-        delivery: "normal",
+        delivery: "notice",
         hiddenUserMessage: true,
         clientOperationId: delegation.record.operationId,
       });

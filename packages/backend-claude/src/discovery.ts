@@ -109,7 +109,7 @@ export const claudeBinaryIdentity = (executable: string, env: NodeJS.ProcessEnv 
   }
 };
 
-type ClaudeCliVersion = readonly [number, number, number];
+export type ClaudeCliVersion = readonly [number, number, number];
 
 /**
  * How the Agent SDK hands launch data to Claude Code. Both deliveries have a
@@ -131,6 +131,9 @@ type ClaudeCliVersion = readonly [number, number, number];
  */
 export const CLAUDE_MCP_STDIN_MIN_VERSION = [2, 1, 326] as const;
 export const CLAUDE_PLUGIN_STDIN_MIN_VERSION = [2, 1, 261] as const;
+/** The oldest CLI seen to run `PostToolBatch` hooks. An older one may ignore
+ *  the name without a word, so it gets `PostToolUse`, once per tool call. */
+export const CLAUDE_STEP_HOOK_MIN_VERSION = [2, 1, 328] as const;
 const CLAUDE_VERSION_PROBE_TIMEOUT_MS = 3_000;
 const versionCache = new Map<string, Promise<ClaudeCliVersion | undefined>>();
 
@@ -203,6 +206,10 @@ export const claudeMcpServersDelivery = (version: ClaudeCliVersion | undefined):
  *  the version could not be read. */
 export const claudePluginDelivery = (version: ClaudeCliVersion | undefined): "argv" | "initialize" =>
   atLeast(version, CLAUDE_PLUGIN_STDIN_MIN_VERSION) === false ? "argv" : "initialize";
+
+/** The hook that runs between a turn's tool results and its next model request. */
+export const claudeStepHook = (version: ClaudeCliVersion | undefined): "PostToolBatch" | "PostToolUse" =>
+  atLeast(version, CLAUDE_STEP_HOOK_MIN_VERSION) === false ? "PostToolUse" : "PostToolBatch";
 
 const cacheKey = (options: ClaudeDiscoveryOptions): string =>
   JSON.stringify(["claude", claudeBinaryIdentity(options.executable), options.authFingerprint]);

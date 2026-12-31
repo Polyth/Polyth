@@ -166,13 +166,11 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     timer.unref?.();
   };
 
-  /** "busy" while a turn runs: a wake sent now waits for that turn to end. */
-  const chatState = async (record: WaitRecord): Promise<"ok" | "busy" | "gone"> => {
+  const chatGone = async (record: WaitRecord): Promise<boolean> => {
     const projection = await host.store.projection(record.sessionId).catch(() => null);
-    if (!projection || projection.projectId !== record.projectId) return "gone";
-    if (projection.spaceId && projection.spaceId !== record.spaceId) return "gone";
-    if (projection.status === "archived" || (projection as { archived?: boolean }).archived) return "gone";
-    return projection.status === "working" || projection.status === "waiting" ? "busy" : "ok";
+    if (!projection || projection.projectId !== record.projectId) return true;
+    if (projection.spaceId && projection.spaceId !== record.spaceId) return true;
+    return projection.status === "archived" || Boolean((projection as { archived?: boolean }).archived);
   };
 
   const cancelSilently = async (record: WaitRecord, outcome = "cancelled"): Promise<void> => {
@@ -201,27 +199,21 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
   const withNote = (record: WaitRecord, text: string): string =>
     `${text}${record.note ? `\nYour note: ${record.note}` : ""}\nContinue your task.`;
 
-  /** Said when the chat is mid-turn as the wait fires: the wake reaches it
-   *  only after that turn, which may already have dealt with the same thing. */
-  const lateNote = (at: number): string =>
-    `\nThis happened at ${new Date(at).toISOString().slice(11, 19)} UTC, while you were busy with another turn, so this message waited for that turn to end. If you already dealt with it there, there is nothing more to do.`;
-
   /** Persist "firing", send, persist "done"; a failed send retries later. */
   const fire = async (record: WaitRecord, outcome: string, text: string): Promise<void> => {
-    const state = await chatState(record);
     if (record.state === "pending") {
       record.state = "firing";
       record.outcome = outcome;
-      record.text = withNote(record, state === "busy" && outcome !== "timed-out" ? `${text}${lateNote(now())}` : text);
+      record.text = withNote(record, text);
       record.attempts = 0;
       save(record.spaceId);
     }
-    if (state === "gone") { await cancelSilently(record); return; }
+    if (await chatGone(record)) { await cancelSilently(record); return; }
     const person: SpaceContext | undefined = host.personSpaceContext?.(record.actorUserId, record.spaceId);
     try {
       if (!person) throw fail("forbidden", "The person this wait acts for is no longer a member of this Space.");
       await host.forSpace(person).sessions.send(record.sessionId, {
-        text: record.text ?? withNote(record, text), delivery: "normal", hiddenUserMessage: true,
+        text: record.text ?? withNote(record, text), delivery: "notice", hiddenUserMessage: true,
         clientOperationId: uuidFromHash(`polyth-wait:${record.id}`),
       }, { author: { userId: record.actorUserId, via: "schedule" } });
     } catch {
@@ -299,7 +291,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
         if (disposed) return;
         try {
           if (record.state === "pending") {
-            if (await chatState(record) === "gone") await cancelSilently(record);
+            if (await chatGone(record)) await cancelSilently(record);
             else await check(record);
           } else if (record.state === "firing" && (record.nextAttemptAt ?? 0) <= now()) {
             await fire(record, record.outcome ?? "timed-out", record.text ?? "");

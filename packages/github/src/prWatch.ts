@@ -102,7 +102,7 @@ export function createGithubPrWatch(deps: GithubPrWatchDeps): GithubPrWatch {
         // The person's own facade: their chat access and limits apply, exactly
         // as if they had sent it. The text is model-visible but not a bubble.
         await host.forSpace(person).sessions.send(watch.sessionId, {
-          text, delivery: "normal", hiddenUserMessage: true, clientOperationId: operationId,
+          text, delivery: "notice", hiddenUserMessage: true, clientOperationId: operationId,
         }, { author: { userId: watch.actorUserId, via: "schedule" } });
       },
     },

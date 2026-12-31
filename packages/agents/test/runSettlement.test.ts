@@ -250,6 +250,30 @@ test("a turn that ends to wait for its background work is not the run's end: the
   ], "the final message is the report, not a step");
 });
 
+test("background work that reported into the running turn leaves nothing to wait for", async () => {
+  const turn = (steered: Record<string, unknown>) => feed([[
+    ev(11, "turn/started"),
+    launch(12, "c1", "Wait for CI on devel"),
+    ev(13, "delivery/steered", steered),
+    ev(14, "assistant/message", { text: "CI is green." }),
+    ev(15, "turn/stopped", { reason: "completed" }),
+  ]]);
+  const waits = async (steered: Record<string, unknown>): Promise<number> => {
+    let clock = 20;
+    let waited = 0;
+    const settled = await settleScheduledRun(run, opts(turn(steered).events, {
+      now: () => clock,
+      sleep: async (ms: number) => { clock += ms; },
+      backgroundWaitMs: 60_000,
+      onBackground: () => { waited += 1; },
+    }));
+    assert.deepEqual([settled.status, settled.summary], ["ok", "CI is green."]);
+    return waited;
+  };
+  assert.equal(await waits({ text: "CI has finished.", hiddenUserMessage: true, queueIds: ["q1"] }), 0);
+  assert.equal(await waits({ text: "Check the docs too." }), 1, "a person's words are not that work");
+});
+
 test("a turn whose message carries its Report ends the run even while background work runs", async () => {
   const source = feed([[
     ev(11, "turn/started"),
