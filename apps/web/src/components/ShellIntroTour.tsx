@@ -29,6 +29,7 @@ import { useShellMode } from "../responsiveShell.ts";
 import { useShellLayout } from "../shellLayout.ts";
 import { Button } from "./ui/index.ts";
 import LanguagePicker from "./LanguagePicker.tsx";
+import { safeInsets } from "./ui/useAnchoredPosition.ts";
 import { useModalSurface } from "./a11y/Dialog.tsx";
 import { markAutoPickerOffered } from "../projectOnboarding.ts";
 import { useExitGhost } from "../exitGhost.ts";
@@ -215,7 +216,7 @@ export default function ShellIntroTour() {
     const anchor = resolveIntroAnchor(step.anchors, document, viewport);
     const target = anchor ? roundRect(anchor.getBoundingClientRect()) : null;
     const size = { width: card.offsetWidth, height: card.offsetHeight };
-    const placement = placeIntroCard(target, size, viewport, step.prefer);
+    const placement = placeIntroCard(target, size, viewport, step.prefer, safeInsets());
     const cardRect = { left: placement.left, top: placement.top, ...size };
     const arrow = target ? introArrowPath(cardRect, target) : null;
     const nextLayout: IntroLayout = { target, card: placement, arrow };

@@ -180,6 +180,18 @@ test("the card sits beside its target on the preferred side and stays on screen"
   assert.equal(fallback.top, 520 - 200 - intro.INTRO_VIEWPORT_MARGIN);
 });
 
+test("the card stays inside a phone's safe area", () => {
+  const phone = { width: 390, height: 844 };
+  const card = { width: 366, height: 380 };
+  const insets = { top: 47, right: 0, bottom: 34, left: 0 };
+  // Neither half-screen target leaves room beside it: the card takes the far
+  // band, clear of the home indicator below and of the status bar above.
+  const upper = intro.placeIntroCard({ left: 0, top: 0, width: 390, height: 420 }, card, phone, "bottom", insets);
+  assert.equal(upper.top + card.height, 844 - 34);
+  const lower = intro.placeIntroCard({ left: 0, top: 424, width: 390, height: 420 }, card, phone, "bottom", insets);
+  assert.equal(lower.top, 47);
+});
+
 test("the arrow runs from the card edge to just outside the target", () => {
   const card = { left: 105, top: 270, width: 360, height: 260 };
   const target = { left: 0, top: 380, width: 49, height: 40 };

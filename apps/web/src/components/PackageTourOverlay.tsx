@@ -20,6 +20,7 @@ import { Button, Icon } from "./ui/index.ts";
 import { loadTourArt, TOUR_ART_NAMES, TOUR_ICONS } from "./tourIcons.ts";
 import { useModalScrollLock } from "./a11y/Dialog.tsx";
 import { useExitGhost } from "../exitGhost.ts";
+import { primaryPointerIsFine } from "../responsiveShell.ts";
 
 /** Caption for the highlight card, keyed by where the control actually lives
  * (a settings row, a full workspace view, a docked pane, the strip above the
@@ -172,6 +173,9 @@ export default function PackageTourOverlay() {
   const scrimGhostRef = useExitGhost<HTMLDivElement>(() => ({ kind: "tour" }));
   const open = state !== null;
   useModalScrollLock(open);
+  // Under a finger a small button grows to a full tap height but keeps its
+  // narrow sides and small type, so touch takes the normal size.
+  const buttonSize = primaryPointerIsFine() ? "sm" : "md";
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -276,14 +280,14 @@ export default function PackageTourOverlay() {
           )}
           {!news && current.spotlight?.length ? (
             <div>
-              <Button size="sm" className="package-tour-show" onClick={showPackageTourSpotlight}>
+              <Button size={buttonSize} className="package-tour-show" onClick={showPackageTourSpotlight}>
                 {tr("packagetouroverlay.showMe")}
               </Button>
             </div>
           ) : null}
           {current.link && (
             <div>
-              <Button size="sm" onClick={() => followPackageTourLink(current.link!)}>
+              <Button size={buttonSize} onClick={() => followPackageTourLink(current.link!)}>
                 {current.link.label}
               </Button>
             </div>
@@ -292,12 +296,12 @@ export default function PackageTourOverlay() {
         {news ? <div className="package-tour-foot package-tour-news-foot">
           <span className="package-tour-count package-tour-news-count">{tr("shellintro.stepCount", { step: step + 1, total: tour.steps.length })}</span>
           <div className="package-tour-actions">
-            {step > 0 && <Button size="sm" variant="ghost" onClick={previousPackageTourStep}>{tr("common.back")}</Button>}
-            <Button size="sm" variant={current.spotlight?.length ? "ghost" : "primary"} onClick={nextPackageTourStep}>
+            {step > 0 && <Button size={buttonSize} variant="ghost" onClick={previousPackageTourStep}>{tr("common.back")}</Button>}
+            <Button size={buttonSize} variant={current.spotlight?.length ? "ghost" : "primary"} onClick={nextPackageTourStep}>
               {lastStep ? tr("common.done") : tr("common.next")}
             </Button>
             {current.spotlight?.length ? (
-              <Button size="sm" variant="primary" onClick={showPackageTourSpotlight}>{tr("packagetouroverlay.showMe")}</Button>
+              <Button size={buttonSize} variant="primary" onClick={showPackageTourSpotlight}>{tr("packagetouroverlay.showMe")}</Button>
             ) : null}
           </div>
         </div> : <div className="package-tour-foot">
@@ -316,9 +320,9 @@ export default function PackageTourOverlay() {
           </div>
           <div className="package-tour-actions">
             {step > 0 && (
-              <Button size="sm" onClick={previousPackageTourStep}>{tr("common.back")}</Button>
+              <Button size={buttonSize} onClick={previousPackageTourStep}>{tr("common.back")}</Button>
             )}
-            <Button size="sm" variant="primary" onClick={nextPackageTourStep}>
+            <Button size={buttonSize} variant="primary" onClick={nextPackageTourStep}>
               {lastStep ? tr("common.done") : tr("common.next")}
             </Button>
           </div>

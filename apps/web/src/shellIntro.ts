@@ -509,6 +509,7 @@ export function resetShellIntroForTest(): void {
 export interface IntroRect { left: number; top: number; width: number; height: number }
 interface IntroSize { width: number; height: number }
 interface IntroPoint { x: number; y: number }
+interface IntroInsets { top: number; right: number; bottom: number; left: number }
 
 /** Room the arrow needs between the card and its target. */
 export const INTRO_ARROW_GAP = 56;
@@ -536,43 +537,47 @@ export interface IntroCardPlacement {
 /** Put the card beside its target on the first side with room for the card
  *  plus the arrow gap, sliding along that side to stay on screen. Without a
  *  target, or when no side fits (a phone with a tall target), the card centres
- *  in the half of the viewport away from the target. */
+ *  in the half of the viewport away from the target. `insets` is the device's
+ *  safe area: the card never reaches under a status bar or a home indicator. */
 export function placeIntroCard(
   target: IntroRect | null,
   card: IntroSize,
   viewport: IntroSize,
   prefer: ShellIntroPlacement,
+  insets: IntroInsets = { top: 0, right: 0, bottom: 0, left: 0 },
 ): IntroCardPlacement {
   const m = INTRO_VIEWPORT_MARGIN;
-  const centeredLeft = clamp((viewport.width - card.width) / 2, m, viewport.width - card.width - m);
+  const minLeft = Math.max(m, insets.left);
+  const minTop = Math.max(m, insets.top);
+  const maxRight = viewport.width - Math.max(m, insets.right);
+  const maxBottom = viewport.height - Math.max(m, insets.bottom);
+  const centeredLeft = clamp((viewport.width - card.width) / 2, minLeft, maxRight - card.width);
   if (!target) {
-    return { side: "center", left: centeredLeft, top: clamp((viewport.height - card.height) / 2, m, viewport.height - card.height - m) };
+    return { side: "center", left: centeredLeft, top: clamp((viewport.height - card.height) / 2, minTop, maxBottom - card.height) };
   }
   const gap = INTRO_ARROW_GAP;
   const right = target.left + target.width;
   const bottom = target.top + target.height;
-  const alongY = clamp(target.top + target.height / 2 - card.height / 2, m, viewport.height - card.height - m);
-  const alongX = clamp(target.left + target.width / 2 - card.width / 2, m, viewport.width - card.width - m);
+  const alongY = clamp(target.top + target.height / 2 - card.height / 2, minTop, maxBottom - card.height);
+  const alongX = clamp(target.left + target.width / 2 - card.width / 2, minLeft, maxRight - card.width);
   for (const side of placementOrder(prefer)) {
-    if (side === "right" && right + gap + card.width + m <= viewport.width) {
+    if (side === "right" && right + gap + card.width <= maxRight) {
       return { side, left: right + gap, top: alongY };
     }
-    if (side === "left" && target.left - gap - card.width >= m) {
+    if (side === "left" && target.left - gap - card.width >= minLeft) {
       return { side, left: target.left - gap - card.width, top: alongY };
     }
-    if (side === "bottom" && bottom + gap + card.height + m <= viewport.height) {
+    if (side === "bottom" && bottom + gap + card.height <= maxBottom) {
       return { side, left: alongX, top: bottom + gap };
     }
-    if (side === "top" && target.top - gap - card.height >= m) {
+    if (side === "top" && target.top - gap - card.height >= minTop) {
       return { side, left: alongX, top: target.top - gap - card.height };
     }
   }
   // Nothing fits beside the target: use the larger free band above or below.
   const targetMiddle = target.top + target.height / 2;
-  const top = targetMiddle < viewport.height / 2
-    ? viewport.height - card.height - m
-    : m;
-  return { side: "center", left: centeredLeft, top: clamp(top, m, viewport.height - card.height - m) };
+  const top = targetMiddle < viewport.height / 2 ? maxBottom - card.height : minTop;
+  return { side: "center", left: centeredLeft, top: clamp(top, minTop, maxBottom - card.height) };
 }
 
 function nearestPoint(rect: IntroRect, point: IntroPoint): IntroPoint {

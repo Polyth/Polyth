@@ -49,7 +49,8 @@ function readPx(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function safeInsets(): { top: number; right: number; bottom: number; left: number } {
+/** The device's safe-area insets in pixels (`--safe-*`). */
+export function safeInsets(): { top: number; right: number; bottom: number; left: number } {
   if (typeof document === "undefined" || typeof window === "undefined") {
     return { top: 0, right: 0, bottom: 0, left: 0 };
   }

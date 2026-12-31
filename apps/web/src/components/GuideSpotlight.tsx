@@ -22,6 +22,7 @@ import { installGuidePlaces } from "../guidePlaces.ts";
 import { getState, setOverlay, useStore } from "../store.ts";
 import { tr } from "../i18n/index.ts";
 import { Button } from "./ui/index.ts";
+import { safeInsets } from "./ui/useAnchoredPosition.ts";
 import { useModalSurface } from "./a11y/Dialog.tsx";
 import "./ShellIntroTour.css";
 
@@ -93,7 +94,7 @@ export default function GuideSpotlight() {
     const anchor = resolveIntroAnchor(step.anchors, document, viewport);
     const target = anchor ? rectOf(anchor.getBoundingClientRect()) : null;
     const size = { width: card.offsetWidth, height: card.offsetHeight };
-    const placement = placeIntroCard(target, size, viewport, step.prefer ?? "bottom");
+    const placement = placeIntroCard(target, size, viewport, step.prefer ?? "bottom", safeInsets());
     const arrow = target ? introArrowPath({ left: placement.left, top: placement.top, ...size }, target) : null;
     const next: Layout = { target, card: placement, arrow };
     setLayout((current) => same(current, next) ? current : next);

@@ -70,6 +70,15 @@ milestones are named after what shipped.
 - On a phone, a card shows how to choose the compact or the full composer and
   arrange the buttons of each.
 
+### Fixed
+
+- On a phone, the bottom of a guide was squeezed: the buttons were tall, narrow
+  and lay on the home indicator. They now have a normal size, end above it and
+  line up with the text. With the phone on its side, the picture gets smaller
+  and the text is no longer cut off.
+- A guide's dots for the other steps, and the plain parts of its drawing, were
+  invisible unless borders were turned on.
+
 ---
 
 ## Unreleased — a long turn keeps its Stop

@@ -7889,6 +7889,16 @@ drawing is a 460 × 168 view crossed by one thread that enters and leaves at
 y = 84, so consecutive cards read as one line; the accent marks only what is
 new, and drawings carry no words. An unknown drawing or glyph is left out.
 
+The bottom of a guide card on a phone (`guideCardLayout.test.ts`). A tour is a
+bottom sheet there, so its footer ends above `--safe-bottom`; the floating cards
+(interface tour, **Show me**) carry no such gap inside, `placeIntroCard` keeps
+the whole card in the safe area instead. Footer rows share the text's side
+padding. Under a finger the buttons take the normal size: `size="sm"` would grow
+to a tap's height and stay narrow. On a short screen the picture gives up its
+height first, and the text scrolls only once the picture is gone. Quiet marks
+(waiting steps, plain lines of a drawing) draw from `--tour-mark`; a hairline
+token is transparent without borders.
+
 **Chat settings** (`settings/ChatSettingsPage.tsx`, model in
 `chatSettingsModel.ts`) read as a summary beside a live preview. *Level of
 detail* (Minimal / Balanced / Detailed) writes the look preferences together:
