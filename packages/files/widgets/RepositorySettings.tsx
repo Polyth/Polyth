@@ -8,6 +8,7 @@ import { confirmAlert } from "../../../apps/web/src/alerts.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { localDesktopBridge } from "../../../apps/web/src/desktopBridge.ts";
+import { Fold } from "../../../apps/web/src/components/settings/parts.tsx";
 import { Button, Checkbox, Menu, Notice, ResponsiveOverlay, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import "./repositories.css";
 
@@ -128,7 +129,7 @@ export default function RepositorySettings({ projectId, project, folderPicker: F
         </div>)}
       </div>
       <Button size="sm" disabled={busy || !FolderPicker} onClick={() => setChooser("add")}>{tr("filesreg.addRepository")}</Button>
-      {recent.length > 0 && <details className="files-repositories-recent"><summary>{tr("filesreg.recentRepositories")}</summary>{recent.map((row) => <Button key={row.path} size="sm" variant="ghost" disabled={busy} title={row.path} onClick={() => void discover(row.path).catch((cause) => setError(friendlyError(tr("filesreg.errInspectFolder"), cause)))}>{row.alias} · {row.path}</Button>)}</details>}
+      {recent.length > 0 && <Fold title={tr("filesreg.recentRepositories")}><div className="files-repositories-recent">{recent.map((row) => <Button key={row.path} size="sm" variant="ghost" disabled={busy} title={row.path} onClick={() => void discover(row.path).catch((cause) => setError(friendlyError(tr("filesreg.errInspectFolder"), cause)))}>{row.alias} · {row.path}</Button>)}</div></Fold>}
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => void discover(current.path).catch((cause) => setError(friendlyError(tr("filesreg.errInspectProject"), cause)))}>{tr("filesreg.findLinked")}</Button>
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}

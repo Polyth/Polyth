@@ -118,25 +118,11 @@
   color: var(--red);
 }
 
-.limit-windows-history > summary {
-  width: fit-content;
-  cursor: pointer;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  color: var(--muted);
-}
-
-.limit-windows-history > summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-control);
-}
-
-.limit-windows-history ul {
+.limit-windows-history {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
   list-style: none;
   font-size: var(--font-meta);
@@ -183,30 +169,11 @@
   gap: var(--space-1);
 }
 
-.limit-windows-time input,
-.limit-windows-range input {
-  width: 7em;
+/* As wide as its clock: a 12-hour one also shows AM or PM. */
+.limit-windows-time input {
+  width: auto;
+  min-width: 7em;
   font-variant-numeric: tabular-nums;
-}
-
-.limit-windows-days {
-  max-width: 100%;
-  flex-wrap: wrap;
-}
-
-.limit-windows-range {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2) var(--space-3);
-}
-
-.limit-windows-range label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-label);
-  color: var(--text-dim);
 }
 
 .limit-windows-meter-toggles {

@@ -309,6 +309,8 @@ export interface UiSettings {
   /** Composer target control visibility. */
   showGoals: boolean;
   showQuickActions: boolean;
+  /** Settings pages open with their Advanced part shown. */
+  advancedSettings: boolean;
   /** Pressing and holding Send keeps the message as a draft instead of sending
    *  it; off makes Send send at once (docs/dev/ui.md, "Drafts"). */
   sendHoldDraft: boolean;
@@ -437,6 +439,7 @@ export const UI_DEFAULTS: UiSettings = {
   showAutoApprove: true,
   showGoals: true,
   showQuickActions: true,
+  advancedSettings: false,
   sendHoldDraft: true,
   sendHoldDraftMs: SEND_HOLD_DEFAULT_MS,
   statusBar: "off",
@@ -673,6 +676,7 @@ export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, 
       showAutoApprove: data.showAutoApprove !== false,
       showGoals: data.showGoals !== false,
       showQuickActions: data.showQuickActions !== false,
+      advancedSettings: data.advancedSettings === true,
       sendHoldDraft: data.sendHoldDraft !== false,
       sendHoldDraftMs: parseSendHoldMs(data.sendHoldDraftMs),
       statusBar: STATUS_BAR_MODES.includes(data.statusBar as StatusBarMode)

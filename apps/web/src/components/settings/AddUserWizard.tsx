@@ -47,7 +47,7 @@ import {
   SuccessIcon,
   type LucideIcon,
 } from "../ui/icons.ts";
-import { FormField, Row, Toggle } from "./parts.tsx";
+import { Fold, FormField, Row, Toggle } from "./parts.tsx";
 import { PassphraseField } from "./UserDetail.tsx";
 import { buildGuardrails } from "./accountGuardrailsModel.ts";
 import { checkedInvitation, listInviteMethods, type InviteMethod } from "./inviteMethods.ts";
@@ -576,14 +576,13 @@ function DoneStep({ created, space, canManageMembers, bodyRef, onDone, onOpenAcc
           {link?.note ?? (link ? tr("settings.users.wizard.linkOnce", { date: until }) : tr("settings.users.wizard.passwordOnce"))}
         </p>
         {link && (
-          <details className="user-wizard-fallback">
-            <summary>{tr("settings.users.wizard.passwordInstead")}</summary>
+          <Fold title={tr("settings.users.wizard.passwordInstead")}>
             <dl className="user-wizard-credentials">
               <CredentialRow label={tr("settings.users.login")} value={created.login} mono copyLabel={tr("settings.users.wizard.copyLogin")} copied={copied === "login"} onCopy={() => copy("login", created.login)} />
               <CredentialRow label={tr("settings.users.wizard.tempPassword")} value={created.password} mono copyLabel={tr("settings.users.copyPassword")} copied={copied === "password"} onCopy={() => copy("password", created.password)} />
             </dl>
             <p className="user-wizard-note ui-meta">{tr("settings.users.wizard.passwordOnce")}</p>
-          </details>
+          </Fold>
         )}
         {linkPairing && (
           <div className="user-wizard-connect">

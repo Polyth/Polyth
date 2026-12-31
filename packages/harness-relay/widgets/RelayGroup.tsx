@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import { Badge, Button, ChevronRightIcon, DragHandleIcon, Icon, Notice, Switch, SyncIcon } from "../../../apps/web/src/components/ui/index.ts";
-import { Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import { Fold, Row, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
 import {
   refillTime,
   RelayPolicyNotice,
@@ -254,7 +254,7 @@ export function RelayCard({ host, relay, accountName }: { host: WebPackageHost; 
   const members = relay.rows.filter((row) => row.included).length;
   const route = routeMembers(relay.rows);
   const exhausted = relay.listed && view.exhaustedUntil !== undefined;
-  const optionsSummary = `${view.settings.order === "manual" ? t("order.manual") : t("order.expire")} · ${t("handover.summary", { percent: Math.round(view.settings.handoverAt * 100) })}`;
+  const optionLabels = [view.settings.order === "manual" ? t("order.manual") : t("order.expire"), t("handover.summary", { percent: Math.round(view.settings.handoverAt * 100) })];
   return <section className="pkg-harnesses-relay" aria-labelledby="pkg-harnesses-accounts-relay" data-listed={relay.listed ? "true" : "false"}>
     <header className="pkg-harnesses-relay-head">
       <span className="pkg-harnesses-relay-mark" aria-hidden="true"><Icon icon={SyncIcon} size="sm" /></span>
@@ -280,33 +280,24 @@ export function RelayCard({ host, relay, accountName }: { host: WebPackageHost; 
       : <p className="pkg-harnesses-accounts-help ui-meta" data-testid="relay-needs-two">{members === 0 ? t("pickTwo", { name: relay.name }) : t("pickOneMore", { name: relay.name })}</p>}
     {policy}
     {relay.failure && <Notice tone="error" role="alert">{relay.failure}</Notice>}
-    <details className="pkg-harnesses-relay-options">
-      <summary><span>{t("options")}</span><small>{optionsSummary}</small></summary>
-      <div className="pkg-harnesses-relay-options-body">
-        <div className="pkg-harnesses-relay-control">
-          <span className="pkg-harnesses-relay-label">{t("order")}</span>
-          <Seg label={t("order")} value={view.settings.order} disabled={relay.saving} options={[["expire-first", t("order.expire")], ["manual", t("order.manual")]]} onChange={(order) => relay.options({ order })} />
-          <span className="pkg-harnesses-accounts-help ui-meta">{relay.manual ? t("order.manualHint") : t("order.expireHint")}</span>
-        </div>
-        <div className="pkg-harnesses-relay-control">
-          <span className="pkg-harnesses-relay-label">{t("handover")}</span>
-          <Seg label={t("handover.aria")} value={view.settings.handoverAt} disabled={relay.saving} options={HANDOVER_LEVELS.map((level): [number, string] => [level, `${Math.round(level * 100)}%`])} onChange={(handoverAt) => relay.options({ handoverAt })} />
-          <span className="pkg-harnesses-accounts-help ui-meta">{t("cacheNote")}</span>
-        </div>
-        <div className="pkg-harnesses-relay-control">
-          <span className="pkg-harnesses-relay-label" id="pkg-harnesses-relay-show">{t("showHandovers")}</span>
-          <Switch checked={prefs.showHandovers} labelledBy="pkg-harnesses-relay-show" onChange={(showHandovers) => replaceRelayPrefs({ showHandovers })} />
-          <span className="pkg-harnesses-accounts-help ui-meta">{t("showHandoversHint")}</span>
-        </div>
-        {family?.editable && <div className="pkg-harnesses-relay-link">
-          <span className="pkg-harnesses-accounts-help ui-meta">{t("family.disableHint", { name: relay.name })}</span>
-          <Button size="sm" variant="ghost" disabled={relay.saving} data-testid="relay-disable" onClick={() => enable(false)}>{t("family.disable")}</Button>
-        </div>}
-        {relay.listed && <div className="pkg-harnesses-relay-link">
-          <span className="pkg-harnesses-accounts-help ui-meta">{t("settingsLink", { name: relay.name })}</span>
-          <Button size="sm" variant="ghost" iconEnd={ChevronRightIcon} onClick={() => host.navigation.openSettingsPage("harnesses", { itemId: view.id })}>{t("openSettings", { name: relay.name })}</Button>
-        </div>}
-      </div>
-    </details>
+    <Fold title={t("options")} labels={optionLabels}>
+      <Row label={t("order")} hint={relay.manual ? t("order.manualHint") : t("order.expireHint")}>
+        <Seg label={t("order")} value={view.settings.order} disabled={relay.saving} options={[["expire-first", t("order.expire")], ["manual", t("order.manual")]]} onChange={(order) => relay.options({ order })} />
+      </Row>
+      <Row label={t("handover")} hint={t("cacheNote")}>
+        <Seg label={t("handover.aria")} value={view.settings.handoverAt} disabled={relay.saving} options={HANDOVER_LEVELS.map((level): [number, string] => [level, `${Math.round(level * 100)}%`])} onChange={(handoverAt) => relay.options({ handoverAt })} />
+      </Row>
+      <Row label={t("showHandovers")} hint={t("showHandoversHint")}>
+        <Switch checked={prefs.showHandovers} label={t("showHandovers")} onChange={(showHandovers) => replaceRelayPrefs({ showHandovers })} />
+      </Row>
+      {family?.editable && <div className="pkg-harnesses-relay-link">
+        <span className="pkg-harnesses-accounts-help ui-meta">{t("family.disableHint", { name: relay.name })}</span>
+        <Button size="sm" variant="ghost" disabled={relay.saving} data-testid="relay-disable" onClick={() => enable(false)}>{t("family.disable")}</Button>
+      </div>}
+      {relay.listed && <div className="pkg-harnesses-relay-link">
+        <span className="pkg-harnesses-accounts-help ui-meta">{t("settingsLink", { name: relay.name })}</span>
+        <Button size="sm" variant="ghost" iconEnd={ChevronRightIcon} onClick={() => host.navigation.openSettingsPage("harnesses", { itemId: view.id })}>{t("openSettings", { name: relay.name })}</Button>
+      </div>}
+    </Fold>
   </section>;
 }

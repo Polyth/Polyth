@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
-import { createApiTransport, type SettingsNavigationTarget, type WebPackageHost } from "@polyth/web-sdk";
-import { EmptyState, ErrorState, FormField, PageHead, Row, Section, SettingsConflictNote } from "../../../apps/web/src/components/settings/parts.tsx";
+import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
+import { AdvancedSettings, EmptyState, ErrorState, FormField, PageHead, Row, Section, SettingsConflictNote } from "../../../apps/web/src/components/settings/parts.tsx";
 import { Badge, Button, ExternalLinkIcon, Notice, Switch, TextInput, UploadIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { GoogleAccountDto, GoogleClientConfigDto, GoogleServiceAccountLabelDto } from "../src/accounts.ts";
 import type { GoogleMessageKey } from "../src/i18n/en.ts";
@@ -51,8 +51,6 @@ const SETUP_LINKS = {
   client: "https://console.cloud.google.com/auth/clients",
 } as const;
 
-const ADVANCED_ITEMS = new Set(["google.client", "google.service"]);
-
 const isFullAccount = (account: GoogleAccountDto | GoogleServiceAccountLabelDto): account is GoogleAccountDto => "id" in account;
 
 const covers = (held: readonly GoogleCapability[], level: AccessLevel): boolean => level.capabilities.every((capability) => held.includes(capability));
@@ -87,7 +85,7 @@ export function clientFromGoogleFile(text: string, t: Translate): { clientId: st
   return { clientId: installed.client_id, clientSecret: installed.client_secret };
 }
 
-export default function GoogleSettingsPage({ host, settingsTarget }: { host: WebPackageHost; settingsTarget?: SettingsNavigationTarget }) {
+export default function GoogleSettingsPage({ host }: { host: WebPackageHost }) {
   const t = useMemo(() => createTranslate(host), [host]);
   const api = useMemo(() => createApiTransport(), []);
   const mounted = useRef(true);
@@ -100,14 +98,6 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
   const [pasted, setPasted] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [editingClient, setEditingClient] = useState(false);
-  const [advanced, setAdvanced] = useState(() => ADVANCED_ITEMS.has(settingsTarget?.itemId ?? ""));
-  // A search hit on a row behind Advanced opens it in the same render, so the
-  // row is mounted by the time the host scrolls to it.
-  const [seenTarget, setSeenTarget] = useState(settingsTarget);
-  if (settingsTarget !== seenTarget) {
-    setSeenTarget(settingsTarget);
-    if (ADVANCED_ITEMS.has(settingsTarget?.itemId ?? "")) setAdvanced(true);
-  }
 
   const load = async () => {
     try {
@@ -242,6 +232,7 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
   const builtin = client.source === "builtin";
   const signIn = () => connect({ capabilities: client.capabilities, owner: "person" });
   const remote = !onServerMachine();
+  const spaceAccounts = canManage || service.length > 0;
 
   return (
     <div className="google-settings">
@@ -321,65 +312,67 @@ export default function GoogleSettingsPage({ host, settingsTarget }: { host: Web
         {accounts.length > 0 && <p className="google-settings-muted ui-meta">{t("google.accounts.reduce")}</p>}
       </Section>
 
-      <Section
-        title={t("google.advanced.title")}
-        itemId="google.client"
-        hint={t("google.advanced.hint")}
-        action={<Button size="sm" variant="ghost" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>{advanced ? t("google.advanced.hide") : t("google.advanced.show")}</Button>}
-      >
-        {advanced && client.configured && !editingClient && (
-          <Row
-            label={t("google.advanced.appLabel")}
-            hint={builtin ? t("google.advanced.hintBundled") : client.source === "environment" ? t("google.advanced.clientIdEnvHint") : client.hasSecret ? t("google.advanced.appOwn") : t("google.advanced.appNoSecret")}
-          >
-            {builtin
-              ? <span className="set-row-value">Polyth</span>
-              : <span className="set-row-value is-mono google-settings-client" title={client.clientId}>{client.clientId?.replace(/\.apps\.googleusercontent\.com$/, "")}</span>}
-            {canManage && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditingClient(true)}>{builtin ? t("google.advanced.useOwn") : t("google.advanced.change")}</Button>}
-            {canManage && client.source === "space" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void removeClient()}>{t("google.advanced.remove")}</Button>}
-          </Row>
-        )}
-        {advanced && client.configured && editingClient && canManage && (
-          <ClientForm
-            t={t}
-            busy={busy}
-            initialId={client.source === "space" ? client.clientId ?? "" : ""}
-            keepsSecret={client.source === "space" && client.hasSecret}
-            onFile={(file) => void saveClientFile(file)}
-            onSave={(input) => void saveClient(input)}
-            onCancel={() => setEditingClient(false)}
-          />
-        )}
-      </Section>
-
-      {advanced && (canManage || service.length > 0) && (
-        <Section
-          title={t("google.service.title")}
-          itemId="google.service"
-          hint={canManage ? t("google.service.hintAdmin") : t("google.service.hintMember")}
-          action={canManage && client.configured ? <Button size="sm" variant="quiet" disabled={busy || pending} onClick={() => connect({ capabilities: client.capabilities, owner: "space" })}>{t("google.service.connect")}</Button> : undefined}
+      {(client.configured || spaceAccounts) && (
+        <AdvancedSettings
+          labels={[...(client.configured ? [t("google.advanced.appLabel")] : []), ...(spaceAccounts ? [t("google.service.title")] : [])]}
+          items={[...(client.configured ? ["google.client"] : []), "google.service"]}
         >
-          {canManage
-            ? <ServicePolicy api={api} t={t} policy={policy} hint={service.length ? undefined : t("google.service.noAccount")} />
-            : <Row label={t("google.service.agentsMayUse")} hint={service.length ? undefined : t("google.service.noAccount")}>
-              <Badge tone={policy.agentsMayUseService ? "success" : "neutral"}>{policy.agentsMayUseService ? t("google.service.allowed") : t("google.service.notAllowed")}</Badge>
-            </Row>}
-          {service.map((account, index) => isFullAccount(account) ? (
-            <AccountCard
-              key={account.id}
-              t={t}
-              account={account}
-              offered={client.capabilities}
-              canChange={canManage}
-              busy={busy}
-              pending={pending}
-              onConnect={(capabilities) => connect({ capabilities, accountId: account.id, owner: "space" })}
-              onDisconnect={() => void disconnect(account, "space")}
-            />
-          ) : (
-            <AccountCard key={`label-${index}`} t={t} account={account} offered={client.capabilities} canChange={false} busy={busy} pending={pending} />
-          ))}
-        </Section>
+          {client.configured && !editingClient && (
+            <Row
+              itemId="google.client"
+              label={t("google.advanced.appLabel")}
+              hint={builtin ? t("google.advanced.hintBundled") : client.source === "environment" ? t("google.advanced.clientIdEnvHint") : client.hasSecret ? t("google.advanced.appOwn") : t("google.advanced.appNoSecret")}
+            >
+              {builtin
+                ? <span className="set-row-value">Polyth</span>
+                : <span className="set-row-value is-mono google-settings-client" title={client.clientId}>{client.clientId?.replace(/\.apps\.googleusercontent\.com$/, "")}</span>}
+              {canManage && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditingClient(true)}>{builtin ? t("google.advanced.useOwn") : t("google.advanced.change")}</Button>}
+              {canManage && client.source === "space" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void removeClient()}>{t("google.advanced.remove")}</Button>}
+            </Row>
+          )}
+          {client.configured && editingClient && canManage && (
+            <Row layout="stacked" itemId="google.client" label={t("google.advanced.appLabel")}>
+              <ClientForm
+                t={t}
+                busy={busy}
+                initialId={client.source === "space" ? client.clientId ?? "" : ""}
+                keepsSecret={client.source === "space" && client.hasSecret}
+                onFile={(file) => void saveClientFile(file)}
+                onSave={(input) => void saveClient(input)}
+                onCancel={() => setEditingClient(false)}
+              />
+            </Row>
+          )}
+          {spaceAccounts && (
+            <Section
+              title={t("google.service.title")}
+              itemId="google.service"
+              hint={canManage ? t("google.service.hintAdmin") : t("google.service.hintMember")}
+              action={canManage && client.configured ? <Button size="sm" variant="quiet" disabled={busy || pending} onClick={() => connect({ capabilities: client.capabilities, owner: "space" })}>{t("google.service.connect")}</Button> : undefined}
+            >
+              {canManage
+                ? <ServicePolicy api={api} t={t} policy={policy} hint={service.length ? undefined : t("google.service.noAccount")} />
+                : <Row label={t("google.service.agentsMayUse")} hint={service.length ? undefined : t("google.service.noAccount")}>
+                  <Badge tone={policy.agentsMayUseService ? "success" : "neutral"}>{policy.agentsMayUseService ? t("google.service.allowed") : t("google.service.notAllowed")}</Badge>
+                </Row>}
+              {service.map((account, index) => isFullAccount(account) ? (
+                <AccountCard
+                  key={account.id}
+                  t={t}
+                  account={account}
+                  offered={client.capabilities}
+                  canChange={canManage}
+                  busy={busy}
+                  pending={pending}
+                  onConnect={(capabilities) => connect({ capabilities, accountId: account.id, owner: "space" })}
+                  onDisconnect={() => void disconnect(account, "space")}
+                />
+              ) : (
+                <AccountCard key={`label-${index}`} t={t} account={account} offered={client.capabilities} canChange={false} busy={busy} pending={pending} />
+              ))}
+            </Section>
+          )}
+        </AdvancedSettings>
       )}
     </div>
   );
@@ -459,7 +452,7 @@ function SetupGuide({ t, busy, onFile, onSave }: {
     { text: t("google.setup.step4"), action: { href: SETUP_LINKS.client, label: t("google.setup.step4Action") } },
   ];
   return (
-    <div className="google-setup">
+    <div className="google-setup" data-settings-item="google.client">
       <div className="google-setup-head">
         <strong>{t("google.setup.title")}</strong>
         <p className="google-settings-muted ui-meta">{t("google.setup.intro")}</p>

@@ -141,13 +141,13 @@ test("the settings row presents the gesture, its length and the off switch", () 
 });
 
 test("the chat settings model and search know both new rows", async () => {
-  const { CHAT_ROW_ITEMS, chatRowOfItem } = await import("../src/components/settings/chatSettingsModel.ts");
+  const { CHAT_ADVANCED_ITEMS, CHAT_ROW_ITEMS, chatRowOfItem } = await import("../src/components/settings/chatSettingsModel.ts");
   assert.equal(chatRowOfItem("chat.sendHoldDraft"), "send");
   assert.equal(chatRowOfItem("chat.sendHoldDuration"), "send");
   assert.ok(CHAT_ROW_ITEMS.send.includes("chat.sendHoldDraft"));
   assert.ok(CHAT_ROW_ITEMS.send.includes("chat.sendHoldDuration"));
   // Temporary row: the Send press trace is copied from here (sendPress.ts).
-  assert.equal(chatRowOfItem("chat.sendDiagnostics"), "send");
+  assert.ok(CHAT_ADVANCED_ITEMS.includes("chat.sendDiagnostics"));
   assert.equal(UI_DEFAULTS.sendHoldDraft, true);
   assert.equal(UI_DEFAULTS.sendHoldDraftMs, SEND_HOLD_DEFAULT_MS);
 });

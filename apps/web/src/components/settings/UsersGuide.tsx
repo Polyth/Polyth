@@ -6,6 +6,7 @@ import { useId } from "react";
 import type { SpaceRole } from "@polyth/contracts";
 import { Button, Icon, IconButton } from "../ui/index.ts";
 import { AddIcon, CloseIcon, KeyIcon, LockIcon, SendIcon, ShieldIcon, type LucideIcon } from "../ui/icons.ts";
+import { Fold } from "./parts.tsx";
 import { roleText } from "./usersModel.ts";
 import { tr, type TranslationKey } from "../../i18n/index.ts";
 
@@ -44,8 +45,7 @@ export default function UsersGuide({ space, onAdd, onClose }: {
           </li>
         ))}
       </ol>
-      <details className="users-guide-roles">
-        <summary>{space ? tr("settings.users.guide.rolesTitle", { space }) : tr("settings.users.guide.rolesTitleNoSpace")}</summary>
+      <Fold title={space ? tr("settings.users.guide.rolesTitle", { space }) : tr("settings.users.guide.rolesTitleNoSpace")}>
         <dl>
           {ROLES.map((role) => {
             const text = roleText(role);
@@ -61,7 +61,7 @@ export default function UsersGuide({ space, onAdd, onClose }: {
             <dd>{tr("settings.users.protectedModeHint")}</dd>
           </div>
         </dl>
-      </details>
+      </Fold>
       {onAdd && (
         <div className="users-guide-foot">
           <Button variant="primary" iconStart={AddIcon} onClick={onAdd}>{tr("settings.users.addUser")}</Button>

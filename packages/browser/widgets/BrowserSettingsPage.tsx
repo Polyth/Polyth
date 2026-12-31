@@ -3,9 +3,10 @@ import { api, sessionFetch, type BrowserVaultFillApprovalDto } from "@polyth/ses
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
 import {
-  defineSettingsDocument, EmptyState, PageHead, Row, Section, Seg, SettingsConflictNote, Toggle, useSettingsDocument,
+  defineSettingsDocument, EmptyState, ItemList, ItemRow, PageHead, Row, Section, Seg, SettingsConflictNote, Toggle, useSettingsDocument,
   type SettingsSnapshot,
 } from "../../../apps/web/src/components/settings/parts.tsx";
+import { Icon, KeyIcon, Notice } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useStore } from "../../../apps/web/src/store.ts";
 import { getBrowserVisibility, setBrowserVisibility, subscribeBrowserVisibility, type BrowserVisibilityMode } from "./browserVisibility.ts";
@@ -37,13 +38,8 @@ const autoApproveDocument = defineSettingsDocument<AutoApprove>({
   labels: () => ({ enabled: tr("browser.settings.agentAutoApprove") }),
 });
 
-function approvalHost(origin: string): string {
-  try {
-    return new URL(origin).host || origin;
-  } catch {
-    return origin;
-  }
-}
+/** The site a password may be filled on: the scheme is named unless it is https. */
+const approvalSite = (origin: string): string => origin.replace(/^https:\/\//, "");
 
 export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) {
   const { Button } = host.ui.components;
@@ -92,7 +88,7 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
 
   return (
     <div className="browser-settings-page">
-      <PageHead title={translate("previewview.browser")} blurb={translate("browser.settings.blurb")} />
+      <PageHead blurb={translate("browser.settings.blurb")} />
       <Section title={translate("browser.settings.agentSection")}>
         <Row
           label={translate("browser.settings.agentAutoApprove")}
@@ -107,7 +103,7 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
           />
         </Row>
         {autoApprove.phase === "error"
-          ? <p className="browser-settings-error" role="alert">{host.errors.friendly(translate("browser.settings.agentAutoApprove"), autoApprove.loadFailure)}</p>
+          ? <Notice tone="error" role="alert">{host.errors.friendly(translate("browser.settings.agentAutoApprove"), autoApprove.loadFailure)}</Notice>
           : null}
         <SettingsConflictNote conflicts={autoApprove.conflicts} onResolve={autoApprove.resolve} />
         <Row
@@ -135,7 +131,6 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
             <Button
               size="sm"
               variant="ghost"
-              className="browser-settings-clear"
               busy={vaultApprovalsBusy}
               disabled={vaultApprovalsBusy}
               onClick={() => { void clearApprovals(); }}
@@ -145,24 +140,20 @@ export default function BrowserSettingsPage({ host }: { host: WebPackageHost }) 
           )
           : undefined}
       >
-        {vaultApprovalsError ? <p className="browser-settings-error" role="alert">{vaultApprovalsError}</p> : null}
+        {vaultApprovalsError ? <Notice tone="error" role="alert">{vaultApprovalsError}</Notice> : null}
         {vaultApprovals.length === 0
           ? <EmptyState compact icon="key" title={translate("browser.settings.vaultFillApprovalsNone")} body={translate("browser.settings.vaultFillApprovalsNoneHint")} />
           : (
-            <ul className="browser-approval-list">
+            <ItemList>
               {vaultApprovals.map((approval) => (
-                <li
-                  className="browser-approval-row"
+                <ItemRow
                   key={`${approval.projectId}:${approval.handle}:${approval.origin}`}
-                  title={`${approval.projectId} · ${approval.origin}`}
-                >
-                  <span className="browser-approval-site">{approvalHost(approval.origin)}</span>
-                  <span className="browser-approval-meta">
-                    {translate("browser.settings.vaultFillApprovalMeta", { handle: approval.handle, project: projectName(approval.projectId) })}
-                  </span>
-                </li>
+                  icon={<Icon icon={KeyIcon} size="md" />}
+                  title={approvalSite(approval.origin)}
+                  description={translate("browser.settings.vaultFillApprovalMeta", { handle: approval.handle, project: projectName(approval.projectId) })}
+                />
               ))}
-            </ul>
+            </ItemList>
           )}
       </Section>
     </div>

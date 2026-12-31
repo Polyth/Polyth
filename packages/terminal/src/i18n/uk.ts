@@ -100,7 +100,6 @@ export const uk: TerminalMessages = {
   "terminalview.zoomReset": "Скинути розмір тексту",
   "terminalsettings.title": "Термінал",
   "terminalsettings.blurb": "Виберіть, яку оболонку запускають нові термінали.",
-  "terminalsettings.shellSection": "Оболонка",
   "terminalsettings.shell": "Оболонка",
   "terminalsettings.shellHint": "«Авто» використовує вашу оболонку входу. Діє для нових локальних терміналів; відкриті термінали зберігають свою оболонку, а SSH-проєкти використовують оболонку віддаленого облікового запису.",
   "terminalsettings.auto": "Авто",

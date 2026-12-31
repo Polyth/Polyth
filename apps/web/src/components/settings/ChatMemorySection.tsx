@@ -1,4 +1,3 @@
-import { useId } from "react";
 import {
   COMPACTION_CUSTOM_MAX_PERCENT,
   COMPACTION_CUSTOM_MIN_PERCENT,
@@ -12,7 +11,7 @@ import { fmtTokens } from "../../format.ts";
 import { tr } from "../../i18n/index.ts";
 import { updateSettings, useStore } from "../../store.ts";
 import { Badge } from "../ui/index.ts";
-import { Section } from "./parts.tsx";
+import { ChoiceList, Row, Section, SizeStepper } from "./parts.tsx";
 import "./ChatMemorySection.css";
 
 const CUSTOM_DEFAULT_PERCENT = 75;
@@ -24,85 +23,85 @@ const RESERVE_EXAMPLES = [
   { tokens: 1_000_000, label: "chatmemory.exampleLarge" },
 ] as const;
 
+type Preference = { mode: CompactionMode; percent?: number };
+
+const ownLevel = (preference: Preference): number =>
+  (preference.mode === "custom" ? preference.percent : undefined) ?? CUSTOM_DEFAULT_PERCENT;
+
+/** A level of one's own, named with the level it stands at. */
+export const ownLevelLabel = (preference: Preference): string =>
+  tr("chatmemory.settingsCustom", { percent: `${ownLevel(preference)}%` });
+
 /** A person's default for when their chats are compacted. Each choice carries a
  *  small picture of where on the bar it acts, so the difference shows before
- *  the description is read. Tokens stay inside "For advanced users". */
+ *  the description is read. A level of one's own is set in the page's Advanced
+ *  group; while it is in force it is listed here as the choice it is. */
 export default function ChatMemorySection() {
   const preference = useStore((s) => s.settings.compactionDefault);
-  const name = useId();
-  const choose = (mode: Exclude<CompactionMode, "custom">) => updateSettings({ compactionDefault: { mode } });
-  const custom = preference.mode === "custom" ? preference.percent ?? CUSTOM_DEFAULT_PERCENT : CUSTOM_DEFAULT_PERCENT;
-  const options = [
-    {
-      mode: "earlier" as const,
-      label: tr("chatmemory.settingsEarlier"),
-      hint: tr("chatmemory.settingsEarlierHint", { percent: `${COMPACTION_EARLIER_PERCENT}%` }),
-      mark: COMPACTION_EARLIER_PERCENT,
-    },
-    {
-      mode: "auto" as const,
-      label: tr("chatmemory.settingsAuto"),
-      hint: tr("chatmemory.settingsAutoHint"),
-      mark: AUTO_PICTURE_PERCENT,
-      recommended: true,
-    },
-    {
-      mode: "manual" as const,
-      label: tr("chatmemory.settingsManual"),
-      hint: tr("chatmemory.settingsManualHint", { percent: `${COMPACTION_REMINDER_PERCENT}%` }),
-      mark: COMPACTION_REMINDER_PERCENT,
-      reminder: true,
-    },
-  ];
+  const picture = (percent: number, reminder = false) => (
+    <span className="chat-memory-picture" aria-hidden="true">
+      <i data-reminder={reminder ? "true" : undefined} style={{ insetInlineStart: `${percent}%` }} />
+    </span>
+  );
   return (
     <Section title={tr("chatmemory.settingsTitle")} hint={tr("chatmemory.settingsHint")} itemId="sessions.chatMemory">
-      <div className="chat-memory-options" role="radiogroup" aria-label={tr("chatmemory.settingsTitle")}>
-        {options.map((option) => (
-          <label key={option.mode} className="chat-memory-option" data-selected={preference.mode === option.mode ? "true" : undefined}>
-            <input
-              type="radio"
-              name={name}
-              checked={preference.mode === option.mode}
-              onChange={() => choose(option.mode)}
-            />
-            <span className="chat-memory-option-copy">
-              <span className="chat-memory-option-label">
-                {option.label}
-                {option.recommended && <Badge tone="accent">{tr("chatmemory.settingsRecommended")}</Badge>}
-              </span>
-              <span className="chat-memory-option-hint ui-meta">{option.hint}</span>
-            </span>
-            <span className="chat-memory-option-picture" aria-hidden="true">
-              <i data-reminder={option.reminder ? "true" : undefined} style={{ insetInlineStart: `${option.mark}%` }} />
-            </span>
-          </label>
-        ))}
-      </div>
+      <ChoiceList<CompactionMode>
+        label={tr("chatmemory.settingsTitle")}
+        value={preference.mode}
+        onChange={(mode) => { if (mode !== "custom") updateSettings({ compactionDefault: { mode } }); }}
+        options={[
+          {
+            value: "earlier",
+            label: tr("chatmemory.settingsEarlier"),
+            hint: tr("chatmemory.settingsEarlierHint", { percent: `${COMPACTION_EARLIER_PERCENT}%` }),
+            picture: picture(COMPACTION_EARLIER_PERCENT),
+          },
+          {
+            value: "auto",
+            label: <>{tr("chatmemory.settingsAuto")}<Badge tone="accent">{tr("chatmemory.settingsRecommended")}</Badge></>,
+            hint: tr("chatmemory.settingsAutoHint"),
+            picture: picture(AUTO_PICTURE_PERCENT),
+          },
+          {
+            value: "manual",
+            label: tr("chatmemory.settingsManual"),
+            hint: tr("chatmemory.settingsManualHint", { percent: `${COMPACTION_REMINDER_PERCENT}%` }),
+            picture: picture(COMPACTION_REMINDER_PERCENT, true),
+          },
+          ...(preference.mode === "custom" ? [{
+            value: preference.mode,
+            label: ownLevelLabel(preference),
+            picture: picture(ownLevel(preference)),
+          }] : []),
+        ]}
+      />
       <p className="chat-memory-note ui-meta">{tr("chatmemory.settingsScope")}</p>
-      <details className="chat-memory-advanced" open={preference.mode === "custom" || undefined}>
-        <summary>{tr("chatmemory.settingsAdvanced")}</summary>
-        <label className="chat-memory-custom">
-          <span>{tr("chatmemory.settingsCustom", { percent: `${custom}%` })}</span>
-          <input
-            type="range"
-            min={COMPACTION_CUSTOM_MIN_PERCENT}
-            max={COMPACTION_CUSTOM_MAX_PERCENT}
-            step={COMPACTION_CUSTOM_STEP_PERCENT}
-            value={custom}
-            aria-valuetext={`${custom}%`}
-            onChange={(event) => updateSettings({ compactionDefault: { mode: "custom", percent: Number(event.target.value) } })}
-          />
-        </label>
-        <p className="chat-memory-note ui-meta">{tr("chatmemory.settingsReserve")}</p>
-        <dl className="chat-memory-examples">
-          {RESERVE_EXAMPLES.map((example) => (
-            <div key={example.tokens}>
-              <dt>{tr(example.label, { tokens: fmtTokens(example.tokens) })}</dt>
-              <dd>{Math.round(((compactionLatestTokens(example.tokens) ?? 0) / example.tokens) * 100)}%</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
     </Section>
+  );
+}
+
+/** The exact level, for people who count tokens. Setting it chooses it. */
+export function ChatMemoryOwnLevel() {
+  const preference = useStore((s) => s.settings.compactionDefault);
+  const percent = ownLevel(preference);
+  const label = ownLevelLabel(preference);
+  return (
+    <Row
+      label={label}
+      hint={<>
+        {tr("chatmemory.settingsReserve")}{" "}
+        {RESERVE_EXAMPLES.map((example) => `${tr(example.label, { tokens: fmtTokens(example.tokens) })}: ${Math.round(((compactionLatestTokens(example.tokens) ?? 0) / example.tokens) * 100)}%`).join(" · ")}
+      </>}
+    >
+      <SizeStepper
+        value={percent}
+        min={COMPACTION_CUSTOM_MIN_PERCENT}
+        max={COMPACTION_CUSTOM_MAX_PERCENT}
+        step={COMPACTION_CUSTOM_STEP_PERCENT}
+        label={label}
+        unit="%"
+        onChange={(next) => updateSettings({ compactionDefault: { mode: "custom", percent: next } })}
+      />
+    </Row>
   );
 }

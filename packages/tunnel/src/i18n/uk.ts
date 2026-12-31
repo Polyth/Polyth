@@ -129,7 +129,6 @@ export const uk: TunnelMessages = {
   "tunnel.watch.expired": "Цей код більше не діє.",
   "tunnel.watch.noAddress": "Сам годинник дістається лише до сервера з публічною адресою HTTPS, а в цього її немає. Через спарений iPhone він усе одно працює.",
 
-  "tunnel.advanced.summary": "Додатково",
   "tunnel.advanced.refreshStatus": "Оновити стан",
   "tunnel.advanced.fingerprint": "Відбиток",
   "tunnel.advanced.fingerprintHint": "Збігається з відбитком, який ваш пристрій показує після спарювання.",

@@ -129,7 +129,6 @@ export const ar: TunnelMessages = {
   "tunnel.watch.expired": "لم يعد هذا الرمز صالحًا.",
   "tunnel.watch.noAddress": "لا تصل الساعة بنفسها إلا إلى خادم له عنوان HTTPS عام، وهذا الخادم ليس له عنوان. وما زالت تعمل عبر iPhone المقترن.",
 
-  "tunnel.advanced.summary": "متقدم",
   "tunnel.advanced.refreshStatus": "تحديث الحالة",
   "tunnel.advanced.fingerprint": "البصمة",
   "tunnel.advanced.fingerprintHint": "تطابق البصمة التي يعرضها جهازك بعد الاقتران.",

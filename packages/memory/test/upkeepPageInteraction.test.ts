@@ -83,7 +83,13 @@ const choose = async (select: HTMLSelectElement, value: string) => {
   });
 };
 const sectionOf = (page: Awaited<ReturnType<typeof mount>>, heading: string) =>
-  page.$$("section.memory-section").find((section) => section.querySelector("h3")?.textContent === heading)!;
+  page.$$("section.settings-section").find((section) => section.querySelector("h3")?.textContent === heading)!;
+/** Open the page's Advanced group and give it back. */
+const advanced = async (page: Awaited<ReturnType<typeof mount>>) => {
+  const group = page.$$(".settings-fold.is-section")[0]!;
+  await act(async () => { group.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
+  return group;
+};
 const select = (section: Element, label: string) => section.querySelector(`select[aria-label="${label}"]`) as unknown as HTMLSelectElement | null;
 
 test("projects: memory off last, then most notes; a row says how big it is and when it was tidied, and opens the project's Memory page", async () => {
@@ -129,10 +135,12 @@ test("rules: No schedule is one of the choices; a schedule saves with the browse
     await choose(select(section, "How often")!, "weekly");
     await settle(300);
     assert.ok(select(section, "Day"));
-    await choose(select(section, "Also tidy when there are more notes than")!, "250");
+    assert.equal(select(page.host as unknown as Element, "Also tidy when there are more notes than"), null, "the limits wait in Advanced");
+    const limits = await advanced(page);
+    await choose(select(limits, "Also tidy when there are more notes than")!, "250");
     await settle(300);
     assert.equal(rules.settings.maxNotes, 250);
-    assert.equal([...section.querySelectorAll("h4")].some((heading) => /model/i.test(heading.textContent ?? "")), false, "the model's help is each project's own choice");
+    assert.equal([...page.host.querySelectorAll("h4")].some((heading) => /model/i.test(heading.textContent ?? "")), false, "the model's help is each project's own choice");
   } finally { await page.unmount(); }
 });
 
@@ -140,8 +148,8 @@ test("my personal notes: one switch that tidies them by the same rules", async (
   const page = await mount();
   try {
     const section = sectionOf(page, "Tidying");
-    const heading = [...section.querySelectorAll("h4")].find((item) => item.textContent === "My personal notes");
-    assert.ok(heading, "a group of the rules, not a second copy of them");
+    const row = section.querySelector('[data-settings-item="memory.upkeep.personal"]');
+    assert.equal(row?.querySelector(".set-row-label")?.textContent, "My personal notes", "a row of the rules, not a second copy of them");
     assert.equal(section.textContent?.includes("12 notes"), false, "nothing to report before they are included");
     const toggles = [...section.querySelectorAll("[role=switch], input[type=checkbox]")] as unknown as HTMLElement[];
     await act(async () => { toggles.at(-1)!.click(); });

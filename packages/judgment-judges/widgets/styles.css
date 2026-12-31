@@ -133,16 +133,12 @@ html[dir="rtl"] .judges-glance-arrow { display: inline-block; transform: scaleX(
 .judges-action-controls { display: grid; gap: var(--space-2); min-width: 0; }
 .judges-action { display: grid; gap: var(--space-2); min-width: 0; }
 .judges-action > .seg, .judges-action > .judges-message { margin-inline-start: calc(var(--control-h-sm) * 0.75); }
-.judges-action > .seg { justify-self: start; }
 .judges-message { display: grid; gap: var(--space-2); min-width: 0; }
 .judges-message > .ui-select { justify-self: start; }
 .judges-message .ui-textarea { min-height: calc(var(--control-h) * 1.5); field-sizing: content; }
 .judges-routes { display: grid; gap: var(--space-2); min-width: 0; }
-/* The shared check group aligns to a row's control column; here it is the whole field. */
-.judges-routes .settings-check-group { justify-content: start; }
 .judges-route-name { font-family: var(--mono); font-size: var(--font-meta); overflow-wrap: anywhere; }
 /* "More settings": closed rows show their current value; an open row's setting sits under it. */
-.judges-more .settings-disclosure-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .judges-more .settings-disclosure-body > .judges-options { padding-block: var(--space-1) var(--space-2); }
 .judges-try { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 

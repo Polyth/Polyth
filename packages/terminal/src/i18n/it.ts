@@ -100,7 +100,6 @@ export const it: TerminalMessages = {
   "terminalview.zoomReset": "Ripristina dimensione testo",
   "terminalsettings.title": "Terminale",
   "terminalsettings.blurb": "Scegli quale shell avviano i nuovi terminali.",
-  "terminalsettings.shellSection": "Shell",
   "terminalsettings.shell": "Shell",
   "terminalsettings.shellHint": "Automatico usa la tua shell di login. Vale per i nuovi terminali locali; i terminali aperti mantengono la loro shell e i progetti SSH usano la shell dell'account remoto.",
   "terminalsettings.auto": "Automatico",

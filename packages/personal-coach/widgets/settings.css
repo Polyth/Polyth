@@ -1,55 +1,6 @@
-.personal-coach-settings {
-  display: grid;
-  min-inline-size: 0;
-}
-
-.personal-coach-settings .coach-settings-head {
-  display: grid;
-  gap: var(--space-1);
-  padding-block-end: var(--space-2);
-}
-
-.personal-coach-settings .coach-settings-head h2 {
-  font-size: var(--font-heading);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-.personal-coach-settings .coach-settings-head p {
-  max-inline-size: 68ch;
-  color: var(--text-dim);
-  line-height: 1.55;
-}
-
-/* Dialog is host-owned and may render through a portal, outside the settings
- * subtree. These deliberately package-prefixed classes remain narrow enough to
- * style the confirmation without depending on the host's private DOM. */
-.coach-settings-confirm {
-  display: grid;
-  gap: var(--space-4);
-  max-inline-size: 56ch;
-}
-
-.coach-settings-confirm p {
-  color: var(--text-dim);
-  line-height: 1.55;
-}
-
-.coach-settings-confirm-actions {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-
-.personal-coach-settings :where(.coach-settings-reset) { color: var(--red); }
-.personal-coach-settings :where(.coach-settings-reminders) { display: grid; gap: var(--space-2); padding-block: var(--space-5); border-block-end: 1px solid var(--border); }
-.personal-coach-settings :where(.coach-settings-reminders h3) { margin: 0; font-size: var(--font-label); font-weight: 600; }
-.personal-coach-settings :where(.coach-settings-reminders .set-row-hint) { margin: 0; }
-.personal-coach-settings :where(.coach-rematch) { display: grid; gap: var(--space-3); padding-block: var(--space-5); border-block-end: 1px solid var(--border); }
-.personal-coach-settings :where(.coach-rematch p) { margin: 0; }
-.personal-coach-settings :where(.coach-rematch-row) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.personal-coach-settings { min-inline-size: 0; }
+.personal-coach-settings :where(.coach-rem) { padding-block-start: var(--space-2); }
+.personal-coach-settings :where(.coach-rematch-offer, .coach-settings-note) { padding-block-start: var(--space-4); }
 .personal-coach-settings :where(.coach-rematch-offer) { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .personal-coach-settings :where(.coach-rematch-qr) { inline-size: 13rem; block-size: 13rem; }
 .personal-coach-settings :where(.coach-rematch-ways) { display: grid; align-content: start; gap: var(--space-3); flex: 1 1 14rem; min-inline-size: 0; }

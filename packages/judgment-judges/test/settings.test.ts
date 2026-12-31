@@ -338,7 +338,7 @@ test("a judge that got no answer says why, and its editor names the model that a
     assert.match(view.container.querySelector(".judges-row .settings-list-meta")?.textContent ?? "", /No answer/);
     await act(async () => { opener(view.container, "Edit Scope creep")!.click(); await pause(); });
     // A closed row already names the model; opening it shows the picker.
-    assert.match(view.container.querySelector(".judges-more")?.textContent ?? "", /Answered bycodex · openai\/gpt-x/);
+    assert.match(view.container.querySelector(".judges-more")?.textContent ?? "", /Answered bycodex\s· openai\/gpt-x/);
     await disclose(view.container, "Answered by");
     const answeredBy = view.container.querySelector('.judges-editor [aria-label="Answered by"]');
     assert.ok(answeredBy, "the editor shows who answers");

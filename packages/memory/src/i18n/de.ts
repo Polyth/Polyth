@@ -212,7 +212,6 @@ export const de: MemoryMessages = {
   "memory.upkeep.followsHint": "Es gelten die allgemeinen Regeln aus Einstellungen → Gedächtnis.",
   "memory.upkeep.ownHint": "Die allgemeinen Regeln aus Einstellungen → Gedächtnis gelten hier nicht.",
   "memory.upkeep.openRules": "Allgemeine Regeln öffnen",
-  "memory.upkeep.personalInclude": "Diese Notizen nach diesen Regeln aufräumen",
   "memory.overview.rules": "Aufräumen",
   "memory.overview.rulesCopy": "Polyth hält das Projektgedächtnis von selbst in Ordnung: Es führt Wiederholungen zusammen und verschiebt veraltete Notizen ins Archiv. Notizen, die Sie geschrieben oder angeheftet haben, bleiben, wie sie sind. Diese Regeln gelten in jedem Projekt ohne eigene Regeln.",
   "memory.overview.ownRules": "eigene Regeln",

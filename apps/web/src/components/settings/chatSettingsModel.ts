@@ -92,7 +92,7 @@ export function chatDetailLevelOf(prefs: ChatDetailPrefs): ChatDetailLevel | nul
 export const CHAT_ROW_ITEMS = {
   steps: ["chat.actionBlocks", "chat.activityStyle"],
   thinking: ["chat.thinking"],
-  send: ["chat.sendOnEnter", "chat.mobileSendShortcut", "chat.sendHoldDraft", "chat.sendHoldDuration", "chat.sendDiagnostics"],
+  send: ["chat.sendOnEnter", "chat.mobileSendShortcut", "chat.sendHoldDraft", "chat.sendHoldDuration"],
   followUp: ["chat.followUp", "chat.sendMenuSide"],
   paste: ["chat.largePaste"],
   imageSize: ["chat.imageSize"],
@@ -104,20 +104,16 @@ export const CHAT_ROW_ITEMS = {
 } as const;
 export type ChatRowId = keyof typeof CHAT_ROW_ITEMS;
 
-/** Settings behind the page's "More options". */
-export const CHAT_MORE_ITEMS: readonly string[] = ["chat.copyFormat", "chat.promptHistory", "chat.promptHistoryLimit", "chat.activityDetails"];
+/** Settings in the page's Advanced group. */
+export const CHAT_ADVANCED_ITEMS: readonly string[] = ["chat.copyFormat", "chat.promptHistory", "chat.promptHistoryLimit", "chat.activityDetails", "chat.sendDiagnostics"];
 
-/** Always on the page: never behind a row or "More options". */
+/** Always on the page: never behind a row or in Advanced. */
 export const CHAT_ALWAYS_VISIBLE_ITEMS: readonly string[] = ["chat.detailLevel", "chat.width", "chat.collapseLongPrompts"];
 
 export function chatRowOfItem(itemId: string | undefined): ChatRowId | null {
   if (!itemId) return null;
   const rows = Object.keys(CHAT_ROW_ITEMS) as ChatRowId[];
   return rows.find((row) => (CHAT_ROW_ITEMS[row] as readonly string[]).includes(itemId)) ?? null;
-}
-
-export function chatItemInMore(itemId: string | undefined): boolean {
-  return itemId !== undefined && CHAT_MORE_ITEMS.includes(itemId);
 }
 
 export type ChatPreviewPart = "header" | "user" | "steps" | "thinking" | "answer" | "replies" | "composer" | "send" | "rail";

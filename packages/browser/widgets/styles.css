@@ -252,37 +252,6 @@ font-weight: 650; white-space: nowrap;
 .browser-current-action {
   overflow: hidden; text-overflow: ellipsis;
 }
-.browser-settings-error {
-  margin: 0;
-  padding: var(--space-1) 0;
-  color: var(--red);
-  font-size: var(--font-meta);
-}
-.browser-approval-list {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.browser-approval-row {
-  display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; align-items: baseline;
-  min-width: 0;
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-control);
-  background: var(--sunken);
-}
-.browser-approval-site {
-  min-width: 0;
-  color: var(--text);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.browser-approval-meta {
-  min-width: 0;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  overflow-wrap: anywhere;
-}
 .browser-live-dot {
   width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--faint);
 }

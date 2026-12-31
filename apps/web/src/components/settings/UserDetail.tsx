@@ -58,6 +58,7 @@ import {
   CheckGroup,
   EmptyState,
   ErrorState,
+  Fold,
   FormField,
   NumberField,
   ReadonlyRow,
@@ -661,8 +662,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                           onChange={(next) => updateGuard({ extra: [...next, ...guardDraft.extra.filter(isRiskyGrant)] })}
                         />
                         {RISKY_EXTRAS.length > 0 && (
-                          <details className="guardrails-advanced" open={guardDraft.extra.some(isRiskyGrant) || undefined}>
-                            <summary>{tr("settings.users.advancedPermissions")}</summary>
+                          <Fold title={tr("settings.users.advancedPermissions")} defaultOpen={guardDraft.extra.some(isRiskyGrant)}>
                             {RISKY_EXTRAS.map((capability) => {
                               const text = grantLabel(capability);
                               return (
@@ -676,7 +676,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                                 />
                               );
                             })}
-                          </details>
+                          </Fold>
                         )}
                       </div>
                     </Row>

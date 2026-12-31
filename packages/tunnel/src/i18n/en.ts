@@ -131,7 +131,6 @@ export const en = {
   "tunnel.watch.expired": "This code no longer works.",
   "tunnel.watch.noAddress": "A watch reaches a server by itself only at a public HTTPS address, and this server has none. It still works through the paired iPhone.",
 
-  "tunnel.advanced.summary": "Advanced",
   "tunnel.advanced.refreshStatus": "Refresh status",
   "tunnel.advanced.fingerprint": "Fingerprint",
   "tunnel.advanced.fingerprintHint": "Matches the fingerprint your device shows after pairing.",

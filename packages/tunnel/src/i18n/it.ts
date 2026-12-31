@@ -129,7 +129,6 @@ export const it: TunnelMessages = {
   "tunnel.watch.expired": "Questo codice non è più valido.",
   "tunnel.watch.noAddress": "Da solo un orologio raggiunge un server solo a un indirizzo HTTPS pubblico, e questo non ne ha. Funziona comunque tramite l’iPhone associato.",
 
-  "tunnel.advanced.summary": "Avanzate",
   "tunnel.advanced.refreshStatus": "Aggiorna stato",
   "tunnel.advanced.fingerprint": "Impronta",
   "tunnel.advanced.fingerprintHint": "Corrisponde all’impronta che il dispositivo mostra dopo l’associazione.",

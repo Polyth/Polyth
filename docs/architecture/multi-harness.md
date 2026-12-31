@@ -1113,7 +1113,9 @@ Polyth owns MCP desired state in each Space's storage. `server/src/mcp.ts` is
 the configuration owner; the `harness-runtime` package owns Settings → MCP and
 the portable `polyth_mcp` tool. The browser-safe installation, inspection and
 service contracts are exported from `@polyth/contracts/capability-installations`.
-No provider configuration file becomes the product authority.
+No provider configuration file becomes the product authority. A harness's own
+MCP section (OpenCode's, in Harnesses) only lists the servers it gets and leads
+to Settings → MCP; it edits nothing.
 
 Settings defaults to the current project and uses the shared searchable
 `ProjectPicker`, restricted to that Space's projects. The choice is local to MCP

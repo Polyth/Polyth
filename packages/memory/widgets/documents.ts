@@ -111,7 +111,7 @@ export function personalUpkeepSpec(onView: (view: MemoryUpkeepView) => void, t: 
     id: "memory.upkeep.personal",
     load: async () => record(await explained(t, personalUpkeepApi.view())),
     save: async (value, revision) => record(await explained(t, personalUpkeepApi.update(String(revision), value))),
-    labels: () => ({ included: t("memory.upkeep.personalInclude") }),
+    labels: () => ({ included: t("memory.upkeep.personalHeading") }),
   };
 }
 

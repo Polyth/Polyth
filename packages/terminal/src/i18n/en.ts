@@ -102,7 +102,6 @@ export const en = {
   "terminalview.zoomReset": "Reset text size",
   "terminalsettings.title": "Terminal",
   "terminalsettings.blurb": "Choose which shell new terminals start.",
-  "terminalsettings.shellSection": "Shell",
   "terminalsettings.shell": "Shell",
   "terminalsettings.shellHint": "Auto uses your login shell. Applies to new local terminals; open terminals keep their shell and SSH projects use the remote account's shell.",
   "terminalsettings.auto": "Auto",

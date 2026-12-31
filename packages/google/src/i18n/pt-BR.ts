@@ -79,10 +79,6 @@ export const ptBR: GoogleMessages = {
   "google.service.allowed": "Permitido",
   "google.service.notAllowed": "Não permitido",
 
-  "google.advanced.title": "Avançado",
-  "google.advanced.hint": "O app do Google que este Space usa e as contas compartilhadas do Space.",
-  "google.advanced.show": "Mostrar",
-  "google.advanced.hide": "Ocultar",
   "google.advanced.hintBundled": "O app do Polyth cobre sua agenda, o envio de e-mails e os arquivos do Drive que os agentes criam. Para os agentes lerem e-mails ou todo o Drive, use seu próprio app do Google.",
   "google.advanced.useOwn": "Usar seu próprio app do Google",
   "google.advanced.change": "Alterar",

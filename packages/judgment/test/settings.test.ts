@@ -55,6 +55,7 @@ test("settings discard a stale project load and save canonical config without a 
     await act(async () => { resolveA(json(snapshot(true))); await pause(); });
     const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement;
     assert.equal(toggle.getAttribute("aria-checked"), "false");
+    await act(async () => { container.querySelector<HTMLButtonElement>(".settings-fold.is-section .settings-fold-toggle")!.click(); });
     assert.equal(container.textContent?.includes("Dedicated Judgment engine"), true);
     assert.equal(container.querySelectorAll('[aria-label="Judgment engine"]').length, 0, "the only engine is informational");
     await act(async () => { toggle.click(); await settle(); });
@@ -225,7 +226,7 @@ test("a long-evidence use warns only when the route it would use runs locally", 
     assert.match(card(container, "Review verdict").textContent ?? "", /Needs a hosted model/);
     assert.match(card(container, "Completion check").textContent ?? "", /Fits local model/);
     const toggle = card(container, "Review verdict").querySelector("[aria-expanded]") as HTMLButtonElement;
-    assert.equal(toggle.getAttribute("aria-label"), "Review verdict options", "each disclosure names its use");
+    assert.equal(toggle.querySelector(".sr-only")?.textContent, "Review verdict options", "each disclosure names its use");
   } finally { await unmount(); }
 });
 

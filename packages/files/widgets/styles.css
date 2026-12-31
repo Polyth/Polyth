@@ -53,7 +53,6 @@ width: clamp(100px, 24%, 180px); min-width: 0;
 .files-repository-branch,
 .files-repository-changes { color: var(--faint); font: 400 var(--font-meta)/var(--font-meta-lh) var(--ui-font-family); margin-inline-start: auto; }
 .files-repository-changes { color: var(--amber); margin-inline-start: 0; }
-.files-repository-picker { display: none; padding: 0 0 var(--space-1); }
 .files-search-field {
   position: relative; flex: 1; min-width: 0; display: flex; align-items: center;
 }
@@ -65,7 +64,6 @@ width: clamp(100px, 24%, 180px); min-width: 0;
   position: absolute; right: var(--space-1); z-index: 1;
   color: var(--faint);
 }
-.files-actions,
 .files-create {
 display: flex; gap: var(--space-1);
 }
@@ -93,9 +91,6 @@ display: flex; align-items: center; gap: var(--space-1); flex: 1; min-width: 0; 
 }
 .files-file-icon {
 width: var(--icon-sm); text-align: center; flex-shrink: 0;
-}
-.files-file-name {
-flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ui-font-family);
 }
 .files-row .file-row-actions {
 opacity: 0; pointer-events: none; flex-shrink: 0; transition: opacity var(--motion-fast) var(--motion-ease);
@@ -281,34 +276,8 @@ white-space: nowrap;
 @container feature-panel (max-width: 600px) {
   .editor-git-hunk { left: 0; bottom: 0; width: 100%; max-height: 65vh; border-radius: var(--radius-card) var(--radius-card) 0 0; }
 }
-.files-settings-page {
-  display: flex; flex-direction: column; gap: var(--space-4); max-width: 680px; min-width: 0;
-}
-.files-settings-intro {
-  margin: 0; line-height: var(--font-meta-lh);
-}
-.files-settings-field {
-  display: flex; flex-direction: column; gap: var(--space-1); min-width: 0;
-}
-.files-settings-field > textarea,
-.files-settings-field > input { width: 100%; max-width: 100%; }
-.files-settings-field > textarea { resize: vertical; min-height: 96px; }
-.files-settings-model { border: 0; margin: 0; padding: 0; min-width: 0; }
-.files-settings-label {
-  font-size: var(--font-label); color: var(--text); font-weight: 500;
-}
-.files-settings-hint {
-line-height: var(--font-meta-lh);
-}
-.files-settings-hint code { font-size: 0.95em; }
-.files-settings-actions {
-  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
-  padding-top: var(--space-2); border-top: 1px solid var(--hair);
-}
-.files-settings-external { max-width: 680px; }
-.files-settings-external > .files-settings-page { padding-top: var(--space-3); }
 /* The lists grow with their content where supported; rows= is the floor. */
-.files-settings-external .files-settings-field > textarea { min-height: 0; field-sizing: content; }
+:where(#files-settings-external-folders, #files-settings-external-extensions) { field-sizing: content; }
 .editor-toolbar .editor-mode-switch.ui-tabs { flex: none; overflow: visible; }
 .editor-toolbar .editor-mode-switch .ui-tab { min-height: max(24px, var(--hit-min)); }
 .editor-rename {
@@ -722,7 +691,6 @@ display: none;
   .editor-view {
   flex-direction: column; overflow: hidden;
   }
-  .editor-view .files-repository-picker { display: block; }
 
 .editor-mobile-tabs {
 display: flex; align-items: center; gap: var(--space-2); flex: none; width: 100%;

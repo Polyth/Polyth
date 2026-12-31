@@ -212,7 +212,6 @@ export const ptBR: MemoryMessages = {
   "memory.upkeep.followsHint": "Valem as regras gerais de Configurações → Memória.",
   "memory.upkeep.ownHint": "As regras gerais de Configurações → Memória não valem aqui.",
   "memory.upkeep.openRules": "Abrir as regras gerais",
-  "memory.upkeep.personalInclude": "Organizá-las por estas regras",
   "memory.overview.rules": "Organização",
   "memory.overview.rulesCopy": "O Polyth mantém a memória dos projetos organizada sozinho: junta repetições e move notas antigas para o arquivo. As notas que você escreveu ou fixou ficam como estão. Estas regras valem em todo projeto sem regras próprias.",
   "memory.overview.ownRules": "regras próprias",

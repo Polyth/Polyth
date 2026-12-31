@@ -965,7 +965,7 @@ body[data-shell-look]:not([data-shell-look="standard"]) .mobile-nav-project-head
 
 /* 3a. Floating surfaces: toasts, menus, tooltips, dialogs, settings. */
 
-body[data-shell-look]:not([data-shell-look="standard"]) :where(.notify-card, .ui-popover, .ui-tooltip, .dialog-panel, .modal.settings-shell, .perm-banner, .workspace-customize-panel) {
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.notify-card, .ui-popover, .ui-tooltip, .dialog-panel, .settings-shell, .perm-banner, .workspace-customize-panel) {
   background: color-mix(in srgb, var(--look-float) var(--look-float-a), transparent);
   backdrop-filter: var(--look-float-blur);
   border: 1px solid var(--look-float-edge);
@@ -1044,7 +1044,7 @@ body[data-shell-look="monolith"] .app > .header {
 /* Settings and dialogs cover the conversation, not a strip of it: like the
    phone navigator they take the overlay floor, so text under them never
    reads through (menus, tips and toasts keep the lighter float). */
-body[data-shell-look]:not([data-shell-look="standard"]) :where(.dialog-panel, .modal.settings-shell) {
+body[data-shell-look]:not([data-shell-look="standard"]) :where(.dialog-panel, .settings-shell) {
   background: color-mix(in srgb, var(--look-float) var(--look-overlay-a), transparent);
 }
 

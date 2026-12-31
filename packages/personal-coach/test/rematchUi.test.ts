@@ -16,6 +16,12 @@ const { RematchConnect } = await import("../widgets/RematchConnect.tsx");
 const { qrModules } = await import("../widgets/qr.ts");
 
 const Button = ({ children, onClick, disabled }: { children: string; onClick(): void; disabled?: boolean }) => h("button", { onClick, disabled }, children);
+type Part = { label?: string; title?: string; action?: unknown; children?: unknown };
+const ui = {
+  Button,
+  SettingsRow: ({ label, children }: Part) => h("div", null, label as never, children as never),
+  SettingsSection: ({ title, action, children }: Part) => h("section", null, title as never, action as never, children as never),
+} as never;
 const phone = { id: "d_1", name: "iPhone", platform: "ios", appVersion: "1.4.0", createdAt: 1, lastSeenAt: 1 };
 const LINK = "rematch://coach?v=1&u=https%3A%2F%2Fpolyth.example&c=0123456789abcdefghijkl";
 
@@ -29,7 +35,7 @@ test("Connect shows a code, the phone that used it takes its place, and Disconne
   } as unknown as CoachApi;
   const at = dom.document.createElement("div");
   const root = createRoot(at as never);
-  await act(async () => { root.render(h(RematchConnect, { api, ui: { Button } as never, friendlyError: (_action: string, cause: unknown) => String(cause) })); });
+  await act(async () => { root.render(h(RematchConnect, { api, ui, friendlyError: (_action: string, cause: unknown) => String(cause) })); });
   const press = (label: string) => act(async () => { [...at.querySelectorAll("button")].find((one) => one.textContent === label)!.click(); });
   await press("Connect");
   assert.ok(at.querySelector("svg.coach-rematch-qr path")?.getAttribute("d"));

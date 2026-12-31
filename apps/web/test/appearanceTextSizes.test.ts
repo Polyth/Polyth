@@ -385,9 +385,9 @@ test("the stepper reads as one control: nudges, exact value, and a live specimen
 test("the stepper visual follows the shell's control language", async () => {
   const styles = await read("../src/styles.css");
 
-  assert.match(styles, /\.size-stepper \{[^}]*display: flex;[^}]*gap: var\(--space-2\)/s);
-  assert.match(styles, /\.size-stepper-track \{[^}]*appearance: none;[^}]*min-width: 64px;[^}]*max-width: 168px/s);
-  assert.match(styles, /\.size-stepper-track \{[^}]*linear-gradient\(90deg, var\(--accent\) var\(--p, 50%\), var\(--border\) var\(--p, 50%\)\)/s);
+  assert.match(styles, /\.size-stepper \{[^}]*display: grid;[^}]*gap: var\(--space-2\);[^}]*width: min\(var\(--settings-control-w\), 100%\)/s);
+  assert.match(styles, /\.size-stepper-track \{[^}]*appearance: none;[^}]*width: 100%;[^}]*min-width: 0/s);
+  assert.match(styles, /\.size-stepper-track \{[^}]*linear-gradient\(90deg, var\(--accent\) var\(--p, 50%\), color-mix\(in srgb, var\(--text\) 24%, transparent\) var\(--p, 50%\)\)/s);
   assert.match(styles, /\.size-stepper-track::-webkit-slider-thumb \{[^}]*border-radius: 50%/s);
   assert.match(styles, /\.size-stepper-value \{[^}]*font-variant-numeric: tabular-nums/s);
   assert.match(styles, /\.size-stepper-specimen \{[^}]*color: var\(--text\)/s);
@@ -395,7 +395,7 @@ test("the stepper visual follows the shell's control language", async () => {
   // The narrow pane gives the track the room and drops the specimen.
   assert.match(
     styles,
-    /@media \(max-width: 700px\)[\s\S]*?\.settings-pane-body \.size-stepper \{ width: 100%; \}[\s\S]*?\.settings-pane-body \.size-stepper-track \{ max-width: none; \}[\s\S]*?\.settings-pane-body \.size-stepper-specimen \{ display: none; \}/,
+    /@media \(max-width: 700px\) \{[^@]*?\.settings-pane-body \.size-stepper \{ width: 100%; grid-template-columns: auto minmax\(0, 1fr\) auto 52px; \}\s*\.settings-pane-body \.size-stepper-specimen \{ display: none; \}/,
   );
   // The bespoke slider it replaced is gone, so there is one control to style.
   assert.doesNotMatch(styles, /\.rng-val/);

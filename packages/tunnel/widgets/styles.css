@@ -208,29 +208,9 @@
   font-weight: 650;
 }
 
-.pkg-tunnel-group .settings-check-group {
-  justify-content: start;
-}
-
 .pkg-tunnel-device-foot {
   display: flex;
   justify-content: flex-end;
-}
-
-/* Advanced */
-
-.pkg-tunnel-advanced > summary {
-  width: fit-content;
-  padding: var(--space-1) 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  cursor: pointer;
-}
-
-.pkg-tunnel-advanced[open] {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
 }
 
 .pkg-tunnel-fingerprint {
@@ -240,16 +220,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: bottom;
-}
-
-.pkg-tunnel-diagnostics {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--sunken);
-  font-family: var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* Pairing dialog */
@@ -392,8 +362,8 @@
   margin-top: var(--space-2);
 }
 
-/* Four presets in a 420px dialog: an even 2×2 grid in every locale, never
-   the settings row's right-aligned wrap that left 3 + 1 with a hole. */
+/* Four presets in a 420px dialog: an even 2×2 grid in every locale, never a
+   wrap that leaves 3 + 1 with a hole. */
 .pkg-tunnel-access .seg {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

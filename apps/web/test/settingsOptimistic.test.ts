@@ -1,5 +1,5 @@
-// Non-sensitive settings toggles and list removals reflect at once; a
-// rejection restores the previous state, reports, and is not resent.
+// Non-sensitive settings toggles reflect at once; a rejection restores the
+// previous state, reports, and is not resent.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -31,8 +31,8 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { api } = await import("@polyth/session/web-api");
 const store = await import("../src/store.ts");
-const { resolveAlert } = await import("../src/alerts.ts");
-const { BehaviorPage, McpPage } = await import("../src/components/settings/pages.tsx");
+const { BehaviorPage } = await import("../src/components/settings/pages.tsx");
+const { HarnessMcpServers } = await import("../src/components/settings/HarnessMcpServers.tsx");
 
 type Server = Awaited<ReturnType<typeof api.mcpList>>[number];
 
@@ -64,44 +64,23 @@ const server = (id: string, name: string): Server => ({
   transport: { kind: "stdio", command: name, args: [], envKeys: [] },
 } as unknown as Server);
 
-test("an MCP server toggle and removal show at once and come back when the server refuses", async () => {
-  const originals = { mcpList: api.mcpList, mcpUpdate: api.mcpUpdate, mcpRemove: api.mcpRemove };
-  const list = [server("a", "alpha"), server("b", "beta")];
-  const update = deferred();
-  const remove = deferred();
-  let updates = 0;
-  let removes = 0;
-  api.mcpList = (async () => list) as typeof api.mcpList;
-  api.mcpUpdate = (() => { updates += 1; return update.promise; }) as typeof api.mcpUpdate;
-  api.mcpRemove = (() => { removes += 1; return remove.promise; }) as typeof api.mcpRemove;
-  const view = await mount(createElement(McpPage));
-  const names = () => [...view.container.querySelectorAll(".mcp-server-title > span:first-child")].map((item) => item.textContent);
+test("a harness's own details list its MCP servers and lead to the MCP page to change them", async () => {
+  const original = api.mcpList;
+  api.mcpList = (async () => [server("a", "alpha"), { ...server("b", "beta"), enabled: false }]) as typeof api.mcpList;
+  const view = await mount(createElement(HarnessMcpServers));
   try {
-    assert.deepEqual(names(), ["alpha", "beta"]);
-    const switchControl = () => view.container.querySelector<HTMLElement>('.mcp-server-row [role="switch"]')!;
-    const isOn = () => switchControl().getAttribute("aria-checked") === "true";
-    assert.equal(isOn(), true);
-    await act(async () => { switchControl().click(); });
-    assert.equal(isOn(), false, "the toggle flips before the server answers");
-    await act(async () => { update.reject(new Error("toggle refused")); });
-    await flush();
-    assert.equal(updates, 1);
-    assert.equal(isOn(), true);
-    assert.match(store.getState().uiError ?? "", /toggle refused/);
-
-    const removeButton = [...view.container.querySelectorAll<HTMLButtonElement>(".mcp-server-row button")]
-      .find((item) => /remove/i.test(item.getAttribute("aria-label") ?? "") && item.getAttribute("aria-label")?.includes("alpha"))!;
-    await act(async () => { removeButton.click(); });
-    await act(async () => { resolveAlert(true); });
-    await flush();
-    assert.deepEqual(names(), ["beta"], "the row leaves at once");
-    await act(async () => { remove.reject(new Error("remove refused")); });
-    await flush();
-    assert.equal(removes, 1);
-    assert.deepEqual(names(), ["alpha", "beta"], "the row returns to its place");
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[role="listitem"]')];
+    assert.deepEqual(rows.map((row) => row.querySelector("strong")?.textContent), ["alpha", "beta"]);
+    assert.equal(view.container.querySelector('[role="switch"]'), null, "a server is changed in one place");
+    const header = view.container.querySelector<HTMLButtonElement>(".settings-section-head button")!;
+    for (const open of [rows[1]!.querySelector("button")!, header]) {
+      store.consumePendingSettingsPage();
+      await act(async () => { open.click(); });
+      assert.equal(store.consumePendingSettingsPage(), "mcp");
+    }
   } finally {
     await view.unmount();
-    Object.assign(api, originals);
+    api.mcpList = original;
   }
 });
 
@@ -119,6 +98,7 @@ test("a behavior policy toggle flips at once and restores its value when the ser
   api.behaviorGet = (async () => ({ text: "", revision: "1", pathLabel: "AGENTS.md" })) as unknown as typeof api.behaviorGet;
   api.subagentPolicyPut = (() => { puts += 1; return put.promise; }) as typeof api.subagentPolicyPut;
   const view = await mount(createElement(BehaviorPage));
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
   const row = () => view.container.querySelector('[data-settings-item="behavior.favoriteSubagents"]')!;
   const control = () => row().querySelector<HTMLElement>('[role="switch"]')!;
   const isOn = () => control().getAttribute("aria-checked") === "true";

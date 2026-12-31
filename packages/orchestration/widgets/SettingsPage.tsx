@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SettingsNavigationTarget, WebPackageHost } from "@polyth/web-sdk";
-import { Button, Notice, Skeleton, confirmAlert } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, Notice, confirmAlert } from "../../../apps/web/src/components/ui/index.ts";
 import {
-  defineSettingsDocument, DisclosureRow, ErrorState, ItemList, PageHead, Section, Seg, SettingsConflictNote, SettingsTabs,
+  defineSettingsDocument, EmptyState, ErrorState, Fold, PageHead, Section, Seg, SettingsConflictNote, SettingsTabs,
   useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -89,20 +89,17 @@ const tabForItem = (itemId?: string): TabId | null => {
 };
 
 function HowItWorks({ mode }: { mode: "auto" | "roles" }) {
-  const [open, setOpen] = useState(false);
   const steps = mode === "roles"
     ? [tr("orchestration.how.roles1"), tr("orchestration.how.roles2"), tr("orchestration.how.roles3")]
     : [tr("orchestration.how.auto1"), tr("orchestration.how.auto2"), tr("orchestration.how.auto3")];
   return (
-    <ItemList>
-      <DisclosureRow label={tr("orchestration.how.title")} open={open} onToggle={() => setOpen((v) => !v)} rowId="orchestration.how">
-        <ol className="orch-steps">
-          {steps.map((text, i) => (
-            <li key={i}><span className="orch-step-n" aria-hidden="true">{i + 1}</span><span>{text}</span></li>
-          ))}
-        </ol>
-      </DisclosureRow>
-    </ItemList>
+    <Fold title={tr("orchestration.how.title")}>
+      <ol className="orch-steps">
+        {steps.map((text, i) => (
+          <li key={i}><span className="orch-step-n" aria-hidden="true">{i + 1}</span><span>{text}</span></li>
+        ))}
+      </ol>
+    </Fold>
   );
 }
 
@@ -253,9 +250,7 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
     return (
       <div className="orch-page" aria-busy="true">
         <PageHead blurb={tr("orchestration.page.blurb")} />
-        <div className="orch-skeleton" aria-hidden="true">
-          {[0, 1, 2].map((n) => <Skeleton key={n} shape="block" height={52} />)}
-        </div>
+        <EmptyState title={tr("common.loading")} busy />
       </div>
     );
   }
@@ -276,14 +271,12 @@ export default function OrchestrationSettingsPage({ host, settingsTarget }: { ho
         <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
       </div>
       <Section title={tr("orchestration.mode.title")} itemId="orchestration.mode">
-        <div className="orch-seg">
-          <Seg
-            label={tr("orchestration.mode.title")}
-            value={draft.mode}
-            options={[["auto", tr("orchestration.mode.auto")], ["roles", tr("orchestration.mode.roles")]]}
-            onChange={(mode) => edit({ ...draft, mode })}
-          />
-        </div>
+        <Seg
+          label={tr("orchestration.mode.title")}
+          value={draft.mode}
+          options={[["auto", tr("orchestration.mode.auto")], ["roles", tr("orchestration.mode.roles")]]}
+          onChange={(mode) => edit({ ...draft, mode })}
+        />
         <p className="orch-hint">{draft.mode === "roles" ? tr("orchestration.mode.rolesHint") : tr("orchestration.mode.autoHint")}</p>
         <HowItWorks mode={draft.mode} />
       </Section>

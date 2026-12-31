@@ -212,7 +212,6 @@ export const zhCN: MemoryMessages = {
   "memory.upkeep.followsHint": "适用“设置 → 记忆”中的通用规则。",
   "memory.upkeep.ownHint": "“设置 → 记忆”中的通用规则在这里不适用。",
   "memory.upkeep.openRules": "打开通用规则",
-  "memory.upkeep.personalInclude": "按这些规则整理它们",
   "memory.overview.rules": "整理",
   "memory.overview.rulesCopy": "Polyth 会自动保持项目记忆整洁：合并重复内容，把过时的笔记移到归档。你写的或置顶的笔记保持原样。这些规则适用于没有自有规则的所有项目。",
   "memory.overview.ownRules": "自有规则",

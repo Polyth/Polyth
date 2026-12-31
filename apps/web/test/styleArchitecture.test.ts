@@ -285,7 +285,7 @@ test("shared style behavior is owned by core instead of copied across packages",
   assert.match(styles, /\.empty-state--compact,[\s\S]*?\.empty-state--panel\s*\{/);
   assert.match(styles, /\.module-view-content,\s*\.settings-pane-body,[\s\S]*?container:\s*feature-panel\s*\/\s*inline-size/);
   assert.match(styles, /:is\(\s*\.audit-note,[\s\S]*?overflow-wrap:\s*anywhere/);
-  assert.match(styles, /\.settings-pane-body :is\([\s\S]*?\.ha-settings[\s\S]*?min-width:\s*0/);
+  assert.match(styles, /\.settings-pane-body :is\(\.provider-card, \.credential-vault-form\)\s*\{\s*min-width:\s*0/);
 });
 
 test("mobile Canvas chrome uses the shared tap target", async () => {

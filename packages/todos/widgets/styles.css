@@ -4,55 +4,6 @@
   min-width: 0;
 }
 
-.todos-settings__rule {
-  display: grid;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-}
-
-.todos-settings__rule textarea {
-  width: 100%;
-}
-
-.todos-settings__rule-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.todos-settings__count,
-.todos-settings__hint {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
-
-.todos-settings__count {
-  font-variant-numeric: tabular-nums;
-}
-
-.todos-settings__count--over {
-  color: var(--danger);
-}
-
-.todos-settings__preview summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
-
-.todos-settings__preview pre {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
-  font-family: var(--font-code);
-  font-size: var(--font-meta);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* Session progress bar + sub-agent panel. The host card or slot owns the
    frame, so the widgets add no surface of their own; layout follows the
    widget's own width, never the viewport. */

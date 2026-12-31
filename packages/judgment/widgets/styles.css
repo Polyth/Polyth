@@ -57,7 +57,7 @@
 
 /* Uses: one bordered list, a row per registered feature. The switch carries
    on/off; an accent edge marks the rows that are on without washing them.
-   Options open inline in an inset well aligned with the row's text. */
+   Options open inline under it. */
 .judgment-uses { display: grid; border: 1px solid var(--control-border); border-radius: var(--radius-card); overflow: hidden; transition: opacity var(--motion-fast) var(--motion-ease); }
 .judgment-uses[data-off] { opacity: 0.6; }
 .judgment-use { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
@@ -75,26 +75,17 @@
 .judgment-use-description, .judgment-use-effect { line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
 .judgment-use-effect em { color: var(--text); font-style: normal; font-weight: 500; }
 .judgment-use-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-block: calc(-1 * var(--space-1)); }
-/* The disclosure reads as part of the text column: its label starts where the copy does. */
-.judgment-use-toggle.ui-btn--ghost { margin-inline-start: calc(-1 * var(--control-pad-x-sm)); color: var(--text); }
-.judgment-use-toggle svg { transition: transform var(--motion-fast) var(--motion-ease); }
-.judgment-use-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .judgment-use-origin[data-overridden] { color: var(--accent-text); font-weight: 500; }
 .judgment-use-foot .settings-reset-link { margin-inline-start: calc(-1 * var(--space-2)); }
-.judgment-use-options {
-  display: grid; padding: 0 var(--space-3);
-  border-radius: var(--radius-control); background: var(--surface-overlay); border: 1px solid var(--hair);
-}
-.judgment-use-options > .set-row:last-child { border-bottom: 0; }
 .judgment-use-control { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); min-width: 0; max-width: 100%; }
 .judgment-use-control .ui-input, .judgment-use-control textarea { width: min(100%, 28rem); }
 .judgment-use-stepper { display: contents; }
-.judgment-use-options .is-stacked .judgment-use-control { justify-content: stretch; width: 100%; }
-.judgment-use-options .is-stacked .judgment-use-control > * { flex: 1 1 auto; }
+.judgment-use .is-stacked .judgment-use-control { justify-content: stretch; width: 100%; }
+.judgment-use .is-stacked .judgment-use-control > * { flex: 1 1 auto; }
 .judgment-settings .judgment-uses-note { margin: 0; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 /* A reset sits before its control so every control keeps the same right edge. */
 .judgment-use-control > .settings-reset-link { order: -1; }
-@media (prefers-reduced-motion: reduce) { .judgment-uses, .judgment-use-toggle svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .judgment-uses { transition: none; } }
 
 .judgment-model { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
@@ -104,7 +95,6 @@
   .judgment-route-aside { justify-self: start; margin-left: calc(var(--icon-sm) + var(--space-3)); }
   .judgment-route-detail { margin-top: var(--space-1); }
   .judgment-use { padding-inline: var(--space-3); }
-  .judgment-use-options { padding-inline: var(--space-3); margin-inline: calc(-1 * var(--space-1)); }
   .judgment-use-control { justify-content: flex-start; width: 100%; }
   .judgment-use-control > .settings-reset-link { order: 0; margin-inline-start: calc(-1 * var(--space-2)); }
 }

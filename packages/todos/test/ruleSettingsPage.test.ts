@@ -61,6 +61,7 @@ test("switch and rule text autosave the whole record, with no Save button", asyn
   await wait(300);
   assert.deepEqual(puts, [{ settings: { enabled: true, text: "Keep a list." }, expectedRevision: 2 }]);
 
+  await act(async () => { (container.querySelector(".settings-fold-toggle") as unknown as HTMLButtonElement).click(); });
   const area = container.querySelector("textarea") as unknown as HTMLTextAreaElement;
   const setValue = Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!;
   await act(async () => {

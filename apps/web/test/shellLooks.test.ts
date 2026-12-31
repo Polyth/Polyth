@@ -196,6 +196,7 @@ test("Appearance reads Theme, Color, Window, Background and surfaces, Text, Dens
   assert.match(page, /const windowLayoutBlock: DeviceBlock = \{[\s\S]*?render: \(\) => <WindowLayoutRows \/>/);
   for (const [index, at] of order.entries()) assert.ok(at > 0, `section ${index} is missing`);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "Appearance sections are out of order");
+  assert.doesNotMatch(body.slice(0, body.indexOf("\nexport ")), /<AdvancedSettings/, "the look is chosen by trying it: every section stays open");
   // Transparency, lines and corners belong to the surfaces they shape.
   const background = body.slice(order[3], order[4]);
   assert.match(background, /itemId="appearance\.glass"/);

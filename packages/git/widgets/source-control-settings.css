@@ -8,65 +8,6 @@
   min-width: 0;
 }
 
-/* Git access: the remote as a fact, the full guide behind a disclosure. */
-
-details.source-control-auth-guide {
-  display: block;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-control);
-  background: var(--surface-overlay);
-}
-
-details.source-control-auth-guide > summary.source-control-auth-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-h);
-  padding: var(--space-2) var(--space-3);
-  color: var(--text);
-  font-size: var(--font-label);
-  font-weight: 500;
-  list-style: none;
-  cursor: pointer;
-  border-radius: var(--radius-control);
-}
-
-details.source-control-auth-guide > summary.source-control-auth-summary::-webkit-details-marker {
-  display: none;
-}
-
-details.source-control-auth-guide > summary.source-control-auth-summary::before {
-  content: "";
-  flex: none;
-  width: 14px;
-  height: 14px;
-  background: var(--text-dim);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  transition: transform var(--motion-fast) var(--motion-ease, ease);
-}
-
-details.source-control-auth-guide[open] > summary.source-control-auth-summary::before {
-  transform: rotate(90deg);
-}
-
-details.source-control-auth-guide > summary.source-control-auth-summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-details.source-control-auth-guide[open] {
-  display: grid;
-  gap: var(--space-3);
-  padding: 0 var(--space-3) var(--space-3);
-}
-
-details.source-control-auth-guide[open] > summary.source-control-auth-summary {
-  margin-inline: calc(-1 * var(--space-3));
-}
-
 @media (max-width: 700px) {
   .source-control-auth-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -121,12 +62,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
   resize: none;
 }
 
-.git-commit-loading {
-  display: grid;
-  gap: var(--space-2);
-  padding-block: var(--space-2);
-}
-
 /* The example has a fill and no border, so it reads the same with
    interface borders hidden. */
 .git-commit-example {
@@ -162,12 +97,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
   color: var(--text-dim);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  details.source-control-auth-guide > summary.source-control-auth-summary::before {
-    transition: none;
-  }
 }
 
 /* ── Page frame: tabs, the attention dot, the repository summary ───── */
@@ -395,11 +324,6 @@ details.source-control-auth-guide[open] > summary.source-control-auth-summary {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
-}
-
-.git-identity-dialog .git-identity-auth .seg {
-  flex-wrap: wrap;
-  justify-content: flex-start;
 }
 
 .git-identity-dialog .git-identity-auth-option {

@@ -277,14 +277,3 @@ html:is([data-theme-style="macos"], [data-theme-style="liquid-glass"]) .ui-menu 
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
-
-/* Settings page. */
-.session-markers-settings__empty,
-.session-markers-settings__hint {
-  margin: 0;
-}
-.session-markers-settings__error {
-  margin: var(--space-2) 0 0;
-  color: var(--red);
-  font-size: var(--font-meta);
-}

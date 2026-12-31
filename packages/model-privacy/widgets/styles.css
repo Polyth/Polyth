@@ -46,18 +46,12 @@
   max-width: 280px;
 }
 
-.model-privacy-tip small,
-.model-privacy-source-hint {
+.model-privacy-tip small {
   color: var(--muted);
 }
 
-.model-privacy-source-hint {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-meta);
-}
-
 .model-privacy-sources {
-  margin: 0;
+  margin: var(--space-2) 0 0;
   padding-inline-start: 18px;
   font-size: var(--font-meta);
 }

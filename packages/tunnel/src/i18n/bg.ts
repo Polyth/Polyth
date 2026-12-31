@@ -129,7 +129,6 @@ export const bg: TunnelMessages = {
   "tunnel.watch.expired": "Този код вече не важи.",
   "tunnel.watch.noAddress": "Сам часовникът достига само до сървър с публичен HTTPS адрес, а този няма. През сдвоения iPhone той пак работи.",
 
-  "tunnel.advanced.summary": "Разширени",
   "tunnel.advanced.refreshStatus": "Опресняване на състоянието",
   "tunnel.advanced.fingerprint": "Отпечатък",
   "tunnel.advanced.fingerprintHint": "Съвпада с отпечатъка, който устройството показва след сдвояването.",

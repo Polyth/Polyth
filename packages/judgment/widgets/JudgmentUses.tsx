@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
-import { Badge, Button, ChevronDownIcon, Select, Switch, Textarea, TextInput, type BadgeTone } from "@polyth/web/ui";
-import { EmptyState, NumberField, ResetLink, Row, Section, Seg, SizeStepper } from "../../../apps/web/src/components/settings/parts.tsx";
+import { useId } from "react";
+import { Badge, Select, Switch, Textarea, TextInput, type BadgeTone } from "@polyth/web/ui";
+import { EmptyState, Fold, NumberField, ResetLink, Row, Section, Seg, SizeStepper } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import ModelPicker from "@polyth/models/model-picker";
 import type { JudgmentConfig } from "../src/types.ts";
@@ -56,7 +56,6 @@ interface UsesProps {
 }
 
 export default function JudgmentUses({ uses, level, config, global, judgmentOn, routes, automaticModel, localRoute = false, commit, hold, release, flush }: UsesProps) {
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   const base = useId();
 
   const modelChoices = routes.filter((entry) => entry.status === "available").flatMap((entry) => entry.models);
@@ -90,10 +89,9 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
   };
 
   const card = (use: JudgmentUseDescriptor) => {
-    const id = `${base}-${use.id}`, panel = `${id}-panel`;
+    const id = `${base}-${use.id}`;
     const own = stored(use.id), inheritedOn = inherited(use.id)?.enabled;
     const on = own?.enabled ?? inheritedOn ?? use.defaultEnabled;
-    const expanded = on && judgmentOn && !!open[use.id];
     const overridden = level === "project" && own?.enabled !== undefined;
     const target = config.scopes?.[use.scope] ?? (level === "project" ? global.scopes?.[use.scope] : undefined);
     const ownTarget = config.scopes?.[use.scope];
@@ -102,8 +100,7 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
     const onLocal = target ? !!routes.find((entry) => entry.provider.id === target.providerId)?.local : localRoute;
     const evidence: [BadgeTone, string] | undefined = use.evidence === "short" ? ["info", tr("judgment.uses.fitsLocalModel")]
       : onLocal ? ["warning", tr("judgment.uses.needsHostedModel")] : undefined;
-    const foot = judgmentOn && (on || level === "project");
-    return <div key={use.id} className="judgment-use" data-on={on || undefined} data-open={expanded || undefined} data-settings-item={`judgment.use.${use.id}`}>
+    return <div key={use.id} className="judgment-use" data-on={on || undefined} data-settings-item={`judgment.use.${use.id}`}>
       <div className="judgment-use-head" data-autosave-row>
         <div className="judgment-use-text">
           <span className="judgment-use-title"><strong id={`${id}-title`}>{use.title}</strong>
@@ -113,13 +110,11 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
         </div>
         <Switch labelledBy={`${id}-title`} checked={on} disabled={!judgmentOn} onChange={(value) => commit(setEnabled(use.id, value))} />
       </div>
-      {foot && <div className="judgment-use-foot">
-        {on && <Button size="sm" variant="ghost" className="judgment-use-toggle" iconEnd={ChevronDownIcon} aria-expanded={expanded} aria-controls={panel}
-          aria-label={tr("judgment.uses.optionsFor", { title: use.title })} onClick={() => setOpen((current) => ({ ...current, [use.id]: !current[use.id] }))}>{tr("judgment.uses.options")}</Button>}
-        {level === "project" && <span className="judgment-use-origin ui-meta" data-overridden={overridden || undefined}>{overridden ? tr("judgment.uses.setForProject") : tr("judgment.uses.sameAsAllProjects")}</span>}
+      {judgmentOn && level === "project" && <div className="judgment-use-foot">
+        <span className="judgment-use-origin ui-meta" data-overridden={overridden || undefined}>{overridden ? tr("judgment.uses.setForProject") : tr("judgment.uses.sameAsAllProjects")}</span>
         {overridden && <ResetLink label={tr("judgment.uses.useAllProjectsSetting")} onClick={() => commit(setEnabled(use.id, undefined))} />}
       </div>}
-      {expanded && <div className="judgment-use-options" id={panel}>
+      {on && judgmentOn && <Fold title={<><span aria-hidden="true">{tr("judgment.uses.options")}</span><span className="sr-only">{tr("judgment.uses.optionsFor", { title: use.title })}</span></>}>
         {use.params.map((param) => {
           const hasOwn = own?.params?.[param.id] !== undefined;
           return <Row key={param.id} label={param.label} layout={param.kind === "text" ? "stacked" : "inline"} {...(param.hint ? { hint: param.hint } : {})}>
@@ -140,7 +135,7 @@ export default function JudgmentUses({ uses, level, config, global, judgmentOn, 
             {ownTarget && <ResetLink label={tr("judgment.uses.followModelSetting")} onClick={() => commit(setScope(use.scope, undefined))} />}
           </span>
         </Row>
-      </div>}
+      </Fold>}
     </div>;
   };
 

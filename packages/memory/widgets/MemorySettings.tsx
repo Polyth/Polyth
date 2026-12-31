@@ -813,7 +813,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
                 <Setting label={t("memory.policy.harvestReview")}>
                   <Choice label={t("memory.policy.harvestReview")} value={settings.reviewPolicy} disabled={policyLocked} align="end" onChange={(value) => updatePolicy({ reviewPolicy: value as MemoryPolicy["reviewPolicy"] })} options={[{ value: "low-risk-auto-active", label: t("memory.policy.reviewAuto") }, { value: "manual", label: t("memory.policy.reviewManual") }]} />
                 </Setting>
-                <Setting plain label={t("memory.policy.utilityModel")}>
+                <Setting label={t("memory.policy.utilityModel")}>
                   <fieldset className="memory-model-picker" disabled={policyLocked} aria-label={t("memory.policy.utilityModel")}><ModelPicker models={utilityModels} {...(settings.utilityModel ? { value: settings.utilityModel } : { emptyLabel: t("memory.policy.chooseUtilityModel") })} catalogLoading={utilityModelsLoading} onPick={configureUtilityModel} /></fieldset>
                 </Setting>
                 <NumberSetting label={t("memory.policy.utilityBudget")} value={settings.utilityBudget.maxCalls} min={0} max={10000} disabled={policyLocked} onCommit={(maxCalls) => updatePolicy({ utilityBudget: { maxCalls } })} />

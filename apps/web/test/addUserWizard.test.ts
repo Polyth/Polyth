@@ -172,9 +172,12 @@ test("a server that issues invitation links hands over the link and folds the pa
     // The server only knew its loopback origin: the link uses the address this page was opened at.
     assert.equal(values[0], `https://polyth.example.org/#invite=pinv_${"B".repeat(43)}`);
     assert.match(view.panel().textContent ?? "", /The link works once, until/);
-    const fallback = view.panel().querySelector<HTMLDetailsElement>("details.user-wizard-fallback");
-    assert.ok(fallback && !fallback.open, "the temporary password waits behind a disclosure");
-    assert.ok(fallback.textContent?.includes(password));
+    const fallback = view.panel().querySelector(".settings-fold");
+    const toggle = fallback?.querySelector<HTMLButtonElement>(".settings-fold-toggle");
+    assert.equal(toggle?.getAttribute("aria-expanded"), "false", "the temporary password waits behind a disclosure");
+    assert.equal(fallback?.textContent?.includes(password), false);
+    await view.click(toggle!);
+    assert.ok(fallback?.textContent?.includes(password));
     await view.unmount();
   } finally {
     invitationUrl = null;

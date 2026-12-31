@@ -100,7 +100,6 @@ export const zhCN: TerminalMessages = {
   "terminalview.zoomReset": "重置文字大小",
   "terminalsettings.title": "终端",
   "terminalsettings.blurb": "选择新终端启动的 Shell。",
-  "terminalsettings.shellSection": "Shell",
   "terminalsettings.shell": "Shell",
   "terminalsettings.shellHint": "自动使用你的登录 Shell。仅对新的本地终端生效；已打开的终端保留原 Shell，SSH 项目使用远程账户的 Shell。",
   "terminalsettings.auto": "自动",

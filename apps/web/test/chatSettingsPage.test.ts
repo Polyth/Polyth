@@ -39,20 +39,19 @@ const { UI_DEFAULTS, getUiSettings, parsePromptFoldLines, parseUiSettings, setUi
 const { searchSettingsItems } = await import("../src/settings/registry.ts");
 const { registerSlot } = await import("../src/slots.ts");
 const {
+  CHAT_ADVANCED_ITEMS,
   CHAT_ALWAYS_VISIBLE_ITEMS,
   CHAT_DETAIL_LEVELS,
-  CHAT_MORE_ITEMS,
   CHAT_PREVIEW_ROW,
   CHAT_ROW_ITEMS,
   chatDetailLevelOf,
   chatDetailPatch,
-  chatItemInMore,
   chatPreviewFocus,
   chatRowOfItem,
 } = await import("../src/components/settings/chatSettingsModel.ts");
 const { placeMessageAction, USER_MESSAGE_ACTIONS_DEFAULT } = await import("../src/messageActionLayout.ts");
 const { ChatPage } = await import("../src/components/settings/ChatSettingsPage.tsx");
-const { DisclosureRow } = await import("../src/components/settings/parts.tsx");
+const { DisclosureRow, SettingsTargetContext } = await import("../src/components/settings/parts.tsx");
 
 type LevelPrefs = Parameters<typeof chatDetailLevelOf>[0];
 type ChatPageProps = { settingsTarget?: { itemId?: string } };
@@ -70,17 +69,25 @@ function resetPrefs() {
   });
 }
 
+/** The page as the Settings window renders it: the target reaches the page and
+ *  every fold on it. */
+const page = (settingsTarget?: { itemId?: string }) => createElement(
+  SettingsTargetContext.Provider,
+  { value: settingsTarget },
+  createElement(ChatPage as ComponentType<ChatPageProps>, settingsTarget ? { settingsTarget } : {}),
+);
+
 async function mount(settingsTarget?: { itemId?: string }) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(createElement(ChatPage as ComponentType<ChatPageProps>, settingsTarget ? { settingsTarget } : {}));
+    root.render(page(settingsTarget));
   });
   return {
     container,
     rerender: (target: { itemId?: string }) => act(async () => {
-      root.render(createElement(ChatPage as ComponentType<ChatPageProps>, { settingsTarget: target }));
+      root.render(page(target));
     }),
     unmount: () => act(async () => { root.unmount(); container.remove(); }),
   };
@@ -151,16 +158,16 @@ test("ungrouped steps have no style, and a stored always-on rail still counts as
   assert.equal(chatDetailPatch("balanced", { ...UI_DEFAULTS, promptNavigator: "off" }).promptNavigator, "auto");
 });
 
-test("every searchable chat setting sits behind a row, under More options or on the page", () => {
+test("every searchable chat setting sits behind a row, under Advanced or on the page", () => {
   const registry = readFileSync(new URL("../src/settings/registry.ts", import.meta.url), "utf8");
   const targets = [...registry.matchAll(/pageId: "chat",.*focusTarget: "([^"]+)"/g)].map((match) => match[1] as string);
   assert.ok(targets.length >= 20, `found ${targets.length} chat items`);
   for (const target of targets) {
-    const placed = chatRowOfItem(target) !== null || chatItemInMore(target) || CHAT_ALWAYS_VISIBLE_ITEMS.includes(target);
+    const placed = chatRowOfItem(target) !== null || CHAT_ADVANCED_ITEMS.includes(target) || CHAT_ALWAYS_VISIBLE_ITEMS.includes(target);
     assert.ok(placed, `${target} has no place on the page`);
   }
   const page = readFileSync(new URL("../src/components/settings/ChatSettingsPage.tsx", import.meta.url), "utf8");
-  for (const item of [...Object.values(CHAT_ROW_ITEMS).flat(), ...CHAT_MORE_ITEMS, ...CHAT_ALWAYS_VISIBLE_ITEMS]) {
+  for (const item of [...Object.values(CHAT_ROW_ITEMS).flat(), ...CHAT_ADVANCED_ITEMS, ...CHAT_ALWAYS_VISIBLE_ITEMS]) {
     assert.ok(targets.includes(item), `${item} is not registered for search`);
     assert.ok(page.includes(`itemId="${item}"`), `${item} has no element to land on`);
   }
@@ -195,8 +202,8 @@ test("the header numbers setting is gone, and its row is named for what is left"
   try {
     assert.equal(rowHead(container, "header"), null, "no phone title row on a wide window");
     assert.deepEqual(openRows(container), [], "the link opens no row here");
-    const group = container.querySelector('.settings-other-devices[data-device="phone"]');
-    assert.equal(group?.querySelector(".settings-other-devices-toggle")?.getAttribute("aria-expanded"), "true");
+    const group = container.querySelector('.settings-fold[data-device="phone"]');
+    assert.equal(group?.querySelector(".settings-fold-toggle")?.getAttribute("aria-expanded"), "true");
     const row = group?.querySelector('[data-settings-item="chat.mobileSessionTitle"]');
     // The group's heading names the phone, so the row doesn't repeat it.
     assert.match(row?.textContent ?? "", /^Session title/);
@@ -291,12 +298,12 @@ test("a routed target opens its row or More options at once, so it can be scroll
     assert.equal(hasItem(container, "chat.responseActions"), true);
     assert.equal(hasItem(container, "chat.promptHistoryLimit"), false);
     await mounted.rerender({ itemId: "chat.promptHistoryLimit" });
-    assert.equal(hasItem(container, "chat.promptHistoryLimit"), true, "More options opens for its settings");
+    assert.equal(hasItem(container, "chat.promptHistoryLimit"), true, "Advanced opens for its settings");
     assert.equal(hasItem(container, "chat.copyFormat"), true);
     // A setting of narrower screens opens its device's group, not a row.
     await mounted.rerender({ itemId: "chat.pinLatestPrompt" });
-    const tablet = container.querySelector('.settings-other-devices[data-device="tablet"]');
-    assert.equal(tablet?.querySelector(".settings-other-devices-toggle")?.getAttribute("aria-expanded"), "true");
+    const tablet = container.querySelector('.settings-fold[data-device="tablet"]');
+    assert.equal(tablet?.querySelector(".settings-fold-toggle")?.getAttribute("aria-expanded"), "true");
     assert.ok(tablet?.querySelector('[data-settings-item="chat.pinLatestPrompt"]'));
   } finally {
     await mounted.unmount();
@@ -365,16 +372,16 @@ test("the preview follows the preferences, dims around an open row and opens a c
       if (row !== "header") assert.ok(rowHead(container, row), `no row for ${row}`);
     }
     assert.equal(rowHead(container, "header"), null);
-    const phoneGroup = () => container.querySelector('.settings-other-devices[data-device="phone"]');
-    assert.equal(phoneGroup()?.querySelector(".settings-other-devices-toggle")?.getAttribute("aria-expanded"), "false");
+    const phoneGroup = () => container.querySelector('.settings-fold[data-device="phone"]');
+    assert.equal(phoneGroup()?.querySelector(".settings-fold-toggle")?.getAttribute("aria-expanded"), "false");
     await click(part("header"));
-    assert.equal(phoneGroup()?.querySelector(".settings-other-devices-toggle")?.getAttribute("aria-expanded"), "true");
+    assert.equal(phoneGroup()?.querySelector(".settings-fold-toggle")?.getAttribute("aria-expanded"), "true");
     assert.ok(phoneGroup()?.querySelector('[data-settings-item="chat.mobileSessionTitle"]'));
     assert.deepEqual(openRows(container), [], "the open row closes for it");
-    await click(phoneGroup()?.querySelector(".settings-other-devices-toggle") ?? null);
-    assert.equal(phoneGroup()?.querySelector(".settings-other-devices-toggle")?.getAttribute("aria-expanded"), "false");
+    await click(phoneGroup()?.querySelector(".settings-fold-toggle") ?? null);
+    assert.equal(phoneGroup()?.querySelector(".settings-fold-toggle")?.getAttribute("aria-expanded"), "false");
     await click(part("header"));
-    assert.equal(phoneGroup()?.querySelector(".settings-other-devices-toggle")?.getAttribute("aria-expanded"), "true",
+    assert.equal(phoneGroup()?.querySelector(".settings-fold-toggle")?.getAttribute("aria-expanded"), "true",
       "a second pick reopens the group the person closed");
   } finally {
     resetPrefs();

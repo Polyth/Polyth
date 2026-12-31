@@ -11,7 +11,7 @@ fail closed. Polyth will not mint a new EndpointId to “fix” a read error.
 1. Stop Polyth.
 2. Restore the identity file from a known-good backup, or accept that every
    pairing is invalid.
-3. If rotating: use Settings → Polyth Link → Rotate host identity. This
+3. If rotating: use Settings → Polyth Link → Advanced → New identity. This
    revokes device trust and requires new QR pairing.
 4. File mode must be `0600`, directory `0700`.
 

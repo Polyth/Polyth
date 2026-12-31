@@ -106,7 +106,7 @@ test("slot-backed feature panels share the responsive surface stylesheet", async
     ".provider-list",
     ".hotkey-capture",
     ".settings-list",
-    ".ha-settings",
+    ".credential-vault-form",
     ".ntc-list",
   ]) {
     assert.ok(styles.includes(selector), `${selector} has a responsive refinement`);

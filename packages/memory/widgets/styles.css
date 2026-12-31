@@ -225,41 +225,17 @@
 /* ---- Settings rows: what it is, then its control */
 .memory-settings { display: grid; min-width: 0; }
 .memory-settings[aria-disabled="true"] { opacity: .62; pointer-events: none; }
-.memory-setting {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  min-width: 0;
-  min-height: var(--control-h-lg);
-  padding-block: var(--space-2);
-  border-block-start: 1px solid var(--surface-divider);
-}
-.memory-setting:first-child { border-block-start: 0; }
-.memory-setting-copy { display: grid; flex: 1 1 8rem; gap: 2px; min-width: 0; }
-.memory-setting-label { color: var(--text); }
-/* A hinted row needs the width for its sentence: its control drops under it
-   in a narrow container instead of squeezing the hint into a column. */
-.memory-setting--hinted > .memory-setting-copy { flex-basis: 16rem; }
-.memory-setting-hint { max-width: 60ch; line-height: 1.45; }
-.memory-setting-control { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; max-width: 100%; }
-/* The field fills its slot; the slot is what stays narrow beside the label. */
-.memory-setting-control--narrow { flex: 0 0 6.5rem; width: 6.5rem; }
-.memory-setting-check { min-height: 0; }
 .memory-settings > .memory-help { padding-block-start: var(--space-2); }
-/* A group inside one settings list (Upkeep's model passes): a divider and a
-   label, then the line that says which model it uses. */
+/* A group inside one settings list (Upkeep's model passes): a label, then the
+   line that says which model it uses. */
 .memory-settings > .memory-subheading {
   padding-block: var(--space-4) 0;
-  border-block-start: 1px solid var(--surface-divider);
   color: var(--text);
   font-size: var(--font-label);
   font-weight: 600;
 }
 .memory-settings > .memory-subheading + .memory-help { padding-block: var(--space-1) var(--space-2); max-width: 68ch; }
-/* Upkeep opens with its "When" group: no divider above the list's first label. */
-.memory-settings > .memory-subheading:first-child { padding-block-start: 0; border-block-start: 0; }
+.memory-settings > .memory-subheading:first-child { padding-block-start: 0; }
 /* A way out of the list (the Space's rules) or a step after it (Undo): under
    the row it belongs to, with the row's own inset. */
 .memory-settings > .memory-actions { padding-block: 0 var(--space-2); }

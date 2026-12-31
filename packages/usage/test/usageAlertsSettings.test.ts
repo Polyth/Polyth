@@ -25,6 +25,8 @@ const providers = [
     windows: [{ id: "5h", label: "5-hour", unit: "percent", used: 20, limit: 100, periodMs: 5 * 3_600_000, resetsAt: now + 3_600_000 }] },
   { providerId: "codex", fetchedAt: now, stale: false, balances: [], pace: {},
     windows: [{ id: "weekly", label: "Weekly", unit: "percent", used: 5, limit: 100 }] },
+  { providerId: "copilot", fetchedAt: now, stale: false, balances: [], pace: {}, windows: [],
+    error: { code: "unauthorized", message: "Session expired." } },
 ];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async () => Response.json({ fetchedAt: now, providers })) as typeof fetch;
@@ -56,8 +58,10 @@ async function mount() {
 test("the Usage page lists every notification rule with its switch and live description", async () => {
   resetUsageAlertPrefs();
   const view = await mount();
-  const titles = [...view.host.querySelectorAll(".settings-section-title")].map((node) => node.textContent);
-  assert.deepEqual(titles, ["Display", "Bar colour", "Pace", "Highlights", "Notifications", "Limit alerts", "After a turn", "Sources"]);
+  const titles = () => [...view.host.querySelectorAll(".settings-section-title")].map((node) => node.textContent);
+  assert.deepEqual(titles(), ["Display", "Notifications", "Limit alerts", "After a turn", "Sources", "Advanced"]);
+  await act(async () => { view.host.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
+  assert.deepEqual(titles().slice(-3), ["Bar colour", "Pace", "Highlights"]);
   for (const key of ["pace", "low", "exhausted", "restored", "sourceProblems", "turn", "cache"]) assert.ok(view.rule(key), key);
   assert.match(view.rule("low")!.textContent ?? "", /When 25% or 10% of a limit is left\./);
   assert.match(view.host.textContent ?? "", /5 of 7 notifications on\./);
@@ -75,6 +79,20 @@ test("the Usage page lists every notification rule with its switch and live desc
   const sources = view.host.querySelector('[role="group"][aria-label="Watch sources"]');
   assert.ok(sources);
   assert.equal(sources.querySelectorAll('input[type="checkbox"]').length, 2);
+  await view.unmount();
+});
+
+test("a limit source is marked only when something is wrong with it", async () => {
+  const view = await mount();
+  const rows = [...view.host.querySelectorAll('[data-settings-item="usage.limits.sources"] .settings-list-row')];
+  const marked = rows.filter((row) => row.querySelector(".ui-badge"));
+  assert.equal(rows.length, 3);
+  assert.deepEqual(marked.map((row) => row.querySelector("strong")?.textContent), ["Copilot"]);
+  assert.match(marked[0]!.querySelector(".settings-list-notice")?.textContent ?? "", /^Session expired\. /);
+  for (const row of rows) {
+    assert.ok(row.querySelector('button[aria-label^="Refresh "]'));
+    assert.equal(row.querySelector('[role="switch"]')?.getAttribute("aria-checked"), "true");
+  }
   await view.unmount();
 });
 

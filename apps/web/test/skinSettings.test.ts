@@ -42,8 +42,9 @@ async function mount() {
   await act(async () => root.render(createElement(AppearancePage)));
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
   await flush();
-  // Import and export wait behind the "Your own scheme" row until it is opened.
-  const fold = () => host.querySelector('[data-settings-item="appearance.ownTheme"] button') as unknown as HTMLButtonElement;
+  // Import and export wait in the closed "Your own scheme" fold.
+  const fold = () => [...host.querySelectorAll(".settings-fold-toggle")]
+    .find((toggle) => toggle.querySelector(".settings-fold-title")?.textContent === tr("settings.pages.ownTheme")) as unknown as HTMLButtonElement;
   assert.equal(present(host.querySelector(".theme-import")), false, "the import form starts closed");
   assert.equal(fold().getAttribute("aria-expanded"), "false");
   await act(async () => fold().click());

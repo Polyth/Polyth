@@ -1,8 +1,8 @@
 // The simpler settings pages: General, Appearance, Chat, Notifications,
-// Behavior, Projects, Agents, MCP, and About.
+// Behavior, Projects and About.
 import { rootProjects } from "@polyth/contracts";
 import { rootProjectId } from "../../privateRoom.ts";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties } from "react";
 import {
   openSettingsPage,
   setUiError,
@@ -26,12 +26,12 @@ import {
 import { api } from "@polyth/session/web-api";
 import { desktopBridge, onServerHostSurface } from "../../desktopBridge.ts";
 import { confirmAlert } from "../../alerts.ts";
-import { CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ResetLink, Row, Section, Seg, SettingsConflictNote, SizeStepper, Toggle, useSettingsDocument } from "./parts.tsx";
+import { AdvancedSettings, CheckGroup, defineSettingsDocument, EmptyState, ErrorState, Fold, PageHead, ResetLink, Row, Section, Seg, SettingsConflictNote, SettingsTargetContext, SizeStepper, Toggle, useSettingsDocument } from "./parts.tsx";
 import CompactShortcutsEditor, { CompactShortcutsReset } from "./CompactShortcutsEditor.tsx";
 import { VoiceCuesSection } from "./VoiceCuesSection.tsx";
 import AccentColorPicker from "./AccentColorPicker.tsx";
 import { WindowLayoutRows, WINDOW_LAYOUT_ITEMS, resetWindow, windowIsDefault } from "./WindowLayoutRows.tsx";
-import { blocksOnDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock } from "./OtherDevicesSection.tsx";
+import { blocksOnDevice, onDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock } from "./OtherDevicesSection.tsx";
 import {
   DEFAULT_TEXT_SIZES, RAIL_PRESETS, TEXT_PARTS, drawnTextRange, drawnTextSize, railPresetOf, railPresetSizes,
   storedTextSize, textPartsCustomized, type RailPreset, type TextPart, type TextSizes,
@@ -41,7 +41,6 @@ import { COMPACT_SHORTCUTS_SETTINGS_ITEM } from "../../compactHeaderFit.ts";
 import { removeProject, saveProjectDefaultsOptimistic } from "../../init.ts";
 import ProjectCleanupSections from "./ProjectCleanupSections.tsx";
 import ProjectFolderDialog from "../ProjectFolderDialog.tsx";
-import { parseMcpServersJson, type McpImportResult } from "../../mcpImport.ts";
 import {
   ACCENT_SWATCHES, FEATURED_SCHEME_IDS, PRESET_THEMES, accentRoles, addCustomTheme, applyTheme, effectiveThemeStyle, exportThemeJson,
   findPalette, loadCustomThemes, parseThemeJson, termAnsiPalette, themeContrastIssues, reapplyTheme, removeCustomTheme, resolveTheme,
@@ -50,8 +49,6 @@ import {
 import type {
   HarnessSelection,
   HarnessSnapshot,
-  McpServerDto,
-  McpTransport,
   ModelRef,
   Project,
   ProjectDefaults,
@@ -68,9 +65,9 @@ import {
   resolveSessionDefaultModel,
   useSessionDefaults,
 } from "../../sessionDefaults.ts";
-import { Badge, Button, IconButton, Popover, ProjectPicker, Select, TextInput, Textarea } from "../ui/index.ts";
+import { Badge, Button, Popover, ProjectPicker, Select, TextInput, Textarea } from "../ui/index.ts";
 import { useShellMode } from "../../responsiveShell.ts";
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
+import { CheckIcon, ChevronDownIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
 import { BackgroundPicker } from "../BackgroundPicker.tsx";
 import { ViewTabsSettingsButton } from "../HeaderViewTabs.tsx";
 import { APP_ICON_CHOICES, appIconSurface, getAppIcon, setAppIcon, subscribeAppIcon, type AppIconChoice } from "../../appIcon.ts";
@@ -182,7 +179,7 @@ function SchemeChip({ tokens }: { tokens: ThemeTokens }) {
   );
 }
 
-export function GeneralPage({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget } = {}) {
+export function GeneralPage() {
   const settings = useStore((s) => s.settings);
   const ui = useUiSettings();
   const device = useSettingsDevice();
@@ -255,7 +252,7 @@ export function GeneralPage({ settingsTarget }: { settingsTarget?: SettingsNavig
   const gesturesHere = blocksOnDevice(gestures, device);
   return (
     <>
-      <PageHead title={tr("settings.pages.general")} blurb={tr("settings.pages.applicationBasicsAndBrowserLocalBehavior")} />
+      <PageHead blurb={tr("settings.pages.applicationBasicsAndBrowserLocalBehavior")} />
       <Section title={tr("settings.pages.interfaceGroup")}>
         <Row label={tr("common.language")} hint={tr("settings.pages.languageReloadHint")} itemId="general.language">
           <Select
@@ -285,7 +282,7 @@ export function GeneralPage({ settingsTarget }: { settingsTarget?: SettingsNavig
         </Row>
       </Section>
       {gesturesHere.length > 0 && <Section title={gesturesGroup}>{gesturesHere}</Section>}
-      <OtherDevicesSection device={device} blocks={gestures} target={settingsTarget?.itemId} />
+      <OtherDevicesSection device={device} blocks={gestures} />
     </>
   );
 }
@@ -325,8 +322,6 @@ function ThemeSection() {
   const [accentPickerOpen, setAccentPickerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [ownOpen, setOwnOpen] = useState(false);
-  const ownId = useId();
   const phone = useShellMode() === "phone";
   const themeTriggerRef = useRef<HTMLButtonElement>(null);
   // Each apply repaints ~35 CSS variables and notifies canvas consumers, so
@@ -405,11 +400,6 @@ function ThemeSection() {
     setJsonPreviewing(false);
     previewApplied.current = false;
     reapplyTheme();
-  };
-  // A draft's preview has its switch inside the fold, so it ends with it.
-  const toggleOwn = () => {
-    if (ownOpen) endJsonPreview();
-    setOwnOpen(!ownOpen);
   };
   const editJson = (next: string) => {
     endJsonPreview();
@@ -582,10 +572,10 @@ function ThemeSection() {
             ref={themeTriggerRef}
             variant="ghost"
             size="sm"
-            className="settings-disclosure-toggle scheme-all"
+            className="scheme-all"
             iconEnd={ChevronDownIcon}
             aria-expanded={pickerOpen}
-            aria-controls="theme-picker-list"
+            {...(pickerOpen ? { "aria-controls": "theme-picker-list" } : {})}
             aria-haspopup="listbox"
             onClick={() => setPickerOpen((open) => !open)}
           >
@@ -714,21 +704,11 @@ function ThemeSection() {
           </Popover>
         )}
       </Row>
-      <Row label={tr("settings.pages.ownTheme")} hint={tr("settings.pages.ownThemeHint")} itemId="appearance.ownTheme">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="settings-disclosure-toggle"
-          iconEnd={ownOpen ? ChevronUpIcon : ChevronDownIcon}
-          aria-expanded={ownOpen}
-          {...(ownOpen ? { "aria-controls": ownId } : {})}
-          onClick={toggleOwn}
-        >
-          {tr("settings.pages.ownThemeOpen")}
-        </Button>
-      </Row>
-      {ownOpen && (
-        <div id={ownId} className="settings-subrow theme-own">
+      <Fold title={tr("settings.pages.ownTheme")} labels={[tr("settings.pages.ownThemeOpen")]} items={["appearance.ownTheme"]}>
+        {/* A draft's preview has its switch in here, so it ends with the fold. */}
+        <OnClose run={endJsonPreview} />
+        <div className="theme-own" data-settings-item="appearance.ownTheme">
+          <p className="set-row-hint">{tr("settings.pages.ownThemeHint")}</p>
           {customs.length > 0 && (
             <div className="theme-custom-list">
               {customs.map((t) => (
@@ -778,7 +758,7 @@ function ThemeSection() {
             </div>
           </div>
         </div>
-      )}
+      </Fold>
     </>
   );
 }
@@ -808,51 +788,25 @@ function RailSizeRange({
 /** Rows that sit behind a disclosure. A search hit or deep link on one of them
  *  arrives as the page's target and opens its group, since a collapsed row is
  *  not rendered and cannot be scrolled to. */
-const TEXT_SIZE_ITEMS = new Set([
+const TEXT_SIZE_ITEMS: readonly string[] = [
   "appearance.chatFontSize", "appearance.fontSize", "appearance.headerFontSize",
   "appearance.subheaderFontSize", "appearance.terminalFontSize", "appearance.editorFontSize",
-]);
-const RAIL_SIZE_ITEMS = new Set([
+];
+const RAIL_SIZE_ITEMS: readonly string[] = [
   "appearance.leftRailSize", "appearance.rightRailSize", "appearance.topRailSize", "appearance.railSpacing",
-]);
+];
 const RAIL_PRESET_NAMES = {
   compact: "settings.pages.railSizeCompact",
   standard: "settings.pages.railSizeStandard",
   large: "settings.pages.railSizeLarge",
 } as const satisfies Record<RailPreset, string>;
 
-/** A family's per-part controls, one click under its leading control. While
- *  closed, `summary` names what the group holds, so a part is found without
- *  opening it to look. */
-function SizeDetails({ open, onToggle, label, summary, children }: {
-  open: boolean;
-  onToggle: () => void;
-  label: string;
-  summary?: readonly string[];
-  children: ReactNode;
-}) {
-  const bodyId = useId();
-  return (
-    <div className="settings-subrow settings-size-details">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="settings-disclosure-toggle"
-        iconEnd={open ? ChevronUpIcon : ChevronDownIcon}
-        aria-expanded={open}
-        {...(open ? { "aria-controls": bodyId } : {})}
-        onClick={onToggle}
-      >
-        {label}
-      </Button>
-      {!open && summary && summary.length > 0 && (
-        <p className="settings-size-details-summary">
-          {summary.flatMap((name, index) => [index > 0 ? " " : null, <span key={name}>{name}</span>])}
-        </p>
-      )}
-      {open && <div id={bodyId} className="settings-size-details-body">{children}</div>}
-    </div>
-  );
+/** Runs when the fold around it closes. */
+function OnClose({ run }: { run: () => void }) {
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => () => latest.current(), []);
+  return null;
 }
 
 /** Each text size's row: its name says what it changes on screen. */
@@ -870,16 +824,7 @@ const TEXT_PART_NAMES = {
 function textPartAt(target: EventTarget | null): string | null {
   const row = (target as Partial<Element> | null)?.closest?.("[data-settings-item]") as HTMLElement | null | undefined;
   const item = row?.dataset.settingsItem ?? null;
-  return item && TEXT_SIZE_ITEMS.has(item) ? item : null;
-}
-
-/** Opens a disclosure when the page is routed to one of the rows inside it. */
-function useOpenForTarget(items: ReadonlySet<string>, target: string | undefined, initial = false) {
-  const [open, setOpen] = useState(() => initial || (!!target && items.has(target)));
-  useEffect(() => {
-    if (target && items.has(target)) setOpen(true);
-  }, [items, target]);
-  return [open, setOpen] as const;
+  return item && TEXT_SIZE_ITEMS.includes(item) ? item : null;
 }
 
 const APP_ICON_LABELS: Record<AppIconChoice, () => string> = {
@@ -912,7 +857,6 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   const deviceEffects = useDeviceEffects();
   const settings = useStore((s) => s.settings);
   const device = useSettingsDevice();
-  const target = settingsTarget?.itemId;
   const railPreset = railPresetOf(ui);
   const textSizes: TextSizes = {
     fontSize: settings.fontSize,
@@ -922,10 +866,6 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
     terminalFontSize: ui.terminalFontSize,
     editorFontSize: ui.editorFontSize,
   };
-  // Sizes set one by one open with their rows, so the numbers stay in view,
-  // as hand-set rails do.
-  const [textOpen, setTextOpen] = useOpenForTarget(TEXT_SIZE_ITEMS, target, textPartsCustomized(textSizes));
-  const [railOpen, setRailOpen] = useOpenForTarget(RAIL_SIZE_ITEMS, target, railPreset === null);
   // The text a per-size row changes, lit in the preview while that row is
   // pointed at or focused.
   const [litTextPart, setLitTextPart] = useState<string | null>(null);
@@ -933,18 +873,14 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   const textPartNames = Object.fromEntries(TEXT_PARTS.map((part) => [part.item, textPartName(part)]));
   // A click on a preview sample opens the per-size rows and puts focus on
   // that sample's own slider, so the text a person sees is the text they set.
-  const [pickedTextPart, setPickedTextPart] = useState<string | null>(null);
-  const pickTextPart = (item: string) => {
-    setTextOpen(true);
-    setPickedTextPart(item);
-  };
+  const [pickedTextPart, setPickedTextPart] = useState<SettingsNavigationTarget>();
+  const pickTextPart = (itemId: string) => setPickedTextPart({ itemId });
   useEffect(() => {
     if (!pickedTextPart) return;
-    const row = document.querySelector<HTMLElement>(`[data-settings-item="${pickedTextPart}"]`);
+    const row = document.querySelector<HTMLElement>(`[data-settings-item="${pickedTextPart.itemId}"]`);
     row?.scrollIntoView({ block: "nearest" });
     // A size row's one input is its stepper's slider.
     row?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
-    setPickedTextPart(null);
   }, [pickedTextPart]);
   // The percentage multiplies every size; a row sets its own part to the
   // size it shows, at the percentage in force.
@@ -1031,7 +967,9 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
             onChange={(preset) => { if (preset !== "custom") setUiSettings(railPresetSizes(preset)); }}
           />
         </Row>
-        <SizeDetails open={railOpen} onToggle={() => setRailOpen(!railOpen)} label={tr("settings.pages.railSizesEach")}>
+        {/* Rails set one by one open with their rows, so the numbers stay in
+            view; so do the text sizes below. */}
+        <Fold title={tr("settings.pages.railSizesEach")} items={RAIL_SIZE_ITEMS} defaultOpen={railPreset === null}>
           <Row label={leftRailSize} hint={tr("settings.pages.leftRailSizeHint")} itemId="appearance.leftRailSize">
             <RailSizeRange value={ui.leftRailSize} label={leftRailSize} onChange={(leftRailSize) => setUiSettings({ leftRailSize })} />
           </Row>
@@ -1052,7 +990,7 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
               onChange={(railSpacing) => setUiSettings({ railSpacing })}
             />
           </Row>
-        </SizeDetails>
+        </Fold>
       </>
     ),
   };
@@ -1074,7 +1012,7 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
   };
   return (
     <>
-      <PageHead title={tr("settings.pages.appearance")} blurb={tr("settings.pages.visualPreferencesSavedInThisBrowserAnd")} />
+      <PageHead blurb={tr("settings.pages.visualPreferencesSavedInThisBrowserAnd")} />
       <Section
         title={tr("settings.pages.appearanceTheme")}
         hint={tr("settings.pages.appearanceThemeHint")}
@@ -1202,38 +1140,39 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
           />
         </Row>
         <TextSizePreview lit={litTextPart} parts={textPartNames} onLight={setLitTextPart} onPick={pickTextPart} />
-        <SizeDetails
-          open={textOpen}
-          onToggle={() => setTextOpen(!textOpen)}
-          label={tr("settings.pages.textSizesEach")}
-          summary={TEXT_PARTS.map(textPartName)}
-        >
-          <div
-            className="settings-text-parts"
-            onPointerOver={(event) => setLitTextPart(textPartAt(event.target))}
-            onPointerLeave={() => setLitTextPart(null)}
-            onFocus={(event) => setLitTextPart(textPartAt(event.target))}
-            onBlur={() => setLitTextPart(null)}
+        <SettingsTargetContext.Provider value={pickedTextPart ?? settingsTarget}>
+          <Fold
+            title={tr("settings.pages.textSizesEach")}
+            labels={TEXT_PARTS.map(textPartName)}
+            items={TEXT_SIZE_ITEMS}
+            defaultOpen={textPartsCustomized(textSizes)}
           >
-            {TEXT_PARTS.map((part) => {
-              const name = textPartName(part);
-              const range = drawnTextRange(part, textScale);
-              return (
-                <Row key={part.key} label={name} hint={tr(TEXT_PART_NAMES[part.key][1])} itemId={part.item}>
-                  <SizeStepper
-                    value={drawnTextSize(textSizes, part, textScale)}
-                    min={range.min}
-                    max={range.max}
-                    label={name}
-                    unit={tr("settings.pages.px")}
-                    specimen={{ text: "Ag", ...(part.mono ? { mono: true } : {}) }}
-                    onChange={(drawn) => setTextPart(part, drawn)}
-                  />
-                </Row>
-              );
-            })}
-          </div>
-        </SizeDetails>
+            <div
+              onPointerOver={(event) => setLitTextPart(textPartAt(event.target))}
+              onPointerLeave={() => setLitTextPart(null)}
+              onFocus={(event) => setLitTextPart(textPartAt(event.target))}
+              onBlur={() => setLitTextPart(null)}
+            >
+              {TEXT_PARTS.map((part) => {
+                const name = textPartName(part);
+                const range = drawnTextRange(part, textScale);
+                return (
+                  <Row key={part.key} label={name} hint={tr(TEXT_PART_NAMES[part.key][1])} itemId={part.item}>
+                    <SizeStepper
+                      value={drawnTextSize(textSizes, part, textScale)}
+                      min={range.min}
+                      max={range.max}
+                      label={name}
+                      unit={tr("settings.pages.px")}
+                      specimen={{ text: "Ag", ...(part.mono ? { mono: true } : {}) }}
+                      onChange={(drawn) => setTextPart(part, drawn)}
+                    />
+                  </Row>
+                );
+              })}
+            </div>
+          </Fold>
+        </SettingsTargetContext.Provider>
       </Section>
       {/* Rails exist where there is a Sidebar, so a phone's section is the density alone. */}
       <Section title={tr(device === "phone" ? "settings.pages.density" : "settings.pages.densityRailsGroup")}>
@@ -1261,7 +1200,7 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
           </Row>
         </Section>
       )}
-      <OtherDevicesSection device={device} blocks={[windowLayoutBlock, statusBarBlock, railsBlock, tabletBlock]} target={target} />
+      <OtherDevicesSection device={device} blocks={[windowLayoutBlock, statusBarBlock, railsBlock, tabletBlock]} />
     </>
   );
 }
@@ -1335,7 +1274,7 @@ export function NotificationsPage() {
   });
   return (
     <>
-      <PageHead title={tr("settings.pages.notifications")} blurb={tr("settings.pages.getToldWhenASessionNeedsYou")} />
+      <PageHead blurb={tr("settings.pages.getToldWhenASessionNeedsYou")} />
       <Section title={tr("settings.pages.alertsGroup")}>
         <Row label={tr("settings.pages.desktopNotification")} hint={desktopHint} itemId="notifications.desktop">
           <div className="settings-inline-controls">
@@ -1414,8 +1353,10 @@ export function NotificationsPage() {
           />
         </Row>
       </Section>
-      <VoiceCuesSection />
-      <Section title={tr("settings.pages.notificationTextGroup")}>
+      <AdvancedSettings
+        labels={[tr("settings.pages.notificationTitle"), tr("settings.pages.keepReadNotifications"), tr("settings.voiceCues.title")]}
+        items={["notifications.template", "notifications.centreHistory", "notifications.voiceCues"]}
+      >
         <Row
           label={tr("settings.pages.notificationTitle")}
           hint={tr("settings.pages.notificationTitleHint")}
@@ -1456,7 +1397,8 @@ export function NotificationsPage() {
             label={tr("settings.pages.keepReadNotifications")}
           />
         </Row>
-      </Section>
+        <VoiceCuesSection />
+      </AdvancedSettings>
     </>
   );
 }
@@ -1624,18 +1566,15 @@ const behaviorInstructionsSpec = defineSettingsDocument<BehaviorInstructionsReco
 function BehaviorInstructionsEditor() {
   const doc = useSettingsDocument(behaviorInstructionsSpec);
   if (doc.phase === "error") {
-    return (
-      <div className="behavior-editor" data-settings-item="behavior.instructions">
-        <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
-      </div>
-    );
+    return <div data-settings-item="behavior.instructions"><ErrorState compact error={doc.loadFailure} onRetry={doc.reload} /></div>;
   }
   return (
-    <div className="behavior-editor" data-settings-item="behavior.instructions">
+    <>
       <Row
         layout="stacked"
         label={tr("settings.pages.globalInstructions")}
         hint={tr("settings.pages.instructionsHint", { path: doc.value?.pathLabel || "…" })}
+        itemId="behavior.instructions"
       >
         <Textarea
           rows={7}
@@ -1646,11 +1585,11 @@ function BehaviorInstructionsEditor() {
         />
       </Row>
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-    </div>
+    </>
   );
 }
 
-export function BehaviorPage({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget } = {}) {
+export function BehaviorPage() {
   const ui = useUiSettings();
   const device = useSettingsDevice();
   const commandsEnabled = useSyncExternalStore(subscribePackages, () => isPackageEnabled("commands"));
@@ -1703,24 +1642,37 @@ export function BehaviorPage({ settingsTarget }: { settingsTarget?: SettingsNavi
     devices: ["desktop"],
     labels: [tr("settings.pages.sharedPinnedWindow")],
     items: ["behavior.sharedPinnedWindow"],
-    ownSection: true,
     render: () => (
-      <Section title={tr("settings.pages.sectionPackageWindows")}>
-        <Row label={tr("settings.pages.sharedPinnedWindow")} hint={tr("settings.pages.sharedPinnedWindowHint")} itemId="behavior.sharedPinnedWindow">
-          <Toggle on={ui.sharedPinnedWindow} onChange={(v) => setUiSettings({ sharedPinnedWindow: v })} label={tr("settings.pages.sharedPinnedWindow")} />
-        </Row>
-      </Section>
+      <Row label={tr("settings.pages.sharedPinnedWindow")} hint={tr("settings.pages.sharedPinnedWindowHint")} itemId="behavior.sharedPinnedWindow">
+        <Toggle on={ui.sharedPinnedWindow} onChange={(v) => setUiSettings({ sharedPinnedWindow: v })} label={tr("settings.pages.sharedPinnedWindow")} />
+      </Row>
     ),
+  };
+  const windowHere = onDevice(pinnedWindowBlock, device) ? [pinnedWindowBlock] : [];
+  const advanced = {
+    labels: [
+      tr("settings.pages.favoriteSubagents"),
+      tr("settings.pages.workspaceInstructions"),
+      ...(commandsEnabled ? [tr("settings.pages.slashCommandsSnippets")] : []),
+      ...windowHere.flatMap((block) => block.labels),
+    ],
+    items: ["behavior.favoriteSubagents", "behavior.workspaceInstructions", ...windowHere.flatMap((block) => block.items)],
   };
   return (
     <>
-      <PageHead title={tr("settings.pages.behavior")} blurb={tr("settings.pages.workspaceSafetyFlowAndGlobalAgentInstructions")} />
-      <Section title={tr("settings.pages.sectionSessions")}>
+      <PageHead blurb={tr("settings.pages.behaviorBlurb")} />
+      <Section title={tr("settings.pages.sectionInstructions")}>
+        <BehaviorInstructionsEditor />
+      </Section>
+      <Section title={tr("settings.pages.savingGroup")}>
         <Row label={tr("settings.pages.confirmBeforeArchivingSessions")} hint={tr("settings.pages.askBeforeASessionIsMovedTo")} itemId="behavior.confirmArchive">
           <Toggle on={ui.confirmSessionArchive} onChange={(v) => setUiSettings({ confirmSessionArchive: v })} label={tr("settings.pages.confirmArchive")} />
         </Row>
+        <Row label={tr("settings.pages.editorAutosave")} hint={tr("settings.pages.savesEditsAfterAShortPauseRevision")} itemId="behavior.autosave">
+          <Toggle on={ui.editorAutosave} onChange={(v) => setUiSettings({ editorAutosave: v })} label={tr("settings.pages.editorAutosave")} />
+        </Row>
       </Section>
-      <Section title={tr("settings.pages.sectionAgents")}>
+      <AdvancedSettings labels={advanced.labels} items={advanced.items}>
         <Row label={tr("settings.pages.favoriteSubagents")} hint={tr("settings.pages.favoriteSubagentsHint")} itemId="behavior.favoriteSubagents">
           <Toggle
             on={favoriteSubagents}
@@ -1746,17 +1698,9 @@ export function BehaviorPage({ settingsTarget }: { settingsTarget?: SettingsNavi
             <Button size="sm" variant="quiet" onClick={() => openSettingsPage("commands")}>{tr("settings.pages.openCommands")}</Button>
           </Row>
         )}
-      </Section>
-      <Section title={tr("settings.pages.sectionInstructions")}>
-        <BehaviorInstructionsEditor />
-      </Section>
-      <Section title={tr("settings.pages.sectionEditor")}>
-        <Row label={tr("settings.pages.editorAutosave")} hint={tr("settings.pages.savesEditsAfterAShortPauseRevision")} itemId="behavior.autosave">
-          <Toggle on={ui.editorAutosave} onChange={(v) => setUiSettings({ editorAutosave: v })} label={tr("settings.pages.editorAutosave")} />
-        </Row>
-      </Section>
-      {blocksOnDevice([pinnedWindowBlock], device)}
-      <OtherDevicesSection device={device} blocks={[pinnedWindowBlock]} target={settingsTarget?.itemId} />
+        {blocksOnDevice([pinnedWindowBlock], device)}
+      </AdvancedSettings>
+      <OtherDevicesSection device={device} blocks={[pinnedWindowBlock]} />
     </>
   );
 }
@@ -1862,6 +1806,13 @@ function ProjectInterfaceSection({ activeProject }: { activeProject: Project | u
   );
 }
 
+/** Housekeeping of the picked project, and the layout of all of them. */
+const PROJECT_ADVANCED_ITEMS = [
+  "projects.cleanup", "projects.retentionSkipIsolated", "projects.autoCleanupExpiredSessions",
+  "projects.archives", "projects.autoDeleteArchives",
+  "projects.isolation", "projects.isolateByDefault", "projects.interface",
+] as const;
+
 export function ProjectsPage() {
   const registryProjects = useStore((s) => s.projectRegistry.projects);
   const sessions = useStore((s) => s.sessions);
@@ -1946,7 +1897,6 @@ export function ProjectsPage() {
 
   return (
     <div className="projects-settings-page">
-      <ProjectInterfaceSection activeProject={projects.find((project) => project.id === activeProjectId)} />
       <div className="projects-settings-picker">
         {selectedProject && (
           <ProjectPicker
@@ -1975,20 +1925,6 @@ export function ProjectsPage() {
           <Section title={tr("projectappearancedialog.projectAppearance")} itemId="projects.appearance">
             <ProjectAppearanceDialogCore key={selectedProject.id} project={selectedProject} inline />
           </Section>
-
-          {/* Canvas ships off. A project turns it on here or from the header
-              menu; nothing enables it implicitly. */}
-          <Section
-            title={tr("settings.pages.sectionWorkspace")}
-            {...(interfaceMode === "shared" ? { hint: tr("projectcomposition.interfaceSharedNote") } : {})}
-          >
-            <Row label={tr("settings.pages.projectCanvas")} hint={tr("settings.pages.projectCanvasHint")} itemId="projects.canvas">
-              <ProjectCanvasToggle projectId={selectedProject.id} />
-            </Row>
-            <ProjectProfileRows projectId={selectedProject.id} />
-          </Section>
-
-          <ProjectSettingsPagesSection project={selectedProject} />
 
           <Section title={tr("settings.pages.newSession")}>
             <Row label={tr("settings.pages.defaultHarness")} hint={tr("settings.pages.overridesTheGlobalDefaultForNewSessions")} itemId="projects.executionHarness">
@@ -2044,42 +1980,67 @@ export function ProjectsPage() {
             </Row>
           </Section>
 
-          {/* Each person chooses cleanup for each project; it reaches only
-              their own chats here. */}
-          <ProjectCleanupSections
-            key={selectedProject.id}
-            projectId={selectedProject.id}
-            projectIds={projects.map((project) => project.id)}
-          />
-
-          {/* Isolation ships off: until a project opts in, no isolation
-              control appears anywhere. A virtualized environment is the
-              planned second level and is shown but not selectable yet. */}
-          <Section title={tr("settings.pages.sectionIsolation")}>
-            <Row label={tr("settings.pages.isolationLevel")} hint={tr("settings.pages.isolationLevelHint")} itemId="projects.isolation">
-              <Seg
-                label={tr("settings.pages.isolationLevel")}
-                value={projectIsolationLevel(selectedProject.defaults)}
-                options={[
-                  ["off", tr("settings.pages.isolationOff")],
-                  ["workspace", tr("settings.pages.isolationWorkspace")],
-                ]}
-                onChange={(isolation) => void saveIsolation(selectedProject.id, { isolation })}
-              />
+          {/* Canvas ships off. A project turns it on here or from the header
+              menu; nothing enables it implicitly. */}
+          <Section
+            title={tr("settings.pages.sectionWorkspace")}
+            {...(interfaceMode === "shared" ? { hint: tr("projectcomposition.interfaceSharedNote") } : {})}
+          >
+            <Row label={tr("settings.pages.projectCanvas")} hint={tr("settings.pages.projectCanvasHint")} itemId="projects.canvas">
+              <ProjectCanvasToggle projectId={selectedProject.id} />
             </Row>
-            {projectIsolationLevel(selectedProject.defaults) === "workspace" && (
-              <Row label={tr("settings.pages.isolateByDefault")} hint={tr("settings.pages.isolateByDefaultHint")} itemId="projects.isolateByDefault">
-                <Toggle
-                  on={projectIsolatesByDefault(selectedProject.defaults)}
-                  onChange={(isolateByDefault) => void saveIsolation(selectedProject.id, { isolateByDefault })}
-                  label={tr("settings.pages.isolateByDefault")}
+            <ProjectProfileRows projectId={selectedProject.id} />
+          </Section>
+
+          <ProjectSettingsPagesSection project={selectedProject} />
+
+          <AdvancedSettings
+            labels={[
+              tr("settings.sessionspage.sessionRetention"), tr("settings.sessionspage.archiveCleanup"),
+              tr("settings.pages.sectionIsolation"), tr("projectcomposition.interfaceTitle"),
+            ]}
+            items={PROJECT_ADVANCED_ITEMS}
+          >
+            {/* Each person chooses cleanup for each project; it reaches only
+                their own chats here. */}
+            <ProjectCleanupSections
+              key={selectedProject.id}
+              projectId={selectedProject.id}
+              projectIds={projects.map((project) => project.id)}
+            />
+
+            {/* Isolation ships off: until a project opts in, no isolation
+                control appears anywhere. A virtualized environment is the
+                planned second level and is shown but not selectable yet. */}
+            <Section title={tr("settings.pages.sectionIsolation")}>
+              <Row label={tr("settings.pages.isolationLevel")} hint={tr("settings.pages.isolationLevelHint")} itemId="projects.isolation">
+                <Seg
+                  label={tr("settings.pages.isolationLevel")}
+                  value={projectIsolationLevel(selectedProject.defaults)}
+                  options={[
+                    ["off", tr("settings.pages.isolationOff")],
+                    ["workspace", tr("settings.pages.isolationWorkspace")],
+                  ]}
+                  onChange={(isolation) => void saveIsolation(selectedProject.id, { isolation })}
                 />
               </Row>
-            )}
-            <Row label={tr("settings.pages.isolationEnvironment")} hint={tr("settings.pages.isolationEnvironmentHint")}>
-              <Badge>{tr("settings.pages.isolationLater")}</Badge>
-            </Row>
-          </Section>
+              {projectIsolationLevel(selectedProject.defaults) === "workspace" && (
+                <Row label={tr("settings.pages.isolateByDefault")} hint={tr("settings.pages.isolateByDefaultHint")} itemId="projects.isolateByDefault">
+                  <Toggle
+                    on={projectIsolatesByDefault(selectedProject.defaults)}
+                    onChange={(isolateByDefault) => void saveIsolation(selectedProject.id, { isolateByDefault })}
+                    label={tr("settings.pages.isolateByDefault")}
+                  />
+                </Row>
+              )}
+              <Row label={tr("settings.pages.isolationEnvironment")} hint={tr("settings.pages.isolationEnvironmentHint")}>
+                <Badge>{tr("settings.pages.isolationLater")}</Badge>
+              </Row>
+            </Section>
+
+            {/* About every project at once, so it stands after the picked one. */}
+            <ProjectInterfaceSection activeProject={projects.find((project) => project.id === activeProjectId)} />
+          </AdvancedSettings>
 
           <Section title={tr("settings.pages.sectionDanger")} tone="danger">
             <Row label={tr("settings.pages.removeProjectButton")} hint={tr("settings.pages.removeProjectHint")}>
@@ -2134,283 +2095,6 @@ function ProjectSettingsPagesSection({ project }: { project: Project }) {
         />
       )}
     </Section>
-  );
-}
-
-function McpServerForm({ existing, onDone }: { existing?: McpServerDto; onDone: () => void }) {
-  const [name, setName] = useState(existing?.name ?? "");
-  const [kind, setKind] = useState<"stdio" | "http">(existing?.transport.kind ?? "stdio");
-  const [command, setCommand] = useState(existing?.transport.kind === "stdio" ? existing.transport.command : "");
-  const [args, setArgs] = useState(existing?.transport.kind === "stdio" ? existing.transport.args.join(" ") : "");
-  const [url, setUrl] = useState(existing?.transport.kind === "http" ? existing.transport.url : "");
-  // Env keys / header names with values entered once; values are write-only.
-  // Editing prefills the key names with EMPTY values — stored values are never
-  // echoed back; leaving a value blank keeps the stored one.
-  const [secretRows, setSecretRows] = useState<Array<{ key: string; value: string }>>(() => {
-    if (!existing) return [];
-    const keys = existing.transport.kind === "stdio" ? existing.transport.envKeys : existing.transport.headersSecretRefs;
-    return keys.map((key) => ({ key, value: "" }));
-  });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const keys = secretRows.map((r) => r.key.trim()).filter(Boolean);
-      const secrets: Record<string, string> = {};
-      for (const r of secretRows) if (r.key.trim() && r.value) secrets[r.key.trim()] = r.value;
-      const transport: McpTransport = kind === "stdio"
-        ? { kind: "stdio", command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : [], envKeys: keys }
-        : { kind: "http", url: url.trim(), headersSecretRefs: keys };
-      if (existing) {
-        await api.mcpUpdate(existing.id, {
-          name: name.trim(), transport,
-          ...(Object.keys(secrets).length ? { secrets } : {}),
-        }, existing.revision);
-      } else {
-        await api.mcpCreate({ name: name.trim(), transport, ...(Object.keys(secrets).length ? { secrets } : {}) });
-      }
-      onDone();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="mcp-form">
-      <div className="mcp-form-row">
-        <TextInput uiSize="sm" value={name} placeholder={tr("settings.pages.name")} className="mcp-server-name" onChange={(e) => setName(e.target.value)} aria-label={tr("settings.pages.serverName")} />
-        <Seg value={kind} options={[["stdio", "stdio"], ["http", "HTTP"]]} onChange={setKind} />
-      </div>
-      {kind === "stdio" ? (
-        <div className="mcp-form-row">
-          <TextInput uiSize="sm" value={command} placeholder={tr("settings.pages.commandNoShell")} className="mcp-command" onChange={(e) => setCommand(e.target.value)} aria-label={tr("settings.pages.command")} />
-          <TextInput uiSize="sm" value={args} placeholder={tr("settings.pages.argsSpaceSeparated")} onChange={(e) => setArgs(e.target.value)} aria-label={tr("settings.pages.arguments")} />
-        </div>
-      ) : (
-        <div className="mcp-form-row">
-          <TextInput uiSize="sm" value={url} placeholder={tr("settings.pages.httpsHostMcp")} onChange={(e) => setUrl(e.target.value)} aria-label={tr("settings.pages.serverUrl")} />
-        </div>
-      )}
-      <div className="mcp-secrets">
-        <div className="stat-label">{kind === "stdio" ? tr("settings.pages.environmentSecrets") : tr("settings.pages.headerSecrets")} <span className="muted">{tr("settings.pages.valuesStoredServerSideNeverShownAgain")}</span></div>
-        {secretRows.map((row, i) => (
-          <div key={i} className="mcp-form-row">
-            <TextInput uiSize="sm" value={row.key} placeholder={kind === "stdio" ? tr("settings.pages.envKey") : tr("settings.pages.headerName")} className="mcp-secret-key"
-              onChange={(e) => setSecretRows((rs) => rs.map((r, j) => j === i ? { ...r, key: e.target.value } : r))} />
-            <TextInput uiSize="sm" type="password" value={row.value} placeholder={tr("settings.pages.value")}
-              onChange={(e) => setSecretRows((rs) => rs.map((r, j) => j === i ? { ...r, value: e.target.value } : r))} />
-            <IconButton icon={DeleteIcon} size="sm" variant="danger" label={`${tr("common.remove")} ${tr("settings.pages.secret")}`} onClick={() => setSecretRows((rs) => rs.filter((_, j) => j !== i))} />
-          </div>
-        ))}
-        <Button size="sm" variant="ghost" onClick={() => setSecretRows((rs) => [...rs, { key: "", value: "" }])}>{tr("settings.pages.secret")}</Button>
-      </div>
-      {error && <div className="form-error">{error}</div>}
-      <div className="mcp-form-row">
-        <Button size="sm" busy={busy} disabled={!name.trim() || (kind === "stdio" ? !command.trim() : !url.trim())} onClick={() => void submit()}>
-          {existing ? tr("settings.pages.saveChanges") : tr("settings.pages.addServer")}
-        </Button>
-        {existing && <Button size="sm" disabled={busy} onClick={onDone}>{tr("common.cancel")}</Button>}
-      </div>
-    </div>
-  );
-}
-
-/** Paste an mcpServers JSON block, preview the mapped entries, then save. */
-function McpImportForm({ existingNames, onDone }: { existingNames: string[]; onDone: () => void }) {
-  const [text, setText] = useState("");
-  const [preview, setPreview] = useState<McpImportResult | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<string[]>([]);
-
-  const doImport = async () => {
-    if (!preview) return;
-    setBusy(true);
-    const out: string[] = [];
-    for (const entry of preview.entries) {
-      try {
-        await api.mcpCreate({
-          name: entry.name, transport: entry.transport,
-          ...(entry.secrets ? { secrets: entry.secrets } : {}),
-          ...(entry.enabled === false ? { enabled: false } : {}),
-        });
-        out.push(`✓ ${entry.name}`);
-      } catch (e) {
-        out.push(`✗ ${entry.name}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-      setResults([...out]);
-    }
-    setBusy(false);
-    if (out.every((line) => line.startsWith("✓"))) onDone();
-  };
-
-  return (
-    <div className="mcp-form" data-settings-item="mcp.import">
-      <div className="stat-label">{tr("settings.pages.importJson")}{" "}<span className="muted">{tr("settings.pages.mcpserversBlockClaudeOrOpencodeShapeEnv")}</span></div>
-      <Textarea
-        rows={6}
-        className="mono"
-        placeholder={tr("settings.pages.valueNN")}
-        value={text}
-        onChange={(e) => { setText(e.target.value); setPreview(null); setResults([]); }}
-      />
-      {preview && (
-        <div className="mcp-import-preview">
-          {preview.entries.map((entry) => {
-            const dup = existingNames.includes(entry.name);
-            const secretKeys = entry.transport.kind === "stdio" ? entry.transport.envKeys : entry.transport.headersSecretRefs;
-            return (
-              <div key={entry.name} className="set-row-hint mono">
-                {dup ? "⚠" : "+"} {entry.name} · {entry.transport.kind === "stdio"
-                  ? `${entry.transport.command} ${entry.transport.args.join(" ")}`.trim()
-                  : entry.transport.url}
-                {secretKeys.length > 0 && <span className="secret-redacted"> {tr("settings.pages.secrets")}{" "}{secretKeys.join(", ")}</span>}
-                {dup && <span> {tr("settings.pages.nameAlreadyExistsWillFail")}</span>}
-              </div>
-            );
-          })}
-          {preview.errors.map((e, i) => <div key={i} className="form-error">{e}</div>)}
-        </div>
-      )}
-      {results.map((line, i) => (
-        <div key={i} className={line.startsWith("✗") ? "form-error" : "set-row-hint"}>{line}</div>
-      ))}
-      <div className="mcp-form-row">
-        <Button size="sm" disabled={busy || !text.trim()} onClick={() => setPreview(parseMcpServersJson(text))}>
-          {tr("settings.pages.preview")}</Button>
-        <Button size="sm" busy={busy} disabled={!preview || preview.entries.length === 0} onClick={() => void doImport()}>
-          {busy
-            ? tr("settings.pages.importing")
-            : (preview?.entries.length ?? 0) === 1
-              ? tr("settings.pages.importOneServer")
-              : tr("settings.pages.importValueServers", { count: preview?.entries.length ?? 0 })}
-        </Button>
-        <Button size="sm" disabled={busy} onClick={onDone}>{tr("common.cancel")}</Button>
-      </div>
-    </div>
-  );
-}
-
-function mcpStatusBadge(status: McpServerDto["status"]): { label: string; tone: "neutral" | "success" | "danger" } {
-  if (status === "connected") return { label: tr("settings.pages.mcpStatusConnected"), tone: "success" };
-  if (status === "error") return { label: tr("settings.pages.mcpStatusError"), tone: "danger" };
-  if (status === "disabled") return { label: tr("settings.pages.mcpStatusDisabled"), tone: "neutral" };
-  return { label: tr("settings.pages.mcpStatusStarting"), tone: "neutral" };
-}
-
-export function McpPage({ embedded = false }: { embedded?: boolean }) {
-  const [servers, setServers] = useState<McpServerDto[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [testMsg, setTestMsg] = useState<Record<string, string>>({});
-  const [probing, setProbing] = useState<string | null>(null);
-  const refresh = () => void api.mcpList().then(setServers);
-  useEffect(() => { refresh(); }, []);
-
-  const probe = async (s: McpServerDto) => {
-    setProbing(s.id);
-    const r = await api.mcpProbe(s.id).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
-    setProbing(null);
-    setTestMsg((m) => ({ ...m, [s.id]: `${r.ok ? "✓" : "✗"} ${r.message}` }));
-    refresh();
-  };
-  // Enable and remove reflect at once; a rejection restores the row (at its
-  // place) and reports, then the list is re-read. Each request is sent once.
-  const setServerEnabled = (s: McpServerDto, enabled: boolean) => {
-    setServers((current) => current.map((item) => item.id === s.id ? { ...item, enabled } : item));
-    void api.mcpUpdate(s.id, { enabled }, s.revision)
-      .catch((error) => {
-        setServers((current) => current.map((item) => item.id === s.id ? { ...item, enabled: s.enabled } : item));
-        setUiError(friendlyError(tr("common.error"), error));
-      })
-      .finally(refresh);
-  };
-  const removeServer = (s: McpServerDto) => {
-    const index = servers.findIndex((item) => item.id === s.id);
-    setServers((current) => current.filter((item) => item.id !== s.id));
-    void api.mcpRemove(s.id)
-      .catch((error) => {
-        setServers((current) => current.some((item) => item.id === s.id)
-          ? current
-          : [...current.slice(0, index), s, ...current.slice(index)]);
-        setUiError(friendlyError(tr("common.error"), error));
-      })
-      .finally(refresh);
-  };
-
-  return (
-    <div className="mcp-page">
-      {!embedded && <PageHead title={tr("settings.pages.mcp")} blurb={tr("settings.pages.modelContextProtocolServersAppliedToThe")} />}
-      {embedded && <p className="mcp-page-intro ui-meta">{tr("settings.pages.mcpEmbeddedHint")}</p>}
-      <div className="mcp-list" data-settings-item="mcp.servers">
-        {servers.length === 0 && !adding && (
-          <EmptyState
-            compact={embedded}
-            icon="server"
-            title={tr("settings.pages.noMcpServersConfigured")}
-            body={tr("settings.pages.addAStdioOrHttpServerThe")}
-          />
-        )}
-        {servers.map((s) => {
-          const status = mcpStatusBadge(s.enabled ? s.status : "disabled");
-          return editingId === s.id ? (
-            <McpServerForm key={s.id} existing={s} onDone={() => { setEditingId(null); refresh(); }} />
-          ) : (
-            <div key={s.id} className="set-row mcp-server-row">
-              <div className="set-row-text">
-                <div className="set-row-label mcp-server-title">
-                  <span>{s.name}</span>
-                  <Badge tone={status.tone} dot>{status.label}</Badge>
-                </div>
-                <div className="set-row-hint mono mcp-server-transport">
-                  {s.transport.kind === "stdio"
-                    ? `${s.transport.command} ${s.transport.args.join(" ")}`.trim()
-                    : s.transport.url}
-                  {s.transport.kind === "stdio" && s.transport.envKeys.length > 0 && (
-                    <span className="secret-redacted"> {tr("settings.pages.env")}{" "}{s.transport.envKeys.join(", ")}</span>
-                  )}
-                  {s.transport.kind === "http" && s.transport.headersSecretRefs.length > 0 && (
-                    <span className="secret-redacted"> {tr("settings.pages.headers")}{" "}{s.transport.headersSecretRefs.join(", ")}</span>
-                  )}
-                </div>
-                {(testMsg[s.id] || s.lastError) && <div className="set-row-hint">{testMsg[s.id] ?? s.lastError}</div>}
-              </div>
-              <div className="set-row-control">
-                <Button size="sm" variant="quiet" busy={probing === s.id} title={tr("settings.pages.mcpCheckHint")} onClick={() => void probe(s)}>
-                  {tr("settings.pages.mcpCheck")}
-                </Button>
-                <IconButton icon={EditIcon} size="sm" variant="ghost" label={tr("settings.pages.mcpEditServer", { name: s.name })} onClick={() => setEditingId(s.id)} />
-                <IconButton
-                  icon={DeleteIcon}
-                  size="sm"
-                  variant="ghost"
-                  label={tr("settings.pages.mcpRemoveServer", { name: s.name })}
-                  onClick={() => { void confirmAlert(tr("settings.pages.removeMcpServerValue", { name: s.name }), { title: tr("settings.pages.removeMcpServer"), confirmLabel: tr("common.remove") }).then((ok) => { if (ok) removeServer(s); }); }}
-                />
-                <Toggle
-                  on={s.enabled}
-                  onChange={(enabled) => setServerEnabled(s, enabled)}
-                  label={tr("settings.pages.mcpEnableServer", { name: s.name })}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {adding && <McpServerForm onDone={() => { setAdding(false); refresh(); }} />}
-      {importing && <McpImportForm existingNames={servers.map((s) => s.name)} onDone={() => { setImporting(false); refresh(); }} />}
-      {!adding && !importing && (
-        <div className="mcp-page-actions">
-          <Button size="sm" iconStart={PlusIcon} onClick={() => setAdding(true)}>{tr("settings.pages.mcpAddServer")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setImporting(true)}>{tr("settings.pages.importJson2")}</Button>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -2477,12 +2161,12 @@ export function AboutPage() {
       {copied === label ? tr("settings.pages.copiedShort") : tr("common.copy")}
     </Button>
   );
-  if (err) return <><PageHead title={tr("settings.pages.about")} /><EmptyState title={tr("settings.pages.serverUnreachable")} body={err} /></>;
-  if (!info) return <><PageHead title={tr("settings.pages.about")} /><EmptyState title={tr("common.loading")} busy /></>;
+  if (err) return <EmptyState title={tr("settings.pages.serverUnreachable")} body={err} />;
+  if (!info) return <EmptyState title={tr("common.loading")} busy />;
   return (
     <>
-      <PageHead title={tr("settings.pages.about")} blurb={tr("settings.pages.connectionDetailsForThisPolythServer")} />
-      <div data-settings-item="about.info">
+      <PageHead blurb={tr("settings.pages.aboutBlurb")} />
+      <div data-settings-item="about.version">
         <Row
           label={tr("settings.pages.version")}
           hint={release?.update ? tr("settings.pages.updateAvailable", { version: release.update.version }) : undefined}
@@ -2532,23 +2216,30 @@ export function AboutPage() {
             </span>
           </Row>
         )}
-        <Row label={tr("settings.pages.applicationUrl")} hint={tr("settings.pages.theConfiguredLocalAddressNeverDerivedFrom")}>
-          <span className="mono">{info.applicationUrl}</span>
-          {copyButton("url", info.applicationUrl)}
-        </Row>
-        <Row label={tr("settings.pages.publicUrl")} hint={tr("settings.pages.publicUrlHint")}>
-          {info.tunnelUrl
-            ? <><span className="mono">{info.tunnelUrl}</span>{copyButton("public", info.tunnelUrl)}</>
-            : <span className="tag">{tr("settings.pages.publicUrlNone")}</span>}
-        </Row>
-        <Row label={tr("settings.pages.dataDirectory")}><span className="mono">{info.dataDirLabel}</span></Row>
-        <Row label={tr("settings.pages.capabilities")} hint={tr("settings.pages.capabilitiesCount", { count: String(info.capabilities.length) })} layout="stacked">
-          <span className="about-capabilities">
-            {info.capabilities.map((capability) => <span key={capability} className="tag mono">{capability}</span>)}
-          </span>
-        </Row>
-        {copyBlocked && <div className="muted" role="status">{tr("settings.pages.copyBlocked")}</div>}
       </div>
+      <AdvancedSettings
+        labels={[tr("settings.pages.applicationUrl"), tr("settings.pages.publicUrl"), tr("settings.pages.dataDirectory"), tr("settings.pages.capabilities")]}
+        items={["about.info"]}
+      >
+        <div data-settings-item="about.info">
+          <Row label={tr("settings.pages.applicationUrl")} hint={tr("settings.pages.theConfiguredLocalAddressNeverDerivedFrom")}>
+            <span className="mono">{info.applicationUrl}</span>
+            {copyButton("url", info.applicationUrl)}
+          </Row>
+          <Row label={tr("settings.pages.publicUrl")} hint={tr("settings.pages.publicUrlHint")}>
+            {info.tunnelUrl
+              ? <><span className="mono">{info.tunnelUrl}</span>{copyButton("public", info.tunnelUrl)}</>
+              : <span className="tag">{tr("settings.pages.publicUrlNone")}</span>}
+          </Row>
+          <Row label={tr("settings.pages.dataDirectory")}><span className="mono">{info.dataDirLabel}</span></Row>
+          <Row label={tr("settings.pages.capabilities")} hint={tr("settings.pages.capabilitiesCount", { count: String(info.capabilities.length) })} layout="stacked">
+            <span className="about-capabilities">
+              {info.capabilities.map((capability) => <span key={capability} className="tag mono">{capability}</span>)}
+            </span>
+          </Row>
+        </div>
+      </AdvancedSettings>
+      {copyBlocked && <div className="muted" role="status">{tr("settings.pages.copyBlocked")}</div>}
     </>
   );
 }

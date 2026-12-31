@@ -7,6 +7,7 @@ import {
   isFiltered,
   packageEntry,
   packageFacets,
+  packagesByPurpose,
 } from "../src/components/settings/packageManagement.ts";
 import { packageToSettingsPageId } from "../src/packages/onboarding/pageMap.ts";
 
@@ -42,6 +43,22 @@ test("facets count what each choice would show and list only present categories 
     { id: "engineering", count: 1 },
     { id: "finance", count: 1 },
     { id: "other", count: 1 },
+  ]);
+});
+
+test("the untouched page reads by purpose, and what the app runs on is marked advanced", () => {
+  const list = [
+    ...entries,
+    packageEntry(descriptor("engine", { category: "system" }), { name: "Engine", description: "", category: "System" }),
+    packageEntry(descriptor("new-kind", { category: "gardening" as never }), { name: "Beds", description: "", category: "Gardening" }),
+  ];
+  const groups = packagesByPurpose(filterPackages(list, { query: "", status: "all", category: null }));
+  assert.deepEqual(groups.map((group) => [group.category, group.advanced, group.entries.map((entry) => entry.descriptor.id)]), [
+    ["engineering", false, ["alpha", "beta"]],
+    ["finance", false, ["zeta"]],
+    ["system", true, ["engine"]],
+    ["gardening", false, ["new-kind"]],
+    ["other", true, ["core"]],
   ]);
 });
 

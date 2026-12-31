@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createApiTransport } from "@polyth/web-sdk";
 import { Badge, Button, ExternalLinkIcon, Icon, KeyIcon, RefreshIcon, Select, Switch, Tooltip, type BadgeTone } from "@polyth/web/ui";
-import { EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import ModelPicker from "@polyth/models/model-picker";
 import type { JudgmentConfig } from "../src/types.ts";
@@ -268,13 +268,14 @@ function ProjectJudgmentSettings({ projectId, openVault }: { projectId: string; 
     </Section>
 
     <Section title={tr("judgment.settings.privacyTitle")} hint={tr("judgment.settings.privacyHint")}
-      {...(level === "project" ? { action: <Button size="sm" variant="ghost" disabled={!Object.keys(project).length} onClick={() => change(() => ({}))}>{tr("judgment.settings.useAllProjectsSettings")}</Button> } : {})}>
+      {...(level === "project" ? { action: <Button size="sm" variant="ghost" disabled={!Object.keys(project).length} onClick={() => change(() => ({}))}>{tr("judgment.settings.useAllProjectsSettings")}</Button> } : {})} />
+    <AdvancedSettings labels={[tr("judgment.settings.engineTitle")]} items={["judgment.engine"]}>
       {snapshot.engines.length > 1
         ? <Row itemId="judgment.engine" label={tr("judgment.settings.engineTitle")} hint={tr("judgment.settings.engineHint")}>
           <Select label={tr("judgment.settings.engineAria")} ariaLabel={tr("judgment.settings.engineAria")} value={config.engineId ?? ""} onChange={setEngine}
             options={[{ value: "", label: tr("judgment.settings.automatic") }, ...snapshot.engines.map((entry) => ({ value: entry.id, label: entry.name }))]} />
         </Row>
         : <ReadonlyRow itemId="judgment.engine" label={tr("judgment.settings.engineTitle")} hint={tr("judgment.settings.engineReadonlyHint")} value={engine?.name ?? tr("judgment.settings.unavailable")} />}
-    </Section>
+    </AdvancedSettings>
   </div>;
 }

@@ -22,8 +22,6 @@ export const zhCN: CommandsMessages = {
   "settings.skills.library.ownHint": "运行框架自带这些技能。在所有运行框架中使用其中某项后，Polyth 将保留一份可供所有运行框架访问的副本。",
   "settings.skills.library.builtInTitle": "内置于你的运行框架",
   "settings.skills.library.builtInHint": "随运行框架本身提供的 {count} 个技能。",
-  "settings.skills.library.show": "显示",
-  "settings.skills.library.hide": "隐藏",
   "settings.skills.library.useEverywhere": "在所有运行框架中使用",
   "settings.skills.library.scopeProject": "此项目",
   "settings.skills.library.scopeSpace": "整个 Space",

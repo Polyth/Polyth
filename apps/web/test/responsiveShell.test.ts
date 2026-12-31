@@ -126,19 +126,11 @@ test("CSS carries the same literal width/height contracts", async () => {
   );
 });
 
-test("long-press reorder handles keep native scrolling disabled", async () => {
+test("a drag handle's own touch-action wins over the button defaults", async () => {
   const css = await read("../src/styles.css");
-  assert.match(css, /\.widget-drag-handle\s*\{\s*touch-action:\s*none/);
-  assert.doesNotMatch(
-    css,
-    /:is\(\.settings-shell,[^)]+\) button\s*\{[^}]*touch-action:\s*manipulation/,
-    "coarse-pointer button defaults must not override the reorder handle",
-  );
-  assert.match(
-    css,
-    /:is\(\.module-view-content,[^)]+\)\s*button[^\{]*:not\(\.widget-drag-handle\)[^\{]*\{[^}]*touch-action:\s*manipulation/,
-    "container button defaults explicitly preserve the reorder handle",
-  );
+  assert.match(css, /:where\(button,[^)]*\)\s*\{[^}]*touch-action:\s*manipulation/);
+  assert.doesNotMatch(css, /:is\([^{}]*\)\s*button[^{}]*\{[^}]*touch-action:\s*manipulation/,
+    "no scoped button rule may outweigh a handle's touch-action: none");
 });
 
 test("compact sidebar is a drawer, never display:none with no way back", async () => {
@@ -335,7 +327,7 @@ test("Settings uses the current desktop workbench without a widget customizer", 
   const css = await read("../src/styles.css");
   const tours = await read("../src/packages/onboarding/tours/builtin.ts");
   assert.ok(settings.includes('className="scrim settings-scrim"'), "Settings owns viewport-specific scrim geometry");
-  assert.ok(css.includes("width: min(96vw, 1180px); max-width: 1180px; height: 94vh"),
+  assert.ok(css.includes("width: min(96vw, 1180px); height: 94vh"),
     "Settings uses the desktop workbench footprint");
   assert.doesNotMatch(css, /\.settings-shell\s*\{[^}]*min-width:\s*1100px/, "Settings no longer forces an 1100px minimum width");
   assert.doesNotMatch(settings, /WidgetsPage|settingsview\.widgetsLayout|id: "widgets"/);
@@ -418,25 +410,19 @@ test("mobile Settings swaps a vertical page list for content with a back action"
   assert.match(mobileHeader, /current\.label/, "the mobile detail header identifies the selected settings page");
   assert.match(mobile, /\.settings-nav-list\s*\{[^}]*flex-direction:\s*column/);
   // One scroller carries the search row and the list, so nothing stays pinned.
-  assert.match(mobile, /\.settings-nav-scroll\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(mobile, /\.settings-nav-scroll\s*\{[^}]*overflow:\s*hidden auto/);
   assert.match(mobile, /\.settings-mobile-nav \.settings-pane\s*\{[^}]*display:\s*none/);
   // The list stays laid out under a page (unpainted), so Back reveals it
   // already rendered and a swipe can show it peeking in.
   assert.match(mobile, /\.settings-mobile-page \.settings-nav\s*\{[^}]*visibility:\s*hidden/);
   assert.match(mobile, /\.settings-shell > :is\(\.settings-nav, \.settings-pane\)\s*\{[^}]*grid-area:\s*1 \/ 1/);
-  assert.match(mobile, /\.settings-mobile-page \.settings-pane\s*\{[^}]*display:\s*flex/);
-  assert.match(mobile, /\.settings-mobile-page \.settings-pane-head\s*\{[^}]*display:\s*block[^}]*min-height:\s*0/);
-  assert.doesNotMatch(mobile, /\.settings-mobile-page \.set-page-head\s*>\s*h3\s*\{[^}]*display:\s*none/);
-  assert.match(
-    mobile,
-    /\.settings-mobile-page \.widget-settings-toolbar,\s*\.settings-mobile-page \.widget-placement-toolbar\s*\{[^}]*position:\s*static[^}]*margin-inline:\s*-20px/,
-  );
+  assert.match(mobile, /\.settings-pane\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/);
+  assert.match(mobile, /@media \(max-width: 700px\) \{(?:(?!\n\})[\s\S])*?\.settings-pane-head\s*\{[^}]*display:\s*block[^}]*min-height:\s*0/);
   assert.match(mobile, /\.settings-pane-body \.set-row\s*\{[^}]*flex-direction:\s*column/);
   assert.match(mobile, /\.settings-pane-body \.set-row-control\s*\{[^}]*width:\s*100%/);
   assert.doesNotMatch(mobile, /\.settings-nav-list\s*\{[^}]*overflow-x:\s*auto/);
   // Settings lands focus on its heading: the global ring must not frame the title.
-  assert.match(mobile, /\.settings-pane-title:focus\s*\{[^}]*outline:\s*none;[^}]*box-shadow:\s*none/);
-  assert.match(mobile, /h1\.settings-mobile-title:focus\s*\{[^}]*outline:\s*none;[^}]*box-shadow:\s*none/);
+  assert.match(mobile, /:is\(\.settings-pane-title, \.settings-mobile-title\):focus\s*\{[^}]*outline:\s*none;[^}]*box-shadow:\s*none/);
   // An accent label on its own accent wash fell to 2.2:1 in the Classic palettes.
   assert.doesNotMatch(mobile, /\.settings-nav-item\.active(:hover:where\(:not\(:disabled\)\))?\s*\{[^}]*color:\s*var\(--accent\)/);
 });

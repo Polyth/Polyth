@@ -5,7 +5,6 @@
 .orch-page { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; container: orch / inline-size; }
 .orch-notices { display: flex; flex-direction: column; gap: var(--space-2); }
 .orch-notices:empty { display: none; }
-.orch-skeleton { display: flex; flex-direction: column; gap: var(--space-2); }
 
 .orch-muted { color: var(--muted); }
 .orch-danger-text { color: var(--red); }
@@ -33,7 +32,7 @@
 /* Quota sources: the harness heads the row, its windows sit on lines under it
    that share one grid (subgrid), so labels, meters and resets line up and the
    meters keep to the right edge like the ranked rows above. */
-.orch-page .settings-list-row.orch-flat.orch-quota-row {
+.orch-page .settings-list-row.orch-quota-row {
   grid-template-columns: minmax(0, 1fr) var(--icon-sm);
   grid-template-areas: "title chevron" "trailing trailing" "error error";
   row-gap: var(--space-2);
@@ -180,6 +179,7 @@ button.orch-filter-chip[aria-pressed="true"]:hover:where(:not(:disabled)) { back
 
 /* Safeguards */
 .orch-safeguards { display: flex; flex-direction: column; gap: var(--space-4); }
+.orch-safeguards > .settings-reset-link { align-self: flex-start; margin-inline-start: calc(-1 * var(--space-2)); }
 .orch-over-pace { display: inline-flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; justify-content: flex-end; }
 
 /* Picker */
@@ -212,15 +212,7 @@ button.orch-picker-option:hover:where(:not(:disabled)),
 button.orch-link:hover:where(:not(:disabled)) { background: transparent; }
 button.orch-picker-option[data-active="true"]:hover:where(:not(:disabled)) { background: var(--surface-overlay-strong); }
 
-/* Seg is a flex row that fills its parent; keep it compact at the start. */
-.orch-page .orch-seg { display: flex; justify-content: flex-start; min-inline-size: 0; }
-.orch-page .orch-seg .seg { display: inline-flex; justify-content: flex-start; flex: 0 1 auto; }
-
-/* Rows without a leading mark; ranked rows show a plain number, no tile. */
-.orch-page .settings-list-row.orch-flat {
-  grid-template-columns: minmax(0, 1fr) auto var(--icon-sm);
-  grid-template-areas: "title trailing chevron" "desc trailing chevron" "error trailing chevron";
-}
+/* Ranked rows show a plain number, no tile. */
 .orch-page .settings-list-row.orch-ranked .settings-list-tile {
   inline-size: 2.5ch; block-size: auto; border: 0; background: none; box-shadow: none; align-self: center;
 }
@@ -243,8 +235,8 @@ button.orch-picker-option[data-active="true"]:hover:where(:not(:disabled)) { bac
 
 @container orch (max-width: 520px) {
   /* Narrow, the mode switch spans the column like the tab strip under it. */
-  .orch-page .orch-seg .seg { flex: 1 1 auto; }
-  .orch-page .orch-seg .seg button { flex: 1 1 0; }
+  .orch-page .seg { width: 100%; }
+  .orch-page .seg > button { flex: 1 1 0; }
   .orch-page .settings-disclosure-value:has(> .orch-sum) { display: none; }
   .orch-role-pick { display: block; }
   .orch-role-desc { white-space: normal; overflow: visible; text-overflow: clip; }
@@ -286,7 +278,6 @@ button.orch-picker-option[data-active="true"]:hover:where(:not(:disabled)) { bac
   .orch-window--link { min-block-size: var(--tap); }
 }
 
-.orch-page .settings-list-row.orch-flat > .settings-list-tile { display: none; }
 @container orch (max-width: 520px) {
   .orch-at-once { flex: 1 1 100%; }
   .orch-chain-controls { gap: 0; }

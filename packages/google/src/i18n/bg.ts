@@ -79,10 +79,6 @@ export const bg: GoogleMessages = {
   "google.service.allowed": "Разрешено",
   "google.service.notAllowed": "Не е разрешено",
 
-  "google.advanced.title": "Разширени",
-  "google.advanced.hint": "Приложението на Google, което това пространство използва, и споделените профили на пространството.",
-  "google.advanced.show": "Показване",
-  "google.advanced.hide": "Скриване",
   "google.advanced.hintBundled": "Приложението на Polyth обхваща вашия календар, изпращането на имейли и файловете в Drive, които агентите създават. За да четат агентите пощата или целия Drive, използвайте собствено приложение на Google.",
   "google.advanced.useOwn": "Използване на собствено приложение на Google",
   "google.advanced.change": "Промяна",

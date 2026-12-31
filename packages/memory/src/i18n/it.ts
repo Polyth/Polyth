@@ -212,7 +212,6 @@ export const it: MemoryMessages = {
   "memory.upkeep.followsHint": "Valgono le regole generali da Impostazioni → Memoria.",
   "memory.upkeep.ownHint": "Le regole generali da Impostazioni → Memoria qui non valgono.",
   "memory.upkeep.openRules": "Apri le regole generali",
-  "memory.upkeep.personalInclude": "Riordinale con queste regole",
   "memory.overview.rules": "Riordino",
   "memory.overview.rulesCopy": "Polyth tiene in ordine la memoria dei progetti da sola: unisce i doppioni e sposta le note vecchie nell’archivio. Le note che hai scritto o fissato restano come sono. Queste regole valgono in ogni progetto senza regole proprie.",
   "memory.overview.ownRules": "regole proprie",

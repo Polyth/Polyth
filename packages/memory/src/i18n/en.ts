@@ -214,7 +214,6 @@ export const en = {
   "memory.upkeep.followsHint": "The general rules from Settings → Memory apply.",
   "memory.upkeep.ownHint": "The general rules from Settings → Memory don’t apply here.",
   "memory.upkeep.openRules": "Open general rules",
-  "memory.upkeep.personalInclude": "Tidy them by these rules",
   "memory.overview.rules": "Tidying",
   "memory.overview.rulesCopy": "Polyth keeps project memory tidy on its own: it merges duplicates and moves stale notes to the archive. Notes you wrote or pinned stay as they are. These rules apply in every project without rules of its own.",
   "memory.overview.ownRules": "own rules",

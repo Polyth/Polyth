@@ -79,10 +79,6 @@ export const ar: GoogleMessages = {
   "google.service.allowed": "مسموح",
   "google.service.notAllowed": "غير مسموح",
 
-  "google.advanced.title": "متقدم",
-  "google.advanced.hint": "تطبيق Google الذي تستخدمه هذه المساحة، والحسابات المشتركة للمساحة.",
-  "google.advanced.show": "إظهار",
-  "google.advanced.hide": "إخفاء",
   "google.advanced.hintBundled": "يغطي تطبيق Polyth تقويمك وإرسال البريد وملفات Drive التي ينشئها الوكلاء. ليتمكن الوكلاء من قراءة البريد أو كل ملفات Drive، استخدم تطبيق Google الخاص بك.",
   "google.advanced.useOwn": "استخدام تطبيق Google الخاص بك",
   "google.advanced.change": "تغيير",

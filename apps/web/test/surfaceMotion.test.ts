@@ -144,11 +144,11 @@ test("an exit ghost is an inert copy of the last frame that plays its exit and g
 function settingsFixture(options: { origin: "start" | "end"; stage: "nav" | "page"; motion?: string; ghost?: boolean; from?: string; extra?: string }) {
   return `
     <div class="scrim settings-scrim" id="scrim"${options.ghost ? ' data-exit-ghost="settings"' : ""}>
-      <div class="modal settings-shell settings-mobile-${options.stage}" id="shell" data-origin="${options.origin}"
+      <div class="settings-shell settings-mobile-${options.stage}" id="shell" data-origin="${options.origin}"
         ${options.motion ? `data-stage-motion="${options.motion}"` : ""} ${options.extra ?? ""}
         style="${options.from ? `--settings-from: ${options.from};` : ""}">
-        <nav class="modal-nav settings-nav" id="nav"><div class="settings-nav-list">list</div></nav>
-        <div class="modal-main settings-pane" id="pane"><div class="modal-body settings-pane-body">page</div></div>
+        <nav class="settings-nav" id="nav"><div class="settings-nav-list">list</div></nav>
+        <div class="settings-pane" id="pane"><div class="settings-pane-body">page</div></div>
       </div>
     </div>`;
 }

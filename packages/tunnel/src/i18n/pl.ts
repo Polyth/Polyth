@@ -129,7 +129,6 @@ export const pl: TunnelMessages = {
   "tunnel.watch.expired": "Ten kod już nie działa.",
   "tunnel.watch.noAddress": "Sam zegarek dociera tylko do serwera z publicznym adresem HTTPS, a ten go nie ma. Nadal działa przez sparowanego iPhone’a.",
 
-  "tunnel.advanced.summary": "Zaawansowane",
   "tunnel.advanced.refreshStatus": "Odśwież stan",
   "tunnel.advanced.fingerprint": "Odcisk",
   "tunnel.advanced.fingerprintHint": "Zgadza się z odciskiem, który urządzenie pokazuje po sparowaniu.",

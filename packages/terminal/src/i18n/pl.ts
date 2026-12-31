@@ -100,7 +100,6 @@ export const pl: TerminalMessages = {
   "terminalview.zoomReset": "Przywróć rozmiar tekstu",
   "terminalsettings.title": "Terminal",
   "terminalsettings.blurb": "Wybierz powłokę uruchamianą w nowych terminalach.",
-  "terminalsettings.shellSection": "Powłoka",
   "terminalsettings.shell": "Powłoka",
   "terminalsettings.shellHint": "Auto używa Twojej powłoki logowania. Dotyczy nowych lokalnych terminali; otwarte terminale zachowują swoją powłokę, a projekty SSH używają powłoki konta zdalnego.",
   "terminalsettings.auto": "Auto",

@@ -284,9 +284,6 @@ test("critic-reported mobile controls use 44px hit boxes", async () => {
   const css = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
   const resourceLink = await readFile(new URL("../src/components/resource-link.css", import.meta.url), "utf8");
   for (const [name, pattern] of [
-    ["settings chip", /\.widget-order-chip\s*\{[^}]*min-height:\s*var\(--tap\)/s],
-    ["drag handle", /\.widget-drag-handle,[\s\S]*?\{[^}]*height:\s*var\(--tap\)/s],
-    ["settings checkbox", /\.widget-order-chip input\[type="checkbox"\]\s*\{[^}]*height:\s*var\(--tap\)/s],
     // P2-W3A: model and effort share one config-chip touch contract.
     ["config chips", /\.composer-mobile \.composer-config \.config-chip,[\s\S]*?\.composer-mobile \.composer-config \.picker-chip\s*\{[^}]*min-height:\s*var\(--tap\)/s],
   ] as const) {

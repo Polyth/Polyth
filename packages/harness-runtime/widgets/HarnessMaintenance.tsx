@@ -4,7 +4,7 @@ import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import { formatRelativeTime } from "@polyth/web/i18n";
 import { invalidateRuntimeCatalogs } from "@polyth/models/runtime-catalog";
 import { Button, DownloadIcon, Icon, InfoIcon, Notice, RefreshIcon, Switch } from "../../../apps/web/src/components/ui/index.ts";
-import { ReadonlyRow, Row, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { Fold, ReadonlyRow, Row, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import { displayVersion } from "./presentation.ts";
 import { failureCopy, machineWords } from "./installPresentation.ts";
 import { onHarnessInstallSettled, requestHarnessInstall, startHarnessInstall, useHarnessInstalls } from "./installs.ts";
@@ -86,7 +86,7 @@ function AutoUpdateRow({ harnessId, name, state, t }: {
     {enabled && state.pending?.kind === "restart" && <Notice tone="info" role="status">{t("autoRestarting", { name })}</Notice>}
     {failed && <>
       <Notice tone="warning" role="status">{t("autoFailed", { version: displayVersion(failed.latest) ?? failed.latest ?? "", when: checkedAgo(failed.at) })}</Notice>
-      {failed.message && <details className="pkg-harnesses-update-log"><summary>{t("updaterOutput")}</summary><pre>{failed.message}</pre></details>}
+      {failed.message && <Fold title={t("updaterOutput")}><pre>{failed.message}</pre></Fold>}
     </>}
     {error ? <Notice tone="error" role="alert">{error}</Notice> : null}
   </>;
@@ -182,7 +182,7 @@ export default function HarnessMaintenance({ host, harnessId, snapshot, projectI
         {canInstall && <Row label={t("external.switchLabel")} hint={<>{t("external.switchHint", { name })}{!mayUpdate ? ` ${t("external.switchOwnerOnly")}` : ""}</>}>
           <Button size="sm" variant="primary" iconStart={DownloadIcon} disabled={!mayUpdate} onClick={() => requestHarnessInstall(harnessId)}>{t("external.switchAction")}</Button>
         </Row>}
-        <details className="pkg-harnesses-update-log"><summary>{t("external.where")}</summary><pre>{[external.launcher, external.location].filter(Boolean).join("\n→ ")}</pre></details>
+        <Fold title={t("external.where")}><pre>{[external.launcher, external.location].filter(Boolean).join("\n→ ")}</pre></Fold>
       </>}
       {updateCommand && !external && <Row label={status?.available && latest ? t("updateTo", { version: latest }) : t("update")}
         hint={<>{withCommand(t("updateHint", { command: MARK }), updateCommand)}{!mayUpdate && status?.reason !== "remote" ? ` ${t("updateOwnerOnly")}` : ""}</>}>
@@ -191,8 +191,8 @@ export default function HarnessMaintenance({ host, harnessId, snapshot, projectI
       </Row>}
       {updateCommand && !external && status?.autoUpdate && <AutoUpdateRow harnessId={harnessId} name={name} state={status.autoUpdate} t={t} />}
       {run?.state === "failed" && run.busy && <Notice tone="warning" role="status">{t("busy", { name })}</Notice>}
-      {run?.state === "failed" && run.output && <details className="pkg-harnesses-update-log" open><summary>{t("updaterOutput")}</summary><pre>{run.output}</pre></details>}
-      {run?.state === "done" && run.output && <details className="pkg-harnesses-update-log"><summary>{t("updaterOutput")}</summary><pre>{run.output}</pre></details>}
+      {run?.state === "failed" && run.output && <Fold title={t("updaterOutput")} defaultOpen><pre>{run.output}</pre></Fold>}
+      {run?.state === "done" && run.output && <Fold title={t("updaterOutput")}><pre>{run.output}</pre></Fold>}
       {(reinstall.kind === "offer" || reinstall.kind === "running" || reinstall.kind === "failed") && <Row label={t("reinstall")}
         hint={reinstall.kind === "running" && reinstall.job.activity
           ? reinstall.job.activity
@@ -205,7 +205,7 @@ export default function HarnessMaintenance({ host, harnessId, snapshot, projectI
       </Notice>}
       {reinstall.kind === "failed" && <>
         <Notice tone="error" role="alert">{failureCopy(reinstall.job, machineWords(reinstall.job, tInstall), tInstall).summary}</Notice>
-        {reinstall.job.output && <details className="pkg-harnesses-update-log" open><summary>{t("installerOutput")}</summary><pre>{reinstall.job.output}</pre></details>}
+        {reinstall.job.output && <Fold title={t("installerOutput")} defaultOpen><pre>{reinstall.job.output}</pre></Fold>}
       </>}
       {reinstallError ? <Notice tone="error" role="alert">{reinstallError}</Notice> : null}
     </Section>

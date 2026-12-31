@@ -3,7 +3,7 @@
 // docs/dev/ui.md §4.5 "Settings page contract"; these primitives implement it
 // for built-in pages and for package pages that import this module.
 import {
-  createContext, useContext, useEffect, useId, useRef, useState,
+  useContext, useEffect, useId, useRef, useState,
   type ComponentProps, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode,
 } from "react";
 import { readErrorDiagnostics } from "@polyth/contracts";
@@ -19,6 +19,10 @@ import TextInput from "../ui/TextInput.tsx";
 import { ChevronDownIcon, ChevronRightIcon, MinusIcon, PlusIcon } from "../ui/icons.ts";
 import { PackageGlyph } from "./packageIcons.tsx";
 import { useRowSaveMark } from "./autosaveUi.tsx";
+import { Fold, SectionHeadingLevel } from "./fold.tsx";
+
+// Folds: `AdvancedSettings` at the end of a page, `Fold` inside a section.
+export { AdvancedSettings, Fold, SettingsTargetContext } from "./fold.tsx";
 
 // Autosave (docs/dev/ui.md §4.5): pages bind store-backed records with
 // useSettingsDocument; the Settings window shows the status and row marks.
@@ -105,10 +109,6 @@ export function ReadonlyRow({ label, hint, value, mono = false, action, itemId }
   );
 }
 
-/** Heading level of a `Section` title. A group that holds whole sections (the
- *  other-devices group) sets 4 so its sections sit under its own heading. */
-export const SectionHeadingLevel = createContext<3 | 4>(3);
-
 /** A titled group of rows. The shell owns the page title; sections are the
  *  only headings inside a page. `action` is a small header control (usually
  *  `<ResetLink>`); `tone="danger"` frames destructive actions at page end. */
@@ -118,7 +118,7 @@ export function Section({ title, hint, action, itemId, tone, children }: {
   action?: ReactNode;
   itemId?: string;
   tone?: "danger";
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const headingId = useId();
   const Heading = useContext(SectionHeadingLevel) === 4 ? "h4" : "h3";
@@ -156,16 +156,27 @@ export function HighlightedText({ text, query }: { text: string; query?: string 
  *  surface with `ItemRow`s. Inside a `Section` it replaces a stack of `Row`s
  *  when each item has an identity (mark, name, description) and its own
  *  controls. */
-export function ItemList({ label, className, children }: {
+export function ItemList({ label, title, className, children }: {
   /** Accessible name when the surrounding heading does not label the list. */
   label?: string;
+  /** A visible name for one part of a long list ("Development"). */
+  title?: string;
   className?: string;
   children: ReactNode;
 }) {
+  const titleId = useId();
+  const Title = useContext(SectionHeadingLevel) === 3 ? "h4" : "h5";
   return (
-    <div className={`settings-list${className ? ` ${className}` : ""}`} role="list" {...(label ? { "aria-label": label } : {})}>
-      {children}
-    </div>
+    <>
+      {title && <Title className="settings-list-heading ui-meta" id={titleId}>{title}</Title>}
+      <div
+        className={`settings-list${className ? ` ${className}` : ""}`}
+        role="list"
+        {...(title ? { "aria-labelledby": titleId } : label ? { "aria-label": label } : {})}
+      >
+        {children}
+      </div>
+    </>
   );
 }
 
@@ -177,8 +188,9 @@ interface ItemRowSelection {
 }
 
 interface ItemRowProps extends Omit<ComponentProps<"div">, "title" | "children" | "role"> {
-  /** The item's mark, shown on a quiet tile. */
-  icon: ReactNode;
+  /** The item's mark, shown on a quiet tile. Items that have none leave it out
+   *  and their text starts at the edge. */
+  icon?: ReactNode;
   title: string;
   /** Short facts after the title (version, one status `Badge`). */
   meta?: ReactNode;
@@ -215,6 +227,7 @@ export function ItemRow({
   const opens = !selection && onOpen !== undefined;
   const classes = [
     "settings-list-row",
+    icon ? "" : "is-markless",
     opens || selection ? "is-actionable" : "",
     selection ? "is-selecting" : "",
     selection?.checked ? "is-selected" : "",
@@ -252,7 +265,7 @@ export function ItemRow({
           onClick={onOpen}
         />
       )}
-      <span className="settings-list-tile" aria-hidden="true">{icon}</span>
+      {icon && <span className="settings-list-tile" aria-hidden="true">{icon}</span>}
       <div className="settings-list-title">
         <strong><HighlightedText text={title} {...(highlight ? { query: highlight } : {})} /></strong>
         {meta && <span className="settings-list-meta ui-meta">{meta}</span>}
@@ -347,7 +360,8 @@ export function DisclosureRow({ label, value, control, open = false, animate = t
           onClick={(event) => onToggle?.(event.currentTarget)}
         >
           <span className="settings-disclosure-label">{label}</span>
-          <span className="settings-disclosure-value ui-ellipsis">{value}</span>
+          {/* A value that wraps keeps the dot at the end of the line. */}
+          <span className="settings-disclosure-value ui-ellipsis">{typeof value === "string" ? value.replaceAll(" · ", "\u00a0· ") : value}</span>
           <span className="settings-disclosure-chevron" aria-hidden="true"><Icon icon={ChevronDownIcon} size="sm" /></span>
         </button>
       )}
@@ -463,6 +477,48 @@ export function CheckGroup<T extends string>({ label, value, options, onChange, 
             onChange(next);
           }}
         />
+      ))}
+    </div>
+  );
+}
+
+interface Choice<T extends string> {
+  value: T;
+  label: ReactNode;
+  /** What choosing it means, in one sentence. */
+  hint?: ReactNode;
+  /** A small picture of the difference, at the trailing edge. */
+  picture?: ReactNode;
+}
+
+/** One out of a few choices that each need a sentence: hairline rows with the
+ *  radio leading. A choice that explains itself is a `Seg`. */
+export function ChoiceList<T extends string>({ label, value, options, onChange, disabled = false }: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<Choice<T>>;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}) {
+  const name = useId();
+  return (
+    <div className="settings-choices" role="radiogroup" aria-label={label} {...(disabled ? { "aria-disabled": true } : {})}>
+      {options.map((option) => (
+        <label key={option.value} className="settings-choice" data-selected={option.value === value ? "true" : undefined}>
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            checked={option.value === value}
+            disabled={disabled}
+            onChange={() => onChange(option.value)}
+          />
+          <span className="settings-choice-copy">
+            <span className="settings-choice-label">{option.label}</span>
+            {option.hint && <span className="settings-choice-hint ui-meta">{option.hint}</span>}
+          </span>
+          {option.picture}
+        </label>
       ))}
     </div>
   );
@@ -766,10 +822,7 @@ export function ErrorState({ title, error, onRetry, compact = false }: {
         <strong className="settings-error-title">{title ?? tr("settings.parts.errorTitle")}</strong>
         <p className="settings-error-message">{text.message}</p>
         {text.details && (
-          <details className="settings-error-details">
-            <summary>{tr("settings.parts.technicalDetails")}</summary>
-            <pre>{text.details}</pre>
-          </details>
+          <Fold title={tr("settings.parts.technicalDetails")}><pre>{text.details}</pre></Fold>
         )}
       </div>
       {onRetry && text.retryable && (
@@ -781,11 +834,9 @@ export function ErrorState({ title, error, onRetry, compact = false }: {
   );
 }
 
-/** The shell header owns the page title; PageHead only contributes the
- *  one-sentence orientation blurb, rendered as the subtitle directly under
- *  that title. Pages must not render their own H1/H2 page title. */
-export function PageHead({ title, blurb }: { title?: string; blurb?: string }) {
-  void title;
+/** The page's one-sentence orientation, as the subtitle right under the title
+ *  the shell header shows. Pages must not render their own H1/H2 page title. */
+export function PageHead({ blurb }: { blurb?: string }) {
   if (!blurb) return null;
   return <p className="settings-page-blurb">{blurb}</p>;
 }

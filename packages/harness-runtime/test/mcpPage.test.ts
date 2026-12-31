@@ -122,6 +122,12 @@ const flush = async (rounds = 8) => {
   for (let index = 0; index < rounds; index++) await act(async () => { await Promise.resolve(); });
 };
 
+const openAdvanced = async (root: ParentNode) => {
+  const toggle = root.querySelector<HTMLButtonElement>(".settings-fold.is-section .settings-fold-toggle");
+  assert.ok(toggle, "the Advanced group");
+  await act(async () => { toggle!.click(); });
+};
+
 const labeledButton = (root: ParentNode, label: string): HTMLButtonElement | undefined =>
   [...root.querySelectorAll("button")].find((item) =>
     (item.querySelector(".ui-btn-label")?.textContent ?? item.textContent)?.trim() === label);
@@ -418,6 +424,7 @@ test("late list and harness responses are aborted and cannot replace the returne
     oldHarness.resolve([{ ...capabilities[0], harnessId: "obsolete-harness" }]);
     await flush();
     assert.match(view.container.textContent ?? "", /current-server/);
+    await openAdvanced(view.container);
     // Provisioning rows show the harness display name ("current-harness" → "Current Harness").
     assert.match(view.container.textContent ?? "", /Current Harness/);
     assert.doesNotMatch(view.container.textContent ?? "", /obsolete/i);
@@ -542,6 +549,7 @@ test("shows Not checked, Space project picker, and inherited override actions", 
   }];
   const view = await mount();
   try {
+    await openAdvanced(view.container);
     const text = view.container.textContent ?? "";
     assert.match(text, /Not checked/);
     assert.match(text, /Inherited from Global/);
@@ -558,6 +566,29 @@ test("shows Not checked, Space project picker, and inherited override actions", 
     assert.ok(requests.some((item) => item.path.startsWith("/api/harnesses/capabilities?projectId=p1")));
   } finally {
     await view.unmount();
+  }
+});
+
+test("harness setup waits in Advanced until a harness fails to take the servers", async () => {
+  requests.length = 0;
+  seedProjects();
+  servers = [server()];
+  const report = (status: string) => [{ harnessId: "codex", desiredRevision: "1", records: [{
+    capabilityId: "mcp.docs", kind: "mcp-server", owner: "polyth", desiredRevision: "1", mode: "mcp", status,
+  }] }];
+  capabilities = report("pending") as typeof capabilities;
+  const calm = await mount();
+  try {
+    assert.equal(calm.container.querySelector('[data-settings-item="mcp.native"]'), null);
+  } finally {
+    await calm.unmount();
+  }
+  capabilities = report("failed") as typeof capabilities;
+  const failed = await mount();
+  try {
+    assert.ok(failed.container.querySelector('[data-settings-item="mcp.native"]'), "a failure is never folded away");
+  } finally {
+    await failed.unmount();
   }
 });
 

@@ -25,8 +25,6 @@ export const ar: CommandsMessages = {
   "settings.skills.library.ownHint": "تملك بيئة التشغيل هذه المهارات بنفسها. استخدم إحداها في كل بيئات التشغيل وسيحتفظ Polyth بنسخة تصل إليها جميعًا.",
   "settings.skills.library.builtInTitle": "مدمجة في بيئات التشغيل لديك",
   "settings.skills.library.builtInHint": "مهارات مدمجة في بيئة التشغيل نفسها: {count}.",
-  "settings.skills.library.show": "عرض",
-  "settings.skills.library.hide": "إخفاء",
   "settings.skills.library.useEverywhere": "استخدام في كل بيئات التشغيل",
   "settings.skills.library.scopeProject": "هذا المشروع",
   "settings.skills.library.scopeSpace": "المساحة بأكملها",

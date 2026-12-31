@@ -215,12 +215,19 @@ test("arrow keys move between levels without choosing one", async () => {
   }
 });
 
+const openFold = async (scope: ParentNode, title: string) => {
+  const toggle = [...scope.querySelectorAll<HTMLElement>(".settings-fold-toggle")].find((button) => button.textContent?.startsWith(title));
+  assert.ok(toggle, `the "${title}" fold`);
+  await click(toggle);
+};
+
 test("still-asks lists what Auto-approve leaves for a person", async () => {
   serve({ level: "routine", projects: {}, canEdit: true });
   const view = await mount(createElement(PermissionsSettingsPage));
   try {
+    assert.equal(view.container.querySelector(".approval-still-asks"), null, "folded away until asked for");
+    await openFold(view.container, "What Auto-approve still asks about");
     const details = view.container.querySelector(".approval-still-asks")!;
-    assert.match(details.querySelector("summary")?.textContent ?? "", /What Auto-approve still asks about/);
     const items = [...details.querySelectorAll("li")].map((item) => item.textContent);
     assert.ok(items.includes("Runs with elevated privileges"));
     assert.ok(items.includes("Sends local data to another host"));
@@ -282,8 +289,8 @@ test("a member reads the defaults but cannot change them", async () => {
     const summary = view.container.querySelector(".approval-choices.is-static");
     assert.equal(summary?.querySelector(".approval-choice-title")?.textContent, "Auto-approve");
     assert.match(summary?.querySelector(".approval-choice-detail")?.textContent ?? "", /High-risk actions always ask/);
-    assert.equal(view.container.querySelector('[data-approval-project="p1"] .approval-project-value')?.textContent, "Full access");
-    assert.equal(view.container.querySelector('[data-approval-project="p2"] .approval-project-value')?.textContent, "Space default (Auto-approve)");
+    assert.equal(view.container.querySelector('[data-approval-project="p1"] .set-row-value')?.textContent, "Full access");
+    assert.equal(view.container.querySelector('[data-approval-project="p2"] .set-row-value')?.textContent, "Space default (Auto-approve)");
   } finally {
     await view.unmount();
   }
@@ -440,6 +447,7 @@ test("a chat with its own level goes back to its default, asking first when that
 test("the silence limit autosaves for its owner and is only read by a member", async () => {
   serve({ level: "off", projects: {}, canEdit: true });
   const view = await mount(createElement(PermissionsSettingsPage));
+  await openFold(view.container, "Advanced");
   await settle();
   const row = () => view.container.querySelector<HTMLElement>('[data-settings-item="permissions.toolSilence"]')!;
   const trigger = row().querySelector<HTMLButtonElement>("button")!;
@@ -453,6 +461,7 @@ test("the silence limit autosaves for its owner and is only read by a member", a
   await view.unmount();
   serve({ ...defaults, canEdit: false });
   const member = await mount(createElement(PermissionsSettingsPage));
+  await openFold(member.container, "Advanced");
   await settle();
   const shown = member.container.querySelector<HTMLElement>('[data-settings-item="permissions.toolSilence"]')!;
   assert.match(shown.textContent ?? "", /30 minutes/);

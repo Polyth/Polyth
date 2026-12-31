@@ -81,7 +81,7 @@ const uk = {
   sectionStyle: "Стиль",
   languageLabel: "Мова",
   languageHint: "«Авто» пише кожну назву мовою чату.",
-  languageAuto: "Авто · відповідно до кожного чату",
+  languageAuto: "Авто · мовою чату",
   languageAria: "Мова назв",
   styleLabel: "Тон і довжина",
   styleHint: "Опишіть звичайними словами, як мають звучати назви.",

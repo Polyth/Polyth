@@ -62,7 +62,7 @@ test("empty catalog is a compact no-providers state, not a backend-down card", (
 test("organization login is secondary to the provider list", () => {
   const page = source();
   const list = page.indexOf('className="provider-list"');
-  const org = page.indexOf("provider-org-login-wrap");
+  const org = page.indexOf("organizationLogin");
   assert.ok(list >= 0 && org >= 0);
   assert.ok(org > list);
 });

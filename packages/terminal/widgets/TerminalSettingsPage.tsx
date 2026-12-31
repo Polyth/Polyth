@@ -5,7 +5,6 @@ import {
   ErrorState,
   PageHead,
   Row,
-  Section,
   SettingsConflictNote,
   useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
@@ -81,10 +80,10 @@ export default function TerminalSettingsPage({ host }: { host: WebPackageHost })
 
   if (doc.phase === "error") {
     return (
-      <section className="terminal-settings">
+      <>
         <PageHead blurb={t("terminalsettings.blurb")} />
         <ErrorState title={t("terminalsettings.loadFailed")} error={doc.loadFailure} onRetry={doc.reload} />
-      </section>
+      </>
     );
   }
 
@@ -99,22 +98,20 @@ export default function TerminalSettingsPage({ host }: { host: WebPackageHost })
   ];
 
   return (
-    <section className="terminal-settings">
+    <>
       <PageHead blurb={t("terminalsettings.blurb")} />
-      <Section title={t("terminalsettings.shellSection")}>
-        <Row label={t("terminalsettings.shell")} hint={t("terminalsettings.shellHint")} itemId="terminal.shell">
-          <Select
-            label={t("terminalsettings.shell")}
-            ariaLabel={t("terminalsettings.shell")}
-            value={shell ?? AUTO_SHELL}
-            disabled={shell === undefined}
-            options={options}
-            onChange={(value: unknown) => doc.set({ shell: String(value) })}
-          />
-        </Row>
-        {staleShell && <p className="set-row-hint" role="status">{t("terminalsettings.staleShell", { shell: staleShell })}</p>}
-        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-      </Section>
-    </section>
+      <Row label={t("terminalsettings.shell")} hint={t("terminalsettings.shellHint")} itemId="terminal.shell">
+        <Select
+          label={t("terminalsettings.shell")}
+          ariaLabel={t("terminalsettings.shell")}
+          value={shell ?? AUTO_SHELL}
+          disabled={shell === undefined}
+          options={options}
+          onChange={(value: unknown) => doc.set({ shell: String(value) })}
+        />
+      </Row>
+      {staleShell && <p className="set-row-hint" role="status">{t("terminalsettings.staleShell", { shell: staleShell })}</p>}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </>
   );
 }

@@ -118,6 +118,9 @@ const accountRows = (scope: ParentNode) => [...scope.querySelectorAll<HTMLElemen
 const relaySwitch = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('[data-testid="relay-switch"]');
 const pickerSwitch = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('[data-testid="picker-switch"]');
 const relayCard = (scope: ParentNode) => scope.querySelector<HTMLElement>("section.pkg-harnesses-relay");
+const openRelayOptions = async (scope: ParentNode) => {
+  await act(async () => { scope.querySelector<HTMLButtonElement>(".pkg-harnesses-relay .settings-fold-toggle")!.click(); });
+};
 const reset = () => {
   relays = [baseView()];
   families = [familyView("claude", "Claude Code", "tolerated")];
@@ -177,7 +180,8 @@ test("one account list: each row shows its Relay place, reading and switches; th
     assert.equal(rows[3]!.getAttribute("data-relay"), "out");
     assert.equal(rows[0]!.querySelector('[draggable="true"]'), null, "no drag while the order is automatic");
 
-    const manual = [...view.container.querySelectorAll<HTMLButtonElement>(".pkg-harnesses-relay-control button")].find((button) => button.textContent === "My order")!;
+    await openRelayOptions(view.container);
+    const manual = [...view.container.querySelectorAll<HTMLButtonElement>(".pkg-harnesses-relay .settings-fold-body button")].find((button) => button.textContent === "My order")!;
     await act(async () => { manual.click(); });
     await flush();
     assert.deepEqual(requests.find((request) => request.method === "PUT")?.body, { members: ["claude", "claude-iryna", "claude-max"], order: "manual", handoverAt: 0.05 });
@@ -198,7 +202,7 @@ test("one account list: each row shows its Relay place, reading and switches; th
     assert.ok(requests.some((request) => request.path === "/api/harnesses/snapshots"), "the harness catalog is refreshed after a Relay save");
 
     requests.length = 0;
-    const ten = [...view.container.querySelectorAll<HTMLButtonElement>(".pkg-harnesses-relay-control button")].find((button) => button.textContent === "10%")!;
+    const ten = [...view.container.querySelectorAll<HTMLButtonElement>(".pkg-harnesses-relay .settings-fold-body button")].find((button) => button.textContent === "10%")!;
     await act(async () => { ten.click(); });
     await flush();
     assert.equal((requests.find((request) => request.method === "PUT")?.body as { handoverAt: number }).handoverAt, 0.1);
@@ -298,7 +302,8 @@ test("the Settings switch writes the preference", async () => {
   replaceRelayPrefs({ showHandovers: false });
   const view = await mount();
   try {
-    const toggle = view.container.querySelector<HTMLButtonElement>('button[role="switch"][aria-labelledby="pkg-harnesses-relay-show"]')!;
+    await openRelayOptions(view.container);
+    const toggle = view.container.querySelector<HTMLButtonElement>('.pkg-harnesses-relay .settings-fold-body button[role="switch"][aria-label="Show Relay hand-overs in chat"]')!;
     assert.equal(toggle.getAttribute("aria-checked"), "false");
     await act(async () => { toggle.click(); });
     assert.equal(getRelayPrefs().showHandovers, true);

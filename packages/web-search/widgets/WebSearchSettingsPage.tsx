@@ -11,6 +11,7 @@ import {
 } from "@polyth/web-search/settings";
 import {
   defineSettingsDocument,
+  AdvancedSettings,
   EmptyState,
   ErrorState,
   PageHead,
@@ -151,7 +152,7 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
 
   return (
     <div className="pkg-web-search-settings">
-      <PageHead title={copy.title} blurb={copy.description} />
+      <PageHead blurb={copy.description} />
       {canManage === false ? <Notice tone="info">{copy.adminOnly}</Notice> : null}
 
       <Section title={copy.searchSection}>
@@ -186,20 +187,15 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
             onChange={(value) => doc.set({ safeSearch: value })}
           />
         </Row>
-        <Row label={copy.resultLimit} hint={copy.resultLimitDescription} itemId="web-search.result-limit" disabled={!draft.enabled}>
-          <Seg
-            value={draft.maxResults}
-            label={copy.resultLimit}
-            disabled={locked}
-            options={[5, 8, 10].map((value): [number, string] => [value, String(value)])}
-            onChange={(value) => doc.set({ maxResults: value })}
-          />
-        </Row>
       </Section>
 
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
 
-      <Section title={copy.credentialSection} hint={copy.credentialDescription}>
+      <Section
+        title={copy.credentialSection}
+        hint={copy.credentialDescription}
+        action={<Button size="sm" variant="ghost" onClick={() => host.navigation.openSettingsPage("secure-safe")}>{copy.openVault}</Button>}
+      >
         <Row
           label={copy.credential}
           hint={!snapshot.vaultAvailable
@@ -221,28 +217,34 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
             }}
           />
         </Row>
-        <div className="pkg-web-search-settings__link-row">
-          <Button size="sm" variant="ghost" onClick={() => host.navigation.openSettingsPage("secure-safe")}>{copy.openVault}</Button>
-        </div>
       </Section>
 
-      <Section title={copy.providersTitle} itemId="web-search.providers">
-        {snapshot.providers.map((provider) => (
-          <Row
-            key={provider.id}
-            label={provider.name}
-            hint={provider.keyed ? copy.configured : provider.requiresCredential ? copy.notConfigured : copy.keyless}
-          >
-            <Badge tone={provider.available ? "success" : "neutral"} dot>
-              {provider.available ? copy.available : copy.unavailable}
-            </Badge>
-          </Row>
-        ))}
-      </Section>
+      <Notice tone="info" className="pkg-web-search-settings__privacy" heading={copy.privacyTitle}>{copy.privacyDescription}</Notice>
 
-      <Notice tone="info" className="pkg-web-search-settings__privacy">
-        <strong>{copy.privacyTitle}</strong> {copy.privacyDescription}
-      </Notice>
+      <AdvancedSettings labels={[copy.resultLimit, copy.providersTitle]} items={["web-search.result-limit", "web-search.providers"]}>
+        <Row label={copy.resultLimit} hint={copy.resultLimitDescription} itemId="web-search.result-limit" disabled={!draft.enabled}>
+          <Seg
+            value={draft.maxResults}
+            label={copy.resultLimit}
+            disabled={locked}
+            options={[5, 8, 10].map((value): [number, string] => [value, String(value)])}
+            onChange={(value) => doc.set({ maxResults: value })}
+          />
+        </Row>
+        <Section title={copy.providersTitle} itemId="web-search.providers">
+          {snapshot.providers.map((provider) => (
+            <Row
+              key={provider.id}
+              label={provider.name}
+              hint={provider.keyed ? copy.configured : provider.requiresCredential ? copy.notConfigured : copy.keyless}
+            >
+              <Badge tone={provider.available ? "success" : "neutral"} dot>
+                {provider.available ? copy.available : copy.unavailable}
+              </Badge>
+            </Row>
+          ))}
+        </Section>
+      </AdvancedSettings>
     </div>
   );
 }

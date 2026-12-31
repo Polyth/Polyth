@@ -100,7 +100,6 @@ export const ar: TerminalMessages = {
   "terminalview.zoomReset": "إعادة تعيين حجم النص",
   "terminalsettings.title": "الطرفية",
   "terminalsettings.blurb": "اختر واجهة الأوامر (Shell) التي تبدأ بها الطرفيات الجديدة.",
-  "terminalsettings.shellSection": "واجهة الأوامر (Shell)",
   "terminalsettings.shell": "واجهة الأوامر",
   "terminalsettings.shellHint": "يستخدم الخيار التلقائي واجهة أوامر تسجيل الدخول الخاصة بك. ينطبق على الطرفيات المحلية الجديدة؛ وتحتفظ الطرفيات المفتوحة بواجهة أوامرها وتستخدم مشاريع SSH واجهة أوامر الحساب البعيد.",
   "terminalsettings.auto": "تلقائي",

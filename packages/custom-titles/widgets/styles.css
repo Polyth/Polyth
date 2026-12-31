@@ -29,21 +29,10 @@
   min-width: 0;
 }
 
-.custom-titles-settings .set-row-control :is(.ui-select, .picker, select) {
+.custom-titles-settings .set-row-control :is(.picker, select) {
   width: 100%;
 }
 
-
-.custom-titles-settings__fields {
-  display: grid;
-  gap: var(--space-4);
-  padding-block: var(--space-3);
-  min-width: 0;
-}
-
-.custom-titles-settings__fields :is(input, textarea) {
-  width: 100%;
-}
 
 .custom-titles-settings__project {
   display: inline-flex;

@@ -313,7 +313,12 @@ export default function ProviderConnect({
   );
 }
 
-export function OrganizationLogin({ onDone }: { onDone: () => void }) {
+export function OrganizationLogin({ onOpen, onDone }: {
+  /** The sign-in options are read only once someone looks for them here. */
+  onOpen: () => void;
+  onDone: () => void;
+}) {
+  useEffect(onOpen, []);
   const [origin, setOrigin] = useState("");
   const [preview, setPreview] = useState<{ origin: string; hash: string; command: string[]; env: string } | null>(null);
   const [busy, setBusy] = useState("");
@@ -345,7 +350,6 @@ export function OrganizationLogin({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="provider-org-login">
-      <p className="muted">{tr("settings.modelspage.organizationLoginHint")}</p>
       <label className="provider-auth-field">
         <span className="provider-auth-label ui-meta">{tr("settings.modelspage.organizationUrl")}</span>
         <TextInput

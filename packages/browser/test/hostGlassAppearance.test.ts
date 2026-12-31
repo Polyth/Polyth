@@ -98,9 +98,9 @@ test("glass overlays and transparent session titles obey effect and text setting
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.setContent(`<style>${css}</style>
-      <div class="scrim settings-scrim"><section class="modal settings-shell settings-page-usage">
-        <nav class="modal-nav settings-nav">Settings</nav>
-        <main class="modal-main settings-pane"><header class="modal-head settings-pane-head">Appearance</header></main>
+      <div class="scrim settings-scrim"><section class="settings-shell settings-page-usage">
+        <nav class="settings-nav">Settings</nav>
+        <main class="settings-pane"><header class="settings-pane-head">Appearance</header></main>
       </section></div>
       <div class="dialog-backdrop"><section class="dialog-panel project-setup-flow-dialog">Add project</section></div>
       <div class="sheet-backdrop"><section class="sheet">Other modal</section></div>

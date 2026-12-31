@@ -82,12 +82,12 @@ const settingRows = Array.from({ length: 22 }, (_, i) =>
   `<div class="set-row"><div class="set-row-text"><div class="set-row-label">Setting ${i}</div></div><div class="set-row-control"><input class="ui-input" value="value ${i}"></div></div>`).join("");
 // A page id is a class on the shell, so a page-scoped rule can re-size the
 // layer for that page alone; Usage once kept a 4vh/2vw box on phones.
-const settings = (stage: "page" | "nav", pageId = "general") => `<div class="scrim settings-scrim"><div class="modal settings-shell settings-page-${pageId} settings-mobile-${stage}">
-  <div class="modal-nav settings-nav"><div class="settings-nav-scroll"><div class="settings-mobile-nav-head"><h1 class="sr-only">Settings</h1>
+const settings = (stage: "page" | "nav", pageId = "general") => `<div class="scrim settings-scrim"><div class="settings-shell settings-page-${pageId} settings-mobile-${stage}">
+  <div class="settings-nav"><div class="settings-nav-scroll"><div class="settings-mobile-nav-head"><h1 class="sr-only">Settings</h1>
     <div class="settings-nav-search-shell"><input class="ui-input ui-input--sm settings-nav-search" type="search" placeholder="Search settings"></div><button class="ui-icon-btn" aria-label="Close">×</button></div>
     <nav class="settings-nav-list">${Array.from({ length: 24 }, (_, i) => `<button class="settings-nav-item"><span class="settings-nav-label">Page ${i}</span></button>`).join("")}</nav></div></div>
-  <div class="modal-main settings-pane"><div class="modal-head settings-pane-head"><div class="settings-pane-head-bar"><button class="settings-mobile-back">Back</button><h1 class="settings-mobile-title">General</h1><div class="settings-pane-head-actions"><button class="ui-icon-btn" aria-label="Close">×</button></div></div></div>
-    <div class="modal-body settings-pane-body">${settingRows}</div></div></div></div>`;
+  <div class="settings-pane"><div class="settings-pane-head"><div class="settings-pane-head-bar"><button class="settings-mobile-back">Back</button><h1 class="settings-mobile-title">General</h1><div class="settings-pane-head-actions"><button class="ui-icon-btn" aria-label="Close">×</button></div></div></div>
+    <div class="settings-pane-body">${settingRows}</div></div></div></div>`;
 
 const shell = ({ main = "", inShell = "", inApp = "" }) => `<div class="app mode-chat view-session">
   <div class="app-shell">${inShell}

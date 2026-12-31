@@ -100,7 +100,6 @@ export const bg: TerminalMessages = {
   "terminalview.zoomReset": "Нулиране на размера на текста",
   "terminalsettings.title": "Терминал",
   "terminalsettings.blurb": "Изберете кой шел стартират новите терминали.",
-  "terminalsettings.shellSection": "Шел",
   "terminalsettings.shell": "Шел",
   "terminalsettings.shellHint": "Автоматично използва вашия шел за вход. Важи за нови локални терминали; отворените терминали запазват своя шел, а SSH проектите използват шела на отдалечения акаунт.",
   "terminalsettings.auto": "Автоматично",

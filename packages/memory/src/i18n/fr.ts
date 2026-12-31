@@ -212,7 +212,6 @@ export const fr: MemoryMessages = {
   "memory.upkeep.followsHint": "Les règles générales de Réglages → Mémoire s’appliquent.",
   "memory.upkeep.ownHint": "Les règles générales de Réglages → Mémoire ne s’appliquent pas ici.",
   "memory.upkeep.openRules": "Ouvrir les règles générales",
-  "memory.upkeep.personalInclude": "Les ranger selon ces règles",
   "memory.overview.rules": "Rangement",
   "memory.overview.rulesCopy": "Polyth garde la mémoire des projets en ordre toute seule : elle fusionne les doublons et déplace les notes anciennes vers les archives. Les notes que vous avez écrites ou épinglées restent telles quelles. Ces règles s’appliquent à tout projet sans règles propres.",
   "memory.overview.ownRules": "règles propres",

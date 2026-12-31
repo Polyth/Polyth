@@ -55,7 +55,8 @@ test("a full-access phone lists its tokens read-only and points changes to a bro
   assert.equal(container.querySelector(".cli-token-revoke"), null);
   assert.equal(container.querySelector(".cli-code-form"), null);
   assert.equal(container.querySelector(".cli-create-form"), null);
-  assert.equal(container.querySelector(".cli-trust"), null);
+  assert.equal(container.querySelector('[role="radiogroup"]'), null);
+  assert.equal(container.querySelector(".settings-fold"), null, "an empty Advanced group is not offered");
   await unmount();
 });
 
@@ -65,8 +66,13 @@ test("a signed-in browser keeps every control", async () => {
   assert.doesNotMatch(container.textContent ?? "", /in a browser signed in to this server/);
   assert.ok(container.querySelector(".cli-token-revoke"));
   assert.ok(container.querySelector(".cli-code-form"));
+  // Tokens for scripts and the no-token mode wait in the page's Advanced group.
+  const advanced = container.querySelector<HTMLButtonElement>(".settings-fold.is-section > .settings-fold-heading > .settings-fold-toggle");
+  assert.equal(advanced?.getAttribute("aria-expanded"), "false");
+  assert.match(advanced?.textContent ?? "", /Create automation token.*No-token mode/);
+  await act(async () => { advanced?.click(); });
   assert.ok(container.querySelector(".cli-create-form"));
-  assert.ok(container.querySelector(".cli-trust"));
+  assert.equal(container.querySelectorAll('[role="radiogroup"][aria-label="No-token mode"] input[type="radio"]').length, 3);
   await unmount();
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, IconButton, confirmAlert } from "../../../apps/web/src/components/ui/index.ts";
 import { DeleteIcon, EditIcon, PlusIcon } from "../../../apps/web/src/components/ui/icons.ts";
-import { ErrorState, ItemList, ItemRow, PageHead, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import type { MarkerDefinition } from "../src/markers.ts";
@@ -39,7 +39,7 @@ export default function SessionMarkersSettingsPage({ host }: { host: WebPackageH
   const custom = definitions.filter((marker) => !marker.builtIn);
   return (
     <div className="session-markers-settings">
-      <PageHead title={tr("sessionmarkers.settings.title")} blurb={tr("sessionmarkers.settings.description")} />
+      <PageHead blurb={tr("sessionmarkers.settings.description")} />
       {error && !snapshot ? <ErrorState title={tr("sessionmarkers.error.load")} error={error} onRetry={() => void refreshMarkers()} /> : null}
       <Section title={tr("sessionmarkers.settings.predefined")} itemId="session-markers.predefined">
         <ItemList>
@@ -68,7 +68,7 @@ export default function SessionMarkersSettingsPage({ host }: { host: WebPackageH
         )}
       >
         {custom.length === 0
-          ? <p className="session-markers-settings__empty ui-meta">{tr("sessionmarkers.settings.customEmpty")}</p>
+          ? <EmptyState compact title={tr("sessionmarkers.settings.customEmpty")} />
           : (
             <ItemList>
               {custom.map((marker) => {
@@ -90,11 +90,9 @@ export default function SessionMarkersSettingsPage({ host }: { host: WebPackageH
               })}
             </ItemList>
           )}
-        {actionError && <p className="session-markers-settings__error" role="alert">{actionError}</p>}
+        {actionError && <ErrorState compact error={actionError} />}
       </Section>
-      <Section title={tr("sessionmarkers.settings.agents")} itemId="session-markers.agents">
-        <p className="session-markers-settings__hint ui-meta">{tr("sessionmarkers.settings.agentsDescription")}</p>
-      </Section>
+      <Section title={tr("sessionmarkers.settings.agents")} hint={tr("sessionmarkers.settings.agentsDescription")} itemId="session-markers.agents" />
     </div>
   );
 }

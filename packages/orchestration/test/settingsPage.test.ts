@@ -74,12 +74,12 @@ test("the page opens from the quick policy read while the live facts are on thei
   await act(async () => { root.render(createElement(Page, { host })); });
   await wait(30);
   assert.equal(container.querySelector(".orch-page")?.getAttribute("aria-busy"), null, "the page is not waiting");
-  assert.ok(container.querySelector(".orch-seg"), "the mode switch is there");
-  assert.ok(container.querySelector(".orch-skeleton"), "the live list is still loading");
+  assert.ok(container.querySelector(".orch-page .seg"), "the mode switch is there");
+  assert.ok(container.querySelector('.settings-empty[aria-busy="true"]'), "the live list is still loading");
   factsGate = null;
   release();
   await wait(30);
-  assert.equal(container.querySelector(".orch-skeleton"), null);
+  assert.equal(container.querySelector('.settings-empty[aria-busy="true"]'), null);
   await act(async () => root.unmount());
   resetSettingsAutosaveForTest();
 });

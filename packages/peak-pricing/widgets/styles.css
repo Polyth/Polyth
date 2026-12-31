@@ -402,8 +402,3 @@
 .peak-pricing-preview[data-enabled="false"] .peak-pricing {
   visibility: hidden;
 }
-
-.peak-pricing-settings-note {
-  margin: var(--space-2) 0 0;
-  line-height: var(--font-meta-lh);
-}

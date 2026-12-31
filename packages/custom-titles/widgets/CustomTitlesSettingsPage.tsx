@@ -12,8 +12,8 @@ import {
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
 import {
-  defineSettingsDocument, DisclosureRow, EmptyState, ErrorState, FormField, ItemList, PageHead, Row, Section,
-  SettingsConflictNote, Toggle, useSettingsDocument,
+  AdvancedSettings, defineSettingsDocument, DisclosureRow, EmptyState, ErrorState, FormField, ItemList, PageHead,
+  Row, Section, SettingsConflictNote, Toggle, useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { useStore } from "../../../apps/web/src/store.ts";
 import { customTitlesStrings } from "./strings.ts";
@@ -232,7 +232,7 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
   /** Language, tone and extra rules: the same three fields for every project
    *  and for one project's own rules. `projectId` names the own rules edited;
    *  without it the shared ones are. */
-  const rulesFields = (rules: CustomTitleRules, disabled: boolean, projectId?: string) => {
+  const languageField = (rules: CustomTitleRules, disabled: boolean, projectId?: string) => {
     const language = rules.language.trim() || "auto";
     const languageOptions = [
       { value: "auto", label: copy.languageAuto },
@@ -240,45 +240,54 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
       ...(language !== "auto" && !LANGUAGES.includes(language) ? [{ value: language, label: language }] : []),
     ];
     return (
-      <>
-        <Row label={copy.languageLabel} hint={copy.languageHint}>
-          <Select
-            label={copy.languageLabel}
-            ariaLabel={copy.languageAria}
-            value={language}
-            disabled={disabled}
-            options={languageOptions}
-            onChange={(value: unknown) => {
-              const patch = { language: String(value) };
-              if (projectId === undefined) update(patch);
-              else updateProjectRules(projectId, patch, false);
-            }}
-          />
-        </Row>
-
-        <div className="custom-titles-settings__fields">
-          <FormField label={copy.styleLabel} hint={copy.styleHint}>
-            <TextInput
-              {...textField("style", rules, projectId)}
-              disabled={disabled}
-              maxLength={240}
-              placeholder={DEFAULT_CUSTOM_TITLE_SETTINGS.style}
-            />
-          </FormField>
-
-          <FormField label={copy.rulesLabel} hint={copy.rulesHint} optional>
-            <Textarea
-              {...textField("rules", rules, projectId)}
-              disabled={disabled}
-              maxLength={2_000}
-              rows={3}
-              placeholder={copy.rulesPlaceholder}
-            />
-          </FormField>
-        </div>
-      </>
+      <Row label={copy.languageLabel} hint={copy.languageHint}>
+        <Select
+          label={copy.languageLabel}
+          ariaLabel={copy.languageAria}
+          value={language}
+          disabled={disabled}
+          options={languageOptions}
+          onChange={(value: unknown) => {
+            const patch = { language: String(value) };
+            if (projectId === undefined) update(patch);
+            else updateProjectRules(projectId, patch, false);
+          }}
+        />
+      </Row>
     );
   };
+
+  const styleField = (rules: CustomTitleRules, disabled: boolean, projectId?: string) => (
+    <FormField label={copy.styleLabel} hint={copy.styleHint}>
+      <TextInput
+        {...textField("style", rules, projectId)}
+        disabled={disabled}
+        maxLength={240}
+        placeholder={DEFAULT_CUSTOM_TITLE_SETTINGS.style}
+      />
+    </FormField>
+  );
+
+  const rulesField = (rules: CustomTitleRules, disabled: boolean, projectId?: string) => (
+    <FormField label={copy.rulesLabel} hint={copy.rulesHint} optional>
+      <Textarea
+        {...textField("rules", rules, projectId)}
+        disabled={disabled}
+        maxLength={2_000}
+        rows={3}
+        placeholder={copy.rulesPlaceholder}
+      />
+    </FormField>
+  );
+
+  /** Language, tone and extra rules for one project's own rules. */
+  const rulesFields = (rules: CustomTitleRules, disabled: boolean, projectId?: string) => (
+    <>
+      {languageField(rules, disabled, projectId)}
+      {styleField(rules, disabled, projectId)}
+      {rulesField(rules, disabled, projectId)}
+    </>
+  );
 
   return (
     <section className="custom-titles-settings">
@@ -351,43 +360,47 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
       </Section>
 
       <Section title={copy.sectionStyle} hint={copy.styleSectionHint} itemId="custom-titles.rules">
-        {rulesFields(shared, false)}
+        {languageField(shared, false)}
+        {styleField(shared, false)}
       </Section>
 
-      {spaceProjects.length > 0 ? (
-        <Section title={copy.projectsTitle} hint={copy.projectsHint} itemId="custom-titles.projects">
-          <ItemList label={copy.projectsTitle} className="custom-titles-settings__projects">
-            {spaceProjects.map((project) => {
-              const own = ownRulesOf(project.id);
-              return (
-                <DisclosureRow
-                  key={project.id}
-                  rowId={`custom-titles-project-${project.id}`}
-                  open={openProject === project.id}
-                  onToggle={() => setOpenProject((current) => current === project.id ? null : project.id)}
-                  label={(
-                    <span className="custom-titles-settings__project">
-                      <ProjectGlyph project={project} />
-                      <span className="custom-titles-settings__project-name ui-ellipsis">{project.name}</span>
-                    </span>
-                  )}
-                  value={own ? copy.projectValueOwn : copy.projectValueShared}
-                >
-                  <Row label={copy.projectOwnLabel} hint={copy.projectOwnHint}>
-                    <Toggle
-                      on={own !== undefined}
-                      label={copy.projectOwnLabel}
-                      onChange={(on) => on ? giveOwnRules(project.id) : dropOwnRules(project.id)}
-                    />
-                  </Row>
-                  {/* Without its own rules a project shows the shared ones it uses, read-only. */}
-                  {rulesFields(own ?? shared, !own, own ? project.id : undefined)}
-                </DisclosureRow>
-              );
-            })}
-          </ItemList>
-        </Section>
-      ) : null}
+      <AdvancedSettings labels={spaceProjects.length > 0 ? [copy.rulesLabel, copy.projectsTitle] : [copy.rulesLabel]} items={["custom-titles.projects"]}>
+        {rulesField(shared, false)}
+        {spaceProjects.length > 0 ? (
+          <Section title={copy.projectsTitle} hint={copy.projectsHint} itemId="custom-titles.projects">
+            <ItemList label={copy.projectsTitle} className="custom-titles-settings__projects">
+              {spaceProjects.map((project) => {
+                const own = ownRulesOf(project.id);
+                return (
+                  <DisclosureRow
+                    key={project.id}
+                    rowId={`custom-titles-project-${project.id}`}
+                    open={openProject === project.id}
+                    onToggle={() => setOpenProject((current) => current === project.id ? null : project.id)}
+                    label={(
+                      <span className="custom-titles-settings__project">
+                        <ProjectGlyph project={project} />
+                        <span className="custom-titles-settings__project-name ui-ellipsis">{project.name}</span>
+                      </span>
+                    )}
+                    value={own ? copy.projectValueOwn : copy.projectValueShared}
+                  >
+                    <Row label={copy.projectOwnLabel} hint={copy.projectOwnHint}>
+                      <Toggle
+                        on={own !== undefined}
+                        label={copy.projectOwnLabel}
+                        onChange={(on) => on ? giveOwnRules(project.id) : dropOwnRules(project.id)}
+                      />
+                    </Row>
+                    {/* Without its own rules a project shows the shared ones it uses, read-only. */}
+                    {rulesFields(own ?? shared, !own, own ? project.id : undefined)}
+                  </DisclosureRow>
+                );
+              })}
+            </ItemList>
+          </Section>
+        ) : null}
+      </AdvancedSettings>
     </section>
   );
 }

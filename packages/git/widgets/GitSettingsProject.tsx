@@ -115,7 +115,8 @@ export default function GitSettingsProject({ host, projectId, owner, spaceAdmin,
             title={project?.name ?? tr("gitsettings.tabProject")}
             meta={<code className="git-settings-branch">{status.branch ?? tr("gitsettings.detachedHead")}</code>}
             description={changesText(status)}
-            trailing={<Button size="sm" variant="quiet" onClick={() => { setOverlay(null); openWorkspacePane("git"); }}>{tr("gitsettings.openSourceControl")}</Button>}
+            onOpen={() => { setOverlay(null); openWorkspacePane("git"); }}
+            openLabel={tr("gitsettings.openSourceControl")}
           />
         </ItemList>
       </div>

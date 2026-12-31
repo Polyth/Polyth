@@ -465,6 +465,7 @@ test("source-control auth guide makes SSH and HTTPS setup actionable without a c
     },
   }));
   try {
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
     const text = view.container.textContent ?? "";
     assert.match(text, /Git access/);
     assert.match(text, /How to set up access/);

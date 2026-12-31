@@ -3,7 +3,7 @@ import { useState, type KeyboardEvent } from "react";
 import { DEFAULT_KEYMAP, HOTKEY_ACTIONS, comboFromEvent, findConflicts, formatCombo, type HotkeyAction } from "@polyth/hotkeys";
 import { resetKeymap, setBinding, useKeymap } from "./hotkeys.ts";
 import { MOD } from "../../../apps/web/src/format.ts";
-import { PageHead, ResetLink, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { PageHead, ResetLink, Row, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 const actionLabel = (id: HotkeyAction): string => tr(`settings.shortcutspage.action.${id}`);
@@ -71,42 +71,42 @@ export default function ShortcutsPage() {
               .filter((action) => action.id !== id && map[action.id] === map[id])
               .map((action) => actionLabel(action.id));
             return (
-              <div key={id} className="set-row hotkey-row">
-                <div className="set-row-text">
-                  <div className="set-row-label">{actionLabel(id)}</div>
-                  {conflicts.has(id) && (
-                    <div className="set-row-hint hotkey-conflict" role="alert">
+              <Row
+                key={id}
+                label={actionLabel(id)}
+                {...(conflicts.has(id) ? {
+                  hint: (
+                    <span className="hotkey-conflict" role="alert">
                       {tr("settings.shortcutspage.conflictsWith")}{" "}{conflictLabels.join(", ")}
-                    </div>
-                  )}
-                </div>
-                <div className="set-row-control">
-                  {editing === id ? (
-                    <TextInput
-                      uiSize="sm"
-                      autoFocus
-                      data-hotkey-capture="true"
-                      className="hotkey-capture"
-                      value=""
-                      placeholder={tr("settings.shortcutspage.pressKeys")}
-                      aria-label={tr("settings.shortcutspage.pressKeysFor", { action: actionLabel(id) })}
-                      onKeyDown={capture}
-                      onBlur={() => setEditing(null)}
-                      readOnly
-                    />
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className={`hotkey-kbd${conflicts.has(id) ? " is-conflict" : ""}`}
-                      aria-label={tr("settings.shortcutspage.changeShortcutFor", { action: actionLabel(id), combo })}
-                      onClick={() => setEditing(id)}
-                    >
-                      <kbd>{combo}</kbd>
-                    </Button>
-                  )}
-                </div>
-              </div>
+                    </span>
+                  ),
+                } : {})}
+              >
+                {editing === id ? (
+                  <TextInput
+                    uiSize="sm"
+                    autoFocus
+                    data-hotkey-capture="true"
+                    className="hotkey-capture"
+                    value=""
+                    placeholder={tr("settings.shortcutspage.pressKeys")}
+                    aria-label={tr("settings.shortcutspage.pressKeysFor", { action: actionLabel(id) })}
+                    onKeyDown={capture}
+                    onBlur={() => setEditing(null)}
+                    readOnly
+                  />
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={`hotkey-kbd${conflicts.has(id) ? " is-conflict" : ""}`}
+                    aria-label={tr("settings.shortcutspage.changeShortcutFor", { action: actionLabel(id), combo })}
+                    onClick={() => setEditing(id)}
+                  >
+                    <kbd>{combo}</kbd>
+                  </Button>
+                )}
+              </Row>
             );
           })}
         </Section>

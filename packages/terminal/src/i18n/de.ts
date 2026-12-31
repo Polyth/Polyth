@@ -100,7 +100,6 @@ export const de: TerminalMessages = {
   "terminalview.zoomReset": "Textgröße zurücksetzen",
   "terminalsettings.title": "Terminal",
   "terminalsettings.blurb": "Wählen Sie, welche Shell neue Terminals starten.",
-  "terminalsettings.shellSection": "Shell",
   "terminalsettings.shell": "Shell",
   "terminalsettings.shellHint": "Automatisch nutzt Ihre Login-Shell. Gilt für neue lokale Terminals; offene Terminals behalten ihre Shell und SSH-Projekte nutzen die Shell des entfernten Kontos.",
   "terminalsettings.auto": "Automatisch",

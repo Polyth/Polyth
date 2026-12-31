@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { type SurfaceComponentProps, type WebPackageHost } from "@polyth/web-sdk";
 import { DEFAULT_REPEAT_MINUTES, type HostSignal, type LogCandidate, type LogTail, type MonitoringAgentState, type MonitoringHost, type MonitoringPolicy, type MonitoringSnapshot, type MonitoringWatch } from "../src/contracts.ts";
 import { fill, isLogSource, isServiceUnit, LOG_SOURCES_LIMIT, logLinesOf, machinesOf, SERVICE_UNIT_LIMIT } from "./model.ts";
@@ -18,7 +18,7 @@ import { MachineList, OverviewLookSection, RuleGroup } from "./SettingsParts.tsx
 import { loadProjectScope, projectScopeOf, removeMonitoredServer, setMonitoringHidden, subscribeProjectScope } from "./projectScope.ts";
 import type { IncidentRules } from "../src/contracts.ts";
 import {
-  EmptyState as SettingsEmpty, ErrorState, NumberField, PageHead, Row, Section, SettingsConflictNote, Toggle, useSettingsDocument,
+  EmptyState as SettingsEmpty, ErrorState, Fold, ItemList, NumberField, PageHead, Row, Section, SettingsConflictNote, SettingsTargetContext, Toggle, useSettingsDocument,
   type SettingsDocumentBinding, type SettingsDocumentSpec,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 
@@ -106,8 +106,8 @@ const NO_POLICY: SettingsDocumentSpec<MonitoringPolicy> = {
 
 type ListKey = "serviceUnits" | "logPaths";
 
-/** A rule group to open when the settings page arrives from a "rules" link in the panel. */
-let openOnArrival: string | undefined;
+/** The rule group that holds a search hit or a link's row. */
+const GROUP_OF_ITEM: Record<string, string> = { "monitoring.access": "access", "monitoring.addresses": "addresses", "monitoring.incidents": "incidents" };
 
 function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { host: WebPackageHost; project: MonitoringHost; doc: SettingsDocumentBinding<MonitoringPolicy>; policy: MonitoringPolicy; candidates: LogCandidate[]; agent: MonitoringAgentState | undefined; t: Words }) {
   const { Textarea } = host.ui.components;
@@ -149,12 +149,15 @@ function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { ho
     setPaths(next.join("\n"));
     doc.set({ logPaths: next });
   };
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => { const first = new Set(openOnArrival ? [openOnArrival] : []); openOnArrival = undefined; return first; });
+  const target = useContext(SettingsTargetContext);
+  const targetGroup = GROUP_OF_ITEM[target?.itemId ?? ""];
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set(targetGroup ? [targetGroup] : []));
+  useEffect(() => { if (targetGroup) toggle(targetGroup, true); }, [target, targetGroup]);
   const toggle = (id: string, open: boolean) => setOpenGroups((current) => {
     if (current.has(id) === open) return current;
     const next = new Set(current); if (open) next.add(id); else next.delete(id); return next;
   });
-  const group = (id: string) => ({ id, host, open: openGroups.has(id), onToggle: toggle });
+  const group = (id: string) => ({ id, open: openGroups.has(id), onToggle: toggle });
   const locale = host.ui.locale.get();
   const number = (value: number, digits = 0) => { try { return new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value); } catch { return String(value); } };
   const watchSummary = signals.filter(({ id }) => watching(id)).map(({ id, field }) => {
@@ -177,12 +180,13 @@ function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { ho
   ] as const;
   return <div className="pkg-monitoring-policy" data-settings-focus="monitoring.access">
     <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    <ItemList>
     <RuleGroup {...group("watch")} title={t("What to watch", "Що відстежувати")} summary={watchSummary}>
     <Section title={t("What to watch", "Що відстежувати")} hint={t("Choose what can raise a warning. A signal that is off is still shown, it just never warns.", "Виберіть, що може викликати попередження. Вимкнений сигнал усе одно показується, просто не попереджає.")}>
       {signals.map(({ id, label, watchLabel, hint, field, unit, min, max, step }) => {
         const on = watching(id);
         return <Row key={id} label={label} hint={hint} disabled={locked}>
-          <div className="pkg-monitoring-watch">
+          <div className="settings-inline-controls">
             {field && <NumberField label={label} unit={unit!} min={min!} max={max!} {...(step ? { step } : {})} disabled={locked || !on}
               value={policy[field]} onCommit={(value) => doc.set({ [field]: value })} />}
             <Toggle label={watchLabel} on={on} disabled={locked} onChange={(next) => doc.set((current) => ({ ...current, watch: { ...WATCH_ALL, ...current.watch, [id]: next } }))} />
@@ -210,8 +214,8 @@ function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { ho
     <IncidentRulesSection host={host} agent={agent} rules={policy.onIncident ?? { agent: false }} metricsAllowed={policy.agentAccess.metrics} locked={locked}
       onChange={(patch: Partial<IncidentRules>) => doc.set((current) => ({ ...current, onIncident: { ...(current.onIncident ?? { agent: false }), ...patch } }))} t={t} />
     </RuleGroup>
-    <RuleGroup {...group("access")} itemId="monitoring.access" title={t("What agents can read", "Що можуть читати агенти")} summary={readable}>
-    <Section title={t("What agents can read", "Що можуть читати агенти")}
+    <RuleGroup {...group("access")} title={t("What agents can read", "Що можуть читати агенти")} summary={readable}>
+    <Section title={t("What agents can read", "Що можуть читати агенти")} itemId="monitoring.access"
       hint={project.canEditPolicy ? t("Everything is off until you turn it on. Agents can only read, never change anything.", "Усе вимкнено, доки ви це не ввімкнете. Агенти можуть лише читати, нічого не змінюючи.")
         : t("Only Space administrators can change these permissions.", "Змінювати ці дозволи можуть лише адміністратори простору.")}>
       {permissions.map(({ id, label, description }) => {
@@ -241,8 +245,8 @@ function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { ho
       {doc.invalid && doc.invalid !== addressesInvalid(policy.endpoints, t) && <p className="pkg-monitoring-error" role="alert">{doc.invalid}</p>}
     </Section>
     </RuleGroup>
-    <details className="pkg-monitoring-rules">
-      <summary>{t("What agents are told", "Що повідомляють агентам")}</summary>
+    </ItemList>
+    <Fold title={t("What agents are told", "Що повідомляють агентам")}>
       <ul>
         <li>{t("Inspect policy and gather bounded evidence before proposing changes.", "Перевіряти політику й збирати обмежені докази перед пропозицією змін.")}</li>
         <li>{t("Never bypass a denied operation or expand your own permissions.", "Не обходити заборонені операції й не розширювати власні дозволи.")}</li>
@@ -250,7 +254,7 @@ function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { ho
         <li>{t("Restarts, deployments, installations and other host changes require separate explicit authorization.", "Перезапуски, розгортання, інсталяції та інші зміни хоста потребують окремого явного дозволу.")}</li>
         <li>{t("Report sample time, host scope and uncertainty. Load average is not CPU utilization.", "Вказувати час вимірювання, хост і невизначеність. Середнє навантаження (load average) — це не відсоток використання CPU.")}</li>
       </ul>
-    </details>
+    </Fold>
   </div>;
 }
 
@@ -376,7 +380,7 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
   const hostname = snapshot.value?.metrics.hostname ?? "";
   const logLines = useMemo(() => logLinesOf(logs.value?.content ?? "", hostname), [logs.value?.content, hostname]);
   const problemCount = logLines.filter((line) => line.problem).length;
-  const openRules = () => { openOnArrival = "access"; host.navigation.openSettingsPage("monitoring", { itemId: "monitoring.access" }); };
+  const openRules = () => host.navigation.openSettingsPage("monitoring", { itemId: "monitoring.access" });
   const accessPanel = policyDoc.phase === "error"
     ? <ErrorState title={t("Could not load permissions", "Не вдалося завантажити дозволи")} error={policyDoc.loadFailure} onRetry={policyDoc.reload} />
     : !policyDoc.value || !selected ? <SettingsEmpty busy title={t("Loading permissions…", "Завантаження дозволів…")} compact />

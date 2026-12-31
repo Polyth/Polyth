@@ -79,27 +79,27 @@ export default function SourceControlAccountSetting({ projectId }: { projectId: 
   };
 
   return (
-    <Row label={tr("gitprojectsource.projectAccount")} hint={tr("gitprojectsource.projectAccountHint", { host })} itemId="git.sourceControlAccount">
-      <div className="git-project-account">
-        <Select
-          label={tr("gitprojectsource.projectAccount")}
-          ariaLabel={tr("gitprojectsource.chooseAccount")}
-          value={value}
-          disabled={saving}
-          onChange={(next) => void choose(next)}
-          className="git-project-account-picker"
-          options={[
-            ...matching.map((row) => ({
-              value: keyOf(row),
-              label: `@${row.login}`,
-              detail: [row.providerLabel, hostOf(row.origin), row.label && row.label !== row.login ? row.label : ""].filter(Boolean).join(" · "),
-            })),
-            ...(stale ? [{ value, label: `@${binding.login}`, detail: tr("gitprojectsource.accountUnavailable") }] : []),
-            { value: SYSTEM, label: tr("gitprojectsource.systemGit"), detail: tr("gitprojectsource.systemGitDetail") },
-          ]}
-        />
-        {error && <div className="form-error" role="alert">{error}</div>}
-      </div>
+    <Row
+      label={tr("gitprojectsource.projectAccount")}
+      hint={error ? <span className="form-error" role="alert">{error}</span> : tr("gitprojectsource.projectAccountHint", { host })}
+      itemId="git.sourceControlAccount"
+    >
+      <Select
+        label={tr("gitprojectsource.projectAccount")}
+        ariaLabel={tr("gitprojectsource.chooseAccount")}
+        value={value}
+        disabled={saving}
+        onChange={(next) => void choose(next)}
+        options={[
+          ...matching.map((row) => ({
+            value: keyOf(row),
+            label: `@${row.login}`,
+            detail: [row.providerLabel, hostOf(row.origin), row.label && row.label !== row.login ? row.label : ""].filter(Boolean).join(" · "),
+          })),
+          ...(stale ? [{ value, label: `@${binding.login}`, detail: tr("gitprojectsource.accountUnavailable") }] : []),
+          { value: SYSTEM, label: tr("gitprojectsource.systemGit"), detail: tr("gitprojectsource.systemGitDetail") },
+        ]}
+      />
     </Row>
   );
 }

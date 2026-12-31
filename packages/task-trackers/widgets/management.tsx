@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { AutosaveStatus, ErrorState, SettingsConflictNote, useSettingsDocument, useSettingsSurface } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, AutosaveStatus, ErrorState, SettingsConflictNote, useSettingsDocument, useSettingsSurface } from "../../../apps/web/src/components/settings/parts.tsx";
 import type { TaskTrackerProvider, TaskTrackerProviderDto } from "@polyth/contracts";
 import { api } from "./api.ts";
 import {
@@ -519,6 +519,21 @@ function ManagementSettings({ data, error, intro }: { data: TaskTrackerManagemen
     .filter((item) => item.provider === provider)
     .sort((a, b) => Number(isOn(b)) - Number(isOn(a)));
 
+  const automation = (
+    <AutomationSettings
+      preferences={preferences}
+      disabled={readOnly}
+      invalid={settings.invalid}
+      onPatch={patch}
+      onColumn={(column) => settings.set(
+        (current) => ({ ...current, automation: { ...current.automation, column } }),
+        { typing: true },
+      )}
+      onColumnFocus={() => settings.hold("automation")}
+      onColumnBlur={() => settings.release("automation")}
+    />
+  );
+
   return (
     <div className="tt-manage">
       {intro && (
@@ -585,18 +600,7 @@ function ManagementSettings({ data, error, intro }: { data: TaskTrackerManagemen
           )}
       </Section>
 
-      <AutomationSettings
-        preferences={preferences}
-        disabled={readOnly}
-        invalid={settings.invalid}
-        onPatch={patch}
-        onColumn={(column) => settings.set(
-          (current) => ({ ...current, automation: { ...current.automation, column } }),
-          { typing: true },
-        )}
-        onColumnFocus={() => settings.hold("automation")}
-        onColumnBlur={() => settings.release("automation")}
-      />
+      {!intro && automation}
 
       <Section title={tt("tasktrackers.manage.widgets")} itemId="task-trackers-widgets">
           {WIDGET_IDS.map((id) => (
@@ -610,6 +614,9 @@ function ManagementSettings({ data, error, intro }: { data: TaskTrackerManagemen
             />
           ))}
       </Section>
+
+      {/* Settings folds it; the package's own page has no folds. */}
+      {intro && <AdvancedSettings labels={[tt("tasktrackers.automation.title")]}>{automation}</AdvancedSettings>}
 
       {connecting && (
         <ConnectWizard

@@ -22,6 +22,7 @@ for (const [name, value] of Object.entries({
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { AppearancePage } = await import("../src/components/settings/pages.tsx");
+const { SettingsTargetContext } = await import("../src/components/settings/parts.tsx");
 const sizes = await import("../src/components/settings/appearanceSizes.ts");
 const { getState, updateSettings } = await import("../src/store.ts");
 const { TEXT_SIZE_MIN } = await import("../src/settings.ts");
@@ -34,15 +35,19 @@ const read = (relative: string) => readFile(new URL(relative, import.meta.url), 
 // Never hand a happy-dom node to assert.equal (see skinSettings.test.ts).
 const present = (node: unknown) => node !== null && node !== undefined;
 
-async function mount(props: Record<string, unknown> = {}) {
+async function mount(props: { settingsTarget?: { itemId: string } } = {}) {
   const host = dom.document.createElement("div");
   dom.document.body.append(host);
   const root = createRoot(host as unknown as HTMLElement);
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
-  await act(async () => root.render(createElement(AppearancePage, props)));
+  // The Settings window hands every page its target the same way.
+  await act(async () => root.render(createElement(SettingsTargetContext.Provider, { value: props.settingsTarget }, createElement(AppearancePage))));
   await flush();
   return {
     host,
+    /** A fold's own button, by its title. */
+    fold: (title: string) => [...host.querySelectorAll(".settings-fold-toggle")]
+      .find((button) => button.querySelector(".settings-fold-title")?.textContent === title) as unknown as HTMLButtonElement | undefined,
     item: (id: string) => host.querySelector(`[data-settings-item="${id}"]`),
     button: (label: string, scope = "") => [...host.querySelectorAll(`${scope} button`)]
       .find((button) => button.textContent?.trim() === label || button.getAttribute("aria-label") === label) as unknown as HTMLButtonElement | undefined,
@@ -98,7 +103,7 @@ test("per-size rows open on demand, and a routed target opens its group", async 
   try {
     assert.ok(present(page.item("appearance.textSize")));
     for (const id of [...PER_SIZE_ROWS, "appearance.railSpacing"]) assert.equal(present(page.item(id)), false, `${id} starts closed`);
-    const toggle = page.button(tr("settings.pages.textSizesEach"));
+    const toggle = page.fold(tr("settings.pages.textSizesEach"));
     assert.equal(toggle?.getAttribute("aria-expanded"), "false");
     await page.click(toggle);
     assert.equal(toggle?.getAttribute("aria-expanded"), "true");
@@ -138,9 +143,10 @@ test("Project names is named for what it changes, and its row sets only that siz
   const page = await mount();
   try {
     // Closed, the group names the sizes it holds, Project names first.
-    const summary = page.host.querySelector(".settings-size-details-summary")?.textContent ?? "";
+    const group = page.fold(tr("settings.pages.textSizesEach"));
+    const summary = group?.querySelector(".settings-fold-labels")?.textContent ?? "";
     assert.ok(summary.startsWith(tr("settings.pages.subheaderSize")), summary);
-    await page.click(page.button(tr("settings.pages.textSizesEach")));
+    await page.click(group);
     const row = page.item("appearance.subheaderFontSize");
     assert.ok(present(row));
     assert.equal(row?.querySelector(".set-row-label")?.textContent?.trim(), tr("settings.pages.subheaderSize"));
@@ -204,7 +210,7 @@ test("outside tablet width the tablet bar waits in the other-devices group; a li
   try {
     assert.equal(present(page.item("appearance.compactShortcuts")), false);
     assert.equal(present(page.host.querySelector(".compact-shortcuts")), false);
-    await page.click(page.host.querySelector(".settings-other-devices-toggle") as unknown as HTMLButtonElement);
+    await page.click(page.host.querySelector('.settings-fold[data-device="tablet"] .settings-fold-toggle') as unknown as HTMLButtonElement);
     assert.ok(present(page.item("appearance.compactShortcuts")));
     assert.ok(present(page.host.querySelector(".compact-shortcuts")));
   } finally {

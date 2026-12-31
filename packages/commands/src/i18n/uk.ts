@@ -25,8 +25,6 @@ export const uk: CommandsMessages = {
   "settings.skills.library.ownHint": "Харнес має ці навички окремо. Застосуйте навичку в усіх харнесах, і Polyth збереже копію, доступну для всіх.",
   "settings.skills.library.builtInTitle": "Вбудовані у ваші харнеси",
   "settings.skills.library.builtInHint": "Навичок, вбудованих у сам харнес: {count}.",
-  "settings.skills.library.show": "Показати",
-  "settings.skills.library.hide": "Сховати",
   "settings.skills.library.useEverywhere": "Використовувати в усіх харнесах",
   "settings.skills.library.scopeProject": "Цей проєкт",
   "settings.skills.library.scopeSpace": "Весь простір",

@@ -3,7 +3,7 @@
 import { useEffect, useRef, type FormEvent } from "react";
 import { DEFAULT_SECURE_SAFE_APPROVAL, type SecureSafeApproval, type SecureSafeEntryDto, type SecureSafeEntryView, type SecureSafePartition } from "@polyth/contracts";
 import { FormField, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
-import { Button, Select, Textarea, TextInput } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, Notice, Select, Textarea, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 // Mirrors the server's handle rule so the form can explain it before submit;
@@ -157,8 +157,7 @@ export default function CredentialForm({ draft, canChooseScope, busy, failure, v
         )}
       </FormField>
       <div className="credential-vault-form-row">
-        <div className="settings-field">
-          <span className="settings-field-label" aria-hidden="true">{tr("settings.securesafepage.approval")}</span>
+        <FormField label={tr("settings.securesafepage.approval")} hint={tr(approvalLevel(draft.approval).detail)}>
           <Select
             label={tr("settings.securesafepage.approval")}
             ariaLabel={tr("settings.securesafepage.approval")}
@@ -171,8 +170,7 @@ export default function CredentialForm({ draft, canChooseScope, busy, failure, v
             }))}
             onChange={(next) => onChange({ approval: next === "safe" || next === "auto" || next === "always" ? next : "full" })}
           />
-          <span className="settings-field-hint ui-meta">{tr(approvalLevel(draft.approval).detail)}</span>
-        </div>
+        </FormField>
         <FormField
           label={tr("settings.securesafepage.credentialValue")}
           hint={<>
@@ -196,7 +194,7 @@ export default function CredentialForm({ draft, canChooseScope, busy, failure, v
           )}
         </FormField>
       </div>
-      {failure && !failure.onHandle && <div className="credential-vault-status" role="alert">{failure.message}</div>}
+      {failure && !failure.onHandle && <Notice tone="error" role="alert">{failure.message}</Notice>}
       <div className="credential-vault-form-actions">
         {onDelete && <Button size="sm" variant="ghost" className="credential-vault-delete" disabled={busy} onClick={onDelete}>{tr("common.delete")}</Button>}
         <Button size="sm" variant="ghost" onClick={onCancel}>{tr("common.cancel")}</Button>

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { HarnessSnapshot, ModelDescriptor } from "@polyth/contracts";
 import { createApiTransport } from "@polyth/web-sdk";
-import { Select, Skeleton, Textarea } from "@polyth/web/ui";
+import { Select, Textarea } from "@polyth/web/ui";
 import ModelPicker from "@polyth/models/model-picker";
 import {
-  defineSettingsDocument, ErrorState, ReadonlyRow, ResetLink, Row, Section, Seg, SettingsConflictNote, Toggle, useSettingsDocument,
+  defineSettingsDocument, EmptyState, ErrorState, ReadonlyRow, ResetLink, Row, Section, Seg, SettingsConflictNote, Toggle, useSettingsDocument,
   type SettingsTextBinding, type SettingsDocumentSpec,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -218,11 +218,7 @@ export default function CommitMessageSettings({ projectId }: { projectId?: strin
   if (!record) {
     return (
       <Section title={tr("gitsettings.commitMessages")} hint={tr("gitsettings.commitMessagesHint")} itemId="git.commitMessages">
-        <div className="git-commit-loading" aria-busy="true" aria-label={tr("gitsettings.commitMessages")}>
-          <Skeleton shape="block" height="var(--control-h, 32px)" />
-          <Skeleton shape="block" height="var(--control-h, 32px)" />
-          <Skeleton shape="block" height="var(--control-h, 32px)" />
-        </div>
+        <EmptyState compact busy title={tr("common.loading")} />
       </Section>
     );
   }

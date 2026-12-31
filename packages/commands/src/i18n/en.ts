@@ -28,8 +28,6 @@ export const en = {
   "settings.skills.library.ownHint": "A harness has these of its own. Use one in all harnesses and Polyth keeps a copy that reaches them all.",
   "settings.skills.library.builtInTitle": "Built into your harnesses",
   "settings.skills.library.builtInHint": "{count} skills that ship with the harness itself.",
-  "settings.skills.library.show": "Show",
-  "settings.skills.library.hide": "Hide",
   "settings.skills.library.useEverywhere": "Use in all harnesses",
   "settings.skills.library.scopeProject": "This project",
   "settings.skills.library.scopeSpace": "Whole Space",

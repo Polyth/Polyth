@@ -212,7 +212,6 @@ export const pl: MemoryMessages = {
   "memory.upkeep.followsHint": "Obowiązują ogólne zasady z Ustawienia → Pamięć.",
   "memory.upkeep.ownHint": "Ogólne zasady z Ustawienia → Pamięć tu nie obowiązują.",
   "memory.upkeep.openRules": "Otwórz ogólne zasady",
-  "memory.upkeep.personalInclude": "Uporządkuj je według tych zasad",
   "memory.overview.rules": "Porządkowanie",
   "memory.overview.rulesCopy": "Polyth sam dba o porządek w pamięci projektów: łączy powtórzenia i przenosi nieaktualne notatki do archiwum. Notatki napisane lub przypięte przez Ciebie zostają bez zmian. Te zasady obowiązują w każdym projekcie bez własnych zasad.",
   "memory.overview.ownRules": "własne zasady",

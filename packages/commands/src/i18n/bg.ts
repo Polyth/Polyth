@@ -25,8 +25,6 @@ export const bg: CommandsMessages = {
   "settings.skills.library.ownHint": "Харнесът разполага с тези умения самостоятелно. Използвайте някое във всички харнеси и Polyth ще запази копие, достъпно за всички.",
   "settings.skills.library.builtInTitle": "Вградени във вашите харнеси",
   "settings.skills.library.builtInHint": "Умения, които идват със самия харнес: {count}.",
-  "settings.skills.library.show": "Показване",
-  "settings.skills.library.hide": "Скриване",
   "settings.skills.library.useEverywhere": "Използване във всички харнеси",
   "settings.skills.library.scopeProject": "Този проект",
   "settings.skills.library.scopeSpace": "Цялото пространство",

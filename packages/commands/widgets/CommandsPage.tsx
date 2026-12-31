@@ -9,6 +9,7 @@ import {
   ErrorState,
   FormField,
   PageHead,
+  Row,
   Section,
   Seg,
 } from "../../../apps/web/src/components/settings/parts.tsx";
@@ -178,21 +179,19 @@ export default function CommandsPage() {
             />
           )}
         {commands.map((c) => (
-          <div key={`${c.scope}-${c.name}`} className="set-row commands-row">
-            <div className="set-row-text">
-              <div className="set-row-label mono">/{c.name}</div>
-              <div className="set-row-hint commands-row-hint">{commandDescription(c) || c.prompt}</div>
-            </div>
-            <div className="set-row-control">
-              <span className="tag">{scopeLabel(c.scope)}</span>
-              {c.scope !== "builtin" && (
-                <>
-                  <Button size="sm" variant="ghost" disabled={c.scope === "project" && !canShare} onClick={() => openCommand(c)}>{tr("common.edit")}</Button>
-                  <Button size="sm" variant="ghost" className="commands-delete" disabled={c.scope === "project" && !canShare} onClick={() => void deleteCommand(c)}>{tr("common.delete")}</Button>
-                </>
-              )}
-            </div>
-          </div>
+          <Row
+            key={`${c.scope}-${c.name}`}
+            label={<span className="mono">/{c.name}</span>}
+            hint={<span className="commands-row-hint">{commandDescription(c) || c.prompt}</span>}
+          >
+            <span className="tag">{scopeLabel(c.scope)}</span>
+            {c.scope !== "builtin" && (
+              <>
+                <Button size="sm" variant="ghost" disabled={c.scope === "project" && !canShare} onClick={() => openCommand(c)}>{tr("common.edit")}</Button>
+                <Button size="sm" variant="ghost" className="commands-delete" disabled={c.scope === "project" && !canShare} onClick={() => void deleteCommand(c)}>{tr("common.delete")}</Button>
+              </>
+            )}
+          </Row>
         ))}
         {cOpen && (
           <div className="commands-editor" ref={commandEditor}>
@@ -252,17 +251,15 @@ export default function CommandsPage() {
             />
           )}
         {snippets.map((s) => (
-          <div key={`${s.scope}-${s.alias}`} className="set-row commands-row">
-            <div className="set-row-text">
-              <div className="set-row-label mono">#{s.alias}</div>
-              <div className="set-row-hint commands-row-hint">{s.text}</div>
-            </div>
-            <div className="set-row-control">
-              <span className="tag">{scopeLabel(s.scope as Scope)}</span>
-              <Button size="sm" variant="ghost" disabled={s.scope === "project" && !canShare} onClick={() => openSnippet(s)}>{tr("common.edit")}</Button>
-              <Button size="sm" variant="ghost" className="commands-delete" disabled={s.scope === "project" && !canShare} onClick={() => void deleteSnippet(s)}>{tr("common.delete")}</Button>
-            </div>
-          </div>
+          <Row
+            key={`${s.scope}-${s.alias}`}
+            label={<span className="mono">#{s.alias}</span>}
+            hint={<span className="commands-row-hint">{s.text}</span>}
+          >
+            <span className="tag">{scopeLabel(s.scope as Scope)}</span>
+            <Button size="sm" variant="ghost" disabled={s.scope === "project" && !canShare} onClick={() => openSnippet(s)}>{tr("common.edit")}</Button>
+            <Button size="sm" variant="ghost" className="commands-delete" disabled={s.scope === "project" && !canShare} onClick={() => void deleteSnippet(s)}>{tr("common.delete")}</Button>
+          </Row>
         ))}
         {sOpen && (
           <div className="commands-editor" ref={snippetEditor}>

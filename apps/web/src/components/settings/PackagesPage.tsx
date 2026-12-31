@@ -12,7 +12,9 @@ import { guardedSettingsPageVisible, useGuardrails } from "../../guardrails.ts";
 import { maybeAutoShowPackageTour, openPackageTour } from "../../packages/onboarding/controller.ts";
 import { canonicalTourPackageId, packageToSettingsPageId } from "../../packages/onboarding/pageMap.ts";
 import { getPackageOnboarding, subscribePackageOnboardings } from "../../packages/onboarding/registry.ts";
-import { EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section, Seg, settingsErrorText } from "./parts.tsx";
+import {
+  AdvancedSettings, EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section, Seg, SettingsTargetContext, settingsErrorText,
+} from "./parts.tsx";
 import { PackageGlyph } from "./packageIcons.tsx";
 import PackageResidueSection from "./PackageResidueSection.tsx";
 import {
@@ -20,6 +22,7 @@ import {
   isFiltered,
   packageEntry,
   packageFacets,
+  packagesByPurpose,
   sumMatches,
   type PackageEntry,
   type PackageFilter,
@@ -327,6 +330,7 @@ export default function PackagesPage({ targetPackageId }: {
   // this Polyth does not have says so instead of landing nowhere.
   const [missingTarget, setMissingTarget] = useState<string | null>(null);
   const landedTarget = useRef<string | null>(null);
+  const linkTarget = useMemo(() => targetPackageId ? { itemId: targetPackageId } : undefined, [targetPackageId]);
   useEffect(() => {
     if (!targetPackageId || !packages || landedTarget.current === targetPackageId) return;
     landedTarget.current = targetPackageId;
@@ -559,8 +563,14 @@ export default function PackagesPage({ targetPackageId }: {
     setSelected(new Set());
   };
 
-  const renderRows = (list: readonly PackageEntry[], label: string): ReactNode => (
-    <ItemList label={label}>
+  // Any search or filter lists its plain matches. The untouched page reads by
+  // purpose and folds what the app runs on; a bulk choice needs every row it
+  // can reach in view, so it opens that part.
+  const groups = filtered ? [] : packagesByPurpose(optional);
+  const advancedGroups = groups.filter((group) => group.advanced);
+
+  const renderRows = (list: readonly PackageEntry[], name: { label: string } | { title: string }): ReactNode => (
+    <ItemList key={"title" in name ? name.title : name.label} {...name}>
       {list.map((entry) => (
         <PackageRow
           key={entry.descriptor.id}
@@ -578,6 +588,21 @@ export default function PackagesPage({ targetPackageId }: {
     </ItemList>
   );
 
+  const advancedSections = (
+    <>
+      {advancedGroups.map((group) => (
+        <Section key={group.category} title={categoryLabel(group.category)}>
+          {renderRows(group.entries, { label: categoryLabel(group.category) })}
+        </Section>
+      ))}
+      {core.length > 0 && (
+        <Section title={tr("settings.packagespage.corePackages")} hint={tr("settings.packagespage.corePackagesHint")}>
+          {renderRows(core, { label: tr("settings.packagespage.corePackages") })}
+        </Section>
+      )}
+    </>
+  );
+
   const categoryOptions = [
     { value: ALL_CATEGORIES, label: tr("settings.packagespage.allCategories") },
     ...facets.categories.map((facet) => ({ value: facet.id, label: categoryLabel(facet.id), detail: String(facet.count) })),
@@ -585,7 +610,7 @@ export default function PackagesPage({ targetPackageId }: {
 
   return (
     <div className={`packages-page${detailOpen ? " is-detail" : ""}`} ref={rootRef}>
-      {!detailOpen && <PageHead title={tr("settings.packagespage.packages")} blurb={tr("settings.packagespage.enableOrDisableOptionalWorkspaceFeatures")} />}
+      {!detailOpen && <PageHead blurb={tr("settings.packagespage.enableOrDisableOptionalWorkspaceFeatures")} />}
       {!packages && !loadError && !detailOpen && <EmptyState compact title={tr("settings.packagespage.loadingInstalledPolythPackages")} busy />}
       {!packages && !!loadError && !detailOpen && <ErrorState title={tr("settings.packagespage.packagesUnavailable")} error={loadError} onRetry={() => void load()} />}
       {toolbarShown && (
@@ -677,15 +702,22 @@ export default function PackagesPage({ targetPackageId }: {
                 </>
               )}
             >
-              {renderRows(optional, tr("settings.packagespage.optionalPackages"))}
-            </Section>
-          )}
-          {core.length > 0 && (
-            <Section title={tr("settings.packagespage.corePackages")} hint={tr("settings.packagespage.corePackagesHint")}>
-              {renderRows(core, tr("settings.packagespage.corePackages"))}
+              {filtered
+                ? renderRows(optional, { label: tr("settings.packagespage.optionalPackages") })
+                : groups.filter((group) => !group.advanced).map((group) => renderRows(group.entries, { title: categoryLabel(group.category) }))}
             </Section>
           )}
           <PackageResidueSection refreshKey={packages} />
+          {filtered || selecting ? advancedSections : (
+            <SettingsTargetContext.Provider value={linkTarget}>
+              <AdvancedSettings
+                labels={[...advancedGroups.map((group) => categoryLabel(group.category)), ...(core.length > 0 ? [tr("settings.packagespage.corePackages")] : [])]}
+                items={[...advancedGroups.flatMap((group) => group.entries), ...core].map((entry) => entry.descriptor.id)}
+              >
+                {advancedSections}
+              </AdvancedSettings>
+            </SettingsTargetContext.Provider>
+          )}
           {selecting && (
             <div className="packages-bulkbar" role="toolbar" aria-label={tr("settings.packagespage.bulkActions")}>
               <Checkbox

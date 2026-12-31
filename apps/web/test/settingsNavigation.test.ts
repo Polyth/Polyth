@@ -620,3 +620,85 @@ test("pages of a combined host row list as its sub-rows, never as a second tab s
     setOverlay(null);
   }
 });
+
+test("Show advanced sits at the foot of the menu and opens every page's Advanced group", async () => {
+  const { getUiSettings, setUiSettings, UI_DEFAULTS } = await import("../src/uiPrefs.ts");
+  const { tr } = await import("../src/i18n/index.ts");
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const advanced = () => [...container.querySelectorAll(".settings-fold.is-section")]
+    .find((node) => node.querySelector(".settings-section-title")?.textContent === tr("settings.advanced.title"))
+    ?.querySelector<HTMLButtonElement>(".settings-fold-toggle")?.getAttribute("aria-expanded");
+  try {
+    openSettingsPage("behavior");
+    await act(async () => { root.render(createElement(SettingsView)); });
+    await settle();
+    assert.equal(advanced(), "false");
+    const toggle = container.querySelector<HTMLButtonElement>(`.settings-nav [role="switch"][aria-label="${tr("settings.advanced.show")}"]`);
+    assert.equal(toggle?.getAttribute("aria-checked"), "false");
+    await act(async () => { toggle!.click(); });
+    assert.equal(getUiSettings().advancedSettings, true);
+    assert.equal(advanced(), "true", "the open page follows at once");
+    await act(async () => { openSettingsPage("sessions"); });
+    await settle();
+    assert.equal(advanced(), "true", "and so does the next one");
+    await act(async () => { setUiSettings({ advancedSettings: false }); openSettingsPage("behavior"); });
+    await settle();
+    assert.equal(advanced(), "false");
+    // A search hit or deep link opens the group of its own page without the switch.
+    await act(async () => { openSettingsPage("behavior", { itemId: "behavior.favoriteSubagents" }); });
+    await settle();
+    assert.equal(advanced(), "true");
+    assert.ok(container.querySelector('[data-settings-item="behavior.favoriteSubagents"]'));
+    assert.equal(getUiSettings().advancedSettings, false, "opening one group is not a preference");
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    setUiSettings({ ...UI_DEFAULTS });
+    setOverlay(null);
+  }
+});
+
+test("the desktop menu brings the row of the open page into view, a phone keeps its list where it was", async () => {
+  const proto = window.HTMLElement.prototype;
+  const original = proto.scrollIntoView;
+  const shown: string[] = [];
+  proto.scrollIntoView = function (this: HTMLElement, options?: boolean | ScrollIntoViewOptions) {
+    if (!this.matches(".settings-nav-item")) return;
+    assert.deepEqual(options, { block: "nearest" }, "a row that is in view does not move the list");
+    shown.push(this.querySelector(".settings-nav-label")?.textContent ?? "");
+  };
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const open = async (visit: () => Promise<void>) => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      openSettingsPage("general");
+      await act(async () => { root.render(createElement(SettingsView)); });
+      await settle();
+      shown.length = 0;
+      await visit();
+      await settle();
+      return container.querySelector(".settings-nav-item[aria-current] .settings-nav-label")?.textContent;
+    } finally {
+      await act(async () => { root.unmount(); });
+      container.remove();
+      setOverlay(null);
+    }
+  };
+  try {
+    // A link from elsewhere in the app, not a click on the row.
+    const current = await open(() => act(async () => { openSettingsPage("about"); }));
+    assert.ok(current);
+    assert.deepEqual(shown, [current]);
+    mobileViewport = true;
+    await open(() => act(async () => { openSettingsPage("about"); }));
+    assert.deepEqual(shown, []);
+  } finally {
+    mobileViewport = false;
+    proto.scrollIntoView = original;
+  }
+});

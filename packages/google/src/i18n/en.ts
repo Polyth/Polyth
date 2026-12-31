@@ -81,10 +81,6 @@ export const en = {
   "google.service.allowed": "Allowed",
   "google.service.notAllowed": "Not allowed",
 
-  "google.advanced.title": "Advanced",
-  "google.advanced.hint": "The Google app this Space uses, and shared Space accounts.",
-  "google.advanced.show": "Show",
-  "google.advanced.hide": "Hide",
   "google.advanced.hintBundled": "Polyth's app covers your calendar, sending email and the Drive files agents create. For agents to read mail or all of Drive, use your own Google app.",
   "google.advanced.useOwn": "Use your own Google app",
   "google.advanced.change": "Change",

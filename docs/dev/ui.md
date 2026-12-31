@@ -420,12 +420,12 @@ on Send's place that landed on something over it while a text field had focus.
 A tap that still leaves no line at all never reached the page near Send.
 If Send fails on a device again, read that trace from the
 device before changing the press. The person copies it from **Settings > Chat >
-Send with > Send diagnostics** (`SendDiagnosticsButton`, `sendPressReport`): the
+Advanced > Send diagnostics** (`SendDiagnosticsButton`, `sendPressReport`): the
 trace with the web build id, the browser's user agent and the viewport, on the
 clipboard, to paste to the agent or into a bug report. The trace is carried
 across a reload (`localStorage`), so it can be copied after the app was
 reopened. That row is **temporary**: remove it (with `chat.sendDiagnostics` in
-the settings registry and `CHAT_ROW_ITEMS`, and its four
+the settings registry and `CHAT_ADVANCED_ITEMS`, and its four
 `settings.chatPage.sendDiagnostics*` strings) once the phone report is closed,
 or move it to a debug menu when the app has one.
 
@@ -2403,7 +2403,7 @@ bar for 550 ms — a tab, a tool or empty space, not a text field, open menu or
 pencil — turns Edit mode on (`editModeLongPress.ts`) and swallows the tap that
 ends the hold; coarse pointers get no text selection or callout in the bar.
 Settings →
-Appearance → Layout → Rail size and spacing → *Set each rail* → **Icon spacing** (`ui.railSpacing`, 0–20 px,
+Appearance → Density and rails → Rail size and spacing → *Set each rail* → **Icon spacing** (`ui.railSpacing`, 0–20 px,
 default 6; records saved before the setting existed keep 4) publishes `--rail-gap`, the gap of the left, right and top rails;
 coarse pointers never go below 8 px. The left rail applies it between its
 groups too (project list, placed icons, Settings dock, account;
@@ -3260,7 +3260,7 @@ and no installation fallback.
   for all projects as a `Select` row and the identities as an `ItemList` (open
   = edit, ⋯ = use for this project / make default / delete).
 - **This project** — the repository as one `ItemRow` (name, branch, changes,
-  ahead/behind, *Open Source control*) or an empty state when the folder is
+  ahead/behind) that opens Source control, or an empty state when the folder is
   not a repository; **Commits** (owner: the project's identity `Select` and
   what it commits as; anyone else: their own identity as a fact with
   *Change*); **Git access** (the selected remote as a fact, for Space admins
@@ -7498,15 +7498,21 @@ empty or error markup.
 - **One title.** The shell header renders the page title from the nav label.
   A page never renders its own H1/H2 page title or a row that repeats it.
   `PageHead({ blurb })` renders the one-sentence orientation blurb as the
-  subtitle directly under that title; the `title` prop is ignored.
+  subtitle directly under that title.
 - **Sections.** Group rows with `Section({ title, hint?, action?, tone? })`.
   Sections are the only headings inside a page (also inside detail tab panels).
   `action` holds small header controls such as `ResetLink` (disabled when the
   values already equal defaults). Destructive page actions go last in a
-  `Section tone="danger"`. A page with more than ~6 rows has sections.
+  `Section tone="danger"`. A page with more than ~6 rows has sections. A
+  heading never repeats the page's name or its only row's label: that row
+  stands directly under `PageHead`.
 - **Rows.** `Row({ label, hint?, layout?, top?, disabled? })` for one setting
   (control right, one shared control column). `layout="stacked"` puts a
-  full-width control under the label (textareas, long lists, templates). Only
+  full-width control under the label (textareas, long lists, templates). In a
+  narrow pane (a phone, a split or small window) a field, a picker or a `Seg`
+  goes under its text and fills the row; one small control alone (a switch, a
+  number, a fact, a tag, a button) stays beside its label while it fits there.
+  The page adds no wrapper around the control and no width of its own. Only
   a `DisclosureRow` opening onto its one setting omits the label: its head
   already names it.
   `ReadonlyRow({ label, value, mono?, action? })` for facts. Add/edit forms use
@@ -7516,17 +7522,20 @@ empty or error markup.
   wrapped in the package's own markup (a `FormField`, a fieldset, a grid of
   controls) passes `triggerStyle="field"`.
 - **Item lists.** Like items that each have an identity and their own controls
-  (packages, servers, accounts) are an `ItemList` of `ItemRow({ icon, title,
+  (packages, servers, accounts) are an `ItemList` of `ItemRow({ title, icon?,
   meta?, description?, highlight?, trailing?, onOpen?, openLabel?, selection?,
-  inactive?, error? })`: one grouped surface, the mark on a 36px tile, the
-  row's main control (a `Switch`) last in `trailing`, and a reserved chevron
-  column so controls line up across rows and sections. A row that opens
+  inactive?, error? })`: one grouped surface, the mark on a 36px tile (items
+  that have no mark leave `icon` out), the row's main control (a `Switch`) last
+  in `trailing`, and a reserved chevron column so controls line up across rows
+  and sections. In a long list only the rows that need attention carry a status
+  `Badge`; "all is well" on every row is noise. A row that opens
   something (its detail, its own settings page) is one stretched, labelled
   button marked by the chevron; in selection mode a checkbox leads the row and
   a click anywhere on it toggles. On a narrow list the description runs under
   the controls. `HighlightedText` marks search words (shared with
-  `textMatch.ts`). Quiet buttons inside a row take the raised step so they
-  stay visible on the list surface.
+  `textMatch.ts`). `title` instead of `label` prints the list's name above it,
+  for several lists in one section. Quiet buttons inside a row take the raised
+  step so they stay visible on the list surface.
 - **Editing a listed entry.** Edit opens the form in the row's own place (Credential
   Vault, MCP servers), or as a dialog or sub-page. Never only fill a form
   elsewhere on the page: below the fold, above all on a phone, the button looks
@@ -7547,10 +7556,35 @@ empty or error markup.
   page's `settingsTarget`, the page opens the owning row with `animate={false}`,
   and the routed-target effect then lands on the setting at its final position.
   `control` instead of `children` keeps a setting that fits on the line in the
-  same geometry (then `itemId` sits on the row). The panel grows on its grid
+  same geometry (then `itemId` sits on the row); in a phone's list it takes its
+  own line under the name. The panel grows on its grid
   track and clips only during the motion, so focus rings survive at rest.
   `onOpened` fires when it has finished growing: measure then, since a fixed
   delay races a slow first render of the settings inside.
+- **Folds and advanced settings.** There is one fold,
+  `Fold({ title, labels?, items?, defaultOpen?, section? })`
+  (`components/settings/fold.tsx`, exported by `settings/parts`): a quiet line
+  inside a section (technical details, "Set each size"), or with `section` a
+  group of the page with its own heading, one step quieter than a section.
+  Closed, it names what it holds (`labels`, in the words of its rows) and
+  renders none of it. It opens itself for a search hit or deep link on one of
+  its `items`: Settings provides the target through `SettingsTargetContext`, so
+  no page passes it down. A page never writes its own `<details>`, chevron
+  button or "Show more".
+  What most people never need on a page (technical, rarely changed, or a detail
+  of a choice made above) goes into **one** `AdvancedSettings({ labels, items })`
+  at the end of the page, before *Settings for other devices* and a danger
+  section. It is closed for everyone until *Show advanced* at the foot of the
+  settings menu (account preference `advancedSettings`) keeps it open on every
+  page. `inline` is the same group for one item of a list (an opened account,
+  one source): a quiet line under that item's own rows. Moving a setting there
+  removes nothing: search, deep links and tours still reach its row. Nothing
+  else splits a page by skill: no "expert" tab, no switch on one page. Pinned in
+  `apps/web/test/settingsFold.test.ts`.
+  Appearance has no such group: a person changes the look by trying it, so its
+  sections stay open in one order (Theme, Color, App icon, Window, Background
+  and surfaces, Text, Density and rails, This device) and only the per-size
+  rows and *Your own scheme* fold. Pinned in `apps/web/test/shellLooks.test.ts`.
 - **Settings for other devices.** A setting that takes effect on one kind of
   screen only is declared as a `DeviceBlock({ devices, labels, items, ownSection?, render })`
   (`components/settings/OtherDevicesSection.tsx`). The device is the shell this
@@ -7561,10 +7595,8 @@ empty or error markup.
   end of the page in `OtherDevicesSection`: one closed group per other device,
   largest screen first (desktop, tablet, phone), titled for it ("For desktop")
   with its blocks' `labels` as the summary line while closed (it wraps between
-  labels only). A closed group reads as a fold one step quieter than a
-  section, like the page's other folds: a 600 `--text-dim` title with its
-  chevron right after it and a `--faint` summary; the whole row is the
-  ≥`--hit-min` button. A block for several hidden devices sits in each of
+  labels only). Each group is a `Fold` with `section`. A block for several
+  hidden devices sits in each of
   their groups, so every group is that device's whole list. Its rows and
   `labels` don't repeat the device the heading names ("Session title", not
   "Mobile session title"); the registry keeps the qualified label, since a
@@ -7573,9 +7605,8 @@ empty or error markup.
   heading (so a section title
   still shown on the page is never repeated), then blocks with `ownSection` as
   whole sections one heading level down (`SectionHeadingLevel`). Each group is
-  closed on every visit and opens for a `settingsTarget` among its `items`
-  (the first group when two hold it), so search and deep links still land; a
-  page that points at such a setting again bumps `revision` to reopen it.
+  closed on every visit and opens for a target among its `items`
+  (the first group when two hold it), so search and deep links still land.
   Nothing is stored about it. General (gestures), Appearance (window layout,
   rails, status bar, tablet toolbar), Chat (send keys, prompt rail and
   bookmarks, phone chat title — Chat keeps this screen's ones inside its
@@ -7587,12 +7618,15 @@ empty or error markup.
 - **Control vocabulary.** Boolean → `Toggle` (never a lone checkbox).
   ≤4 mutually exclusive options → `Seg`. More options → `Select` (from
   `components/ui`). Several independent choices of one kind → `CheckGroup`.
+  A `Seg` is as wide as its options and a `CheckGroup` starts at the start of
+  its field, in a row, a form or a dialog: a page adds no rule to size or align
+  them. Option names stay short enough for one line.
   A choice easier seen than described (the interface style, Chat's level of
   detail and step style) → tiles drawn in the option's own look on
   `.shell-look-option`, with an inset-shadow schematic in theme tokens.
   Mutually exclusive options whose consequences each need a sentence (the
-  approval levels in Settings → Permissions, Judgment routes) → a radio list
-  on the item-list surface: one row per option with its title and one-line
+  approval levels in Settings → Permissions, Judgment routes) → `ChoiceList`, a
+  radio list on the item-list surface: one row per option with its title and one-line
   consequence, the choice marked by a wash and trailing check. Where choosing
   saves at once and an option raises risk, arrows only move focus (Enter,
   Space or a click chooses) and the risky option confirms first.
@@ -7720,7 +7754,7 @@ empty or error markup.
   nothing else; put the primary "Add …" action in it. `busy` for loading.
   `ErrorState({ error, onRetry? })` for failed loads: it extracts a human
   sentence from Polyth error JSON (`settingsErrorText`), offers "Try again",
-  and keeps raw text behind a details disclosure. Never print serialized
+  and keeps raw text behind a `Fold`. Never print serialized
   error objects.
 - **Search.** Every row that a user may look for carries
   `data-settings-item` and a registered item (`registerItems`) with
@@ -7770,6 +7804,12 @@ as before. A combined row exists while at least two of its pages are listed
 an installed package cannot claim it. Search finds the pages of a combined row
 by its name as well.
 
+The nav ends with one switch, *Show advanced*: it keeps the `AdvancedSettings`
+group of every page open (see the page contract above). On a desktop it is
+pinned under the list as one line, named *Advanced* like the groups it opens;
+a list taller than the window scrolls, fades out above it and keeps the row of
+the open page in view. On a phone it is the last card of the list.
+
 A package page carries a pin button in the pane head. A pinned page also lists
 in Main under "Pinned", in pin order. Pins are stored per account in this
 browser (`polyth.settings.pinnedPages`), like the last open page, and are not
@@ -7782,7 +7822,8 @@ synonyms (`settings/registry.ts`) and registered items, and groups results
 under their page (capped). An item hit focuses and flashes its row; when the
 row is not rendered (it sits behind one of the page's own tabs or a closed
 `DisclosureRow`), the hit is handed to the page as its `settingsTarget` so the
-page can reveal it, and the routed-target effect then scrolls to it. Mod+K or `/` focuses the settings search while
+page can reveal it (a `Fold` opens itself), and the routed-target effect then
+scrolls to it. Mod+K or `/` focuses the settings search while
 Settings is open; Escape clears a non-empty search, then goes back to the nav
 on phone, then closes. The header keeps a fixed slot for the package tour
 `?`, so the close button never moves. The `?` appears exactly when the
@@ -7856,8 +7897,8 @@ the prompt rail shows. It is derived from those preferences and never stored, so
 one hand-edited row reads as *Custom* with a Reset back to Balanced, which is the
 install defaults. A level leaves typing and sending alone, and never changes
 which buttons exist, where they sit or their order. Below it, three groups of
-`DisclosureRow`s (Conversation, Typing and sending, Buttons and bars) and a
-*More options* fold; `CHAT_ROW_ITEMS` and `CHAT_MORE_ITEMS` say which row owns
+`DisclosureRow`s (Conversation, Typing and sending, Buttons and bars) and the
+page's *Advanced* group; `CHAT_ROW_ITEMS` and `CHAT_ADVANCED_ITEMS` say which row owns
 each `chat.*` item, and a test holds that to the search registry. A registered
 label is the name the page shows, so search finds what the person reads.
 The *Width* row picks the shared conversation measure: Normal (768px), Wide
@@ -8128,8 +8169,11 @@ its blurb, toolbar and lists, scrolls to the top and restores the list
 position when the detail closes. Packages without a host category do not
 match while a category is chosen.
 
-**Built-in lists** are `ItemList`s: "Optional packages" (with "N of M on" and
-a Select action) and "Core packages". A row is the package glyph, name and
+**Built-in lists** are `ItemList`s. The untouched page lists "Optional
+packages" (with "N of M on" and a Select action) by purpose, one titled list per
+category (`packagesByPurpose`); the app's own plumbing (System, Other) and "Core
+packages" wait in *Advanced*. Any search or filter lists its plain matches, and
+a bulk choice shows every list it can reach. A row is the package glyph, name and
 description, its tour as a `?` icon button, then the switch — or a lock note
 for core packages — and a chevron when the package has its own visible
 settings page (the row opens it). The switch applies one change immediately:
@@ -9055,7 +9099,7 @@ of raw `fetch`.
 ### 4.10 Status bar (opt-in shell chrome)
 
 The bar under the workspace is **off by default**. Settings → Appearance →
-Layout → Status bar (`UiSettings.statusBar`, account-synced; the palette command
+Window → Status bar (`UiSettings.statusBar`, account-synced; the palette command
 "Status bar" flips Off ↔ Always) chooses `off`, `workflows` (a slim strip only
 while a contributed `statusbarStrip` widget has something to show — today the
 workflow package's run segment — in any view) or `always` (the full bar). The

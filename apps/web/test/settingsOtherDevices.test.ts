@@ -40,6 +40,7 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { AppearancePage, BehaviorPage, GeneralPage } = await import("../src/components/settings/pages.tsx");
 const { ChatPage } = await import("../src/components/settings/ChatSettingsPage.tsx");
+const { SettingsTargetContext } = await import("../src/components/settings/parts.tsx");
 const { getShellMode } = await import("../src/responsiveShell.ts");
 const { tr } = await import("../src/i18n/index.ts");
 
@@ -54,10 +55,16 @@ async function mount(page: Page, props: Record<string, unknown> = {}) {
   dom.document.body.append(host);
   const root = createRoot(host as unknown as HTMLElement);
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
-  await act(async () => root.render(createElement(page, props)));
+  // The Settings window hands every page its target the same way.
+  const { settingsTarget } = props as { settingsTarget?: { itemId: string } };
+  await act(async () => root.render(createElement(SettingsTargetContext.Provider, { value: settingsTarget }, createElement(page, props))));
   await flush();
-  const group = (device: Device) => host.querySelector(`.settings-other-devices[data-device="${device}"]`);
-  const toggle = (device: Device) => group(device)?.querySelector(".settings-other-devices-toggle") as unknown as HTMLButtonElement | null;
+  const group = (device: Device) => host.querySelector(`.settings-fold[data-device="${device}"]`);
+  // The group's own heading comes before any fold inside it.
+  const heading = (device: Device) => group(device)?.querySelector(".settings-fold-heading");
+  const toggle = (device: Device) => heading(device)?.querySelector(".settings-fold-toggle") as unknown as HTMLButtonElement | null;
+  const advanced = () => [...host.querySelectorAll(".settings-fold.is-section")]
+    .find((node) => node.querySelector(".settings-section-title")?.textContent === tr("settings.advanced.title"));
   return {
     host,
     item: (id: string) => host.querySelector(`[data-settings-item="${id}"]`),
@@ -71,11 +78,21 @@ async function mount(page: Page, props: Record<string, unknown> = {}) {
       await flush();
     },
     hasRow: (row: string) => present(host.querySelector(`[data-disclosure-row="${row}"]`)),
+    /** Opens the page's own group of professional settings. */
+    async openAdvanced() {
+      const button = advanced()?.querySelector(".settings-fold-toggle") as unknown as HTMLButtonElement | null;
+      assert.ok(present(button));
+      assert.equal(button!.getAttribute("aria-expanded"), "false", "closed until asked for");
+      await act(async () => button!.click());
+      await flush();
+    },
+    /** The id lives inside the page's Advanced group. */
+    inAdvanced: (id: string) => present(advanced()?.querySelector(`[data-settings-item="${id}"]`)),
     /** The other-devices groups in page order, by device. */
-    devices: () => [...host.querySelectorAll(".settings-other-devices")].map((node) => node.getAttribute("data-device")),
+    devices: () => [...host.querySelectorAll(".settings-fold[data-device]")].map((node) => node.getAttribute("data-device")),
     group,
     title: (device: Device) => group(device)?.querySelector(".settings-section-title")?.textContent ?? "",
-    summary: (device: Device) => group(device)?.querySelector(".settings-other-devices-toggle .settings-section-hint")?.textContent ?? "",
+    summary: (device: Device) => heading(device)?.querySelector(".settings-fold-labels")?.textContent ?? "",
     toggle,
     async open(device: Device) {
       const button = toggle(device);
@@ -117,8 +134,8 @@ test("desktop: phone and tablet gestures wait in one closed group per device at 
     // Open, the settings themselves replace the summary; the chevron rides the title line.
     assert.equal(page.summary("phone"), "", "an open group drops its summary line");
     assert.notEqual(page.summary("tablet"), "", "a closed group keeps it");
-    assert.ok(present(page.toggle("phone")?.querySelector(".settings-other-devices-title-line .settings-other-devices-chevron")));
-    assert.equal(page.group("phone")?.querySelector(".settings-other-devices-body > p"), null, "no note above the settings");
+    assert.ok(present(page.toggle("phone")?.querySelector(".settings-fold-title .settings-fold-chevron")));
+    assert.equal(page.group("phone")?.querySelector(".settings-fold-body > p"), null, "no note above the settings");
     const controls = page.toggle("phone")?.getAttribute("aria-controls");
     assert.ok(controls && present(dom.document.getElementById(controls)), "the button names the body it opens");
     for (const id of ["general.swipeNavigation", "general.rowSwipeLeading", "general.rowSwipeTrailing", "general.rowSwipeFull"]) {
@@ -126,7 +143,7 @@ test("desktop: phone and tablet gestures wait in one closed group per device at 
     }
     assert.equal(page.grouped("general.swipeNavigation", "tablet"), false);
     // Loose rows sit straight under the group's heading: no repeated section title.
-    assert.equal(page.host.querySelectorAll(".settings-other-devices-body .settings-section-title").length, 0);
+    assert.equal(page.host.querySelectorAll("[data-device] .settings-fold-body .settings-section-title").length, 0);
     await page.open("tablet");
     assert.ok(page.grouped("general.swipeNavigation", "tablet"));
     assert.equal(page.grouped("general.rowSwipeFull", "tablet"), false, "phone-only rows stay out of the tablet group");
@@ -144,7 +161,7 @@ test("a search hit on a hidden setting opens its group", async () => {
     assert.equal(page.toggle("phone")?.getAttribute("aria-expanded"), "true");
     assert.equal(page.toggle("tablet")?.getAttribute("aria-expanded"), "false", "only the group holding the hit opens");
     assert.ok(page.grouped("general.rowSwipeFull", "phone"));
-    assert.equal(page.host.querySelector(".settings-other-devices-body")?.getAttribute("data-motion"), null, "a routed open lands settled");
+    assert.equal(page.group("phone")?.querySelector(".settings-fold-body")?.getAttribute("data-motion"), null, "a routed open lands settled");
   } finally {
     await page.unmount();
   }
@@ -211,9 +228,9 @@ test("phone: desktop and tablet settings close up in a group each; gestures show
     // A desktop's window, status bar and rails are loose rows under the
     // group's heading: a tablet shows a Window section of its own, and the
     // group must never title one twice on the page.
-    const titles = () => [...appearance.host.querySelectorAll(".settings-other-devices-body .settings-section-title")].map((title) => `${title.tagName}:${title.textContent}`);
+    const titles = () => [...appearance.host.querySelectorAll("[data-device] .settings-fold-body .settings-section-title")].map((title) => `${title.tagName}:${title.textContent}`);
     assert.deepEqual(titles(), []);
-    const loose = (device: Device) => appearance.group(device)!.querySelector(".settings-other-devices-body")?.querySelector(".settings-other-devices-rows");
+    const loose = (device: Device) => appearance.group(device)!.querySelector(".settings-fold-body")?.querySelector(".settings-fold-rows");
     for (const id of ["appearance.windowLayout", "appearance.statusBar", "appearance.railSizes"]) {
       assert.ok(loose("desktop")?.querySelector(`[data-settings-item="${id}"]`), `${id} is a loose row`);
     }
@@ -225,11 +242,11 @@ test("phone: desktop and tablet settings close up in a group each; gestures show
     assert.equal(appearance.grouped("appearance.windowLayout", "tablet"), false, "the window layout is not a tablet setting");
     // Whole sections follow the loose rows, a heading level down.
     assert.deepEqual(titles(), [`H4:${tr("settings.pages.compactShortcuts")}`]);
-    const tabletBody = appearance.group("tablet")!.querySelector(".settings-other-devices-body");
+    const tabletBody = appearance.group("tablet")!.querySelector(".settings-fold-body");
     const tabletRows = loose("tablet");
     assert.ok(tabletRows && tabletRows.compareDocumentPosition(tabletBody!.querySelector(".settings-section")!) & 4, "loose rows lead");
     // The tablet editor's own list heading follows its section one level down.
-    const listHeading = appearance.host.querySelector(".settings-other-devices-body .compact-shortcuts-heading");
+    const listHeading = appearance.host.querySelector("[data-device] .settings-fold-body .compact-shortcuts-heading");
     assert.equal(listHeading?.tagName, "H5");
   } finally {
     await appearance.unmount();
@@ -334,7 +351,8 @@ test("behavior: the pinned-window setting is the desktop's", async () => {
   await viewport(1280, 900);
   let page = await mount(BehaviorPage);
   try {
-    assert.ok(present(page.item("behavior.sharedPinnedWindow")));
+    await page.openAdvanced();
+    assert.ok(page.inAdvanced("behavior.sharedPinnedWindow"));
     assert.deepEqual(page.devices(), []);
   } finally {
     await page.unmount();
@@ -347,8 +365,8 @@ test("behavior: the pinned-window setting is the desktop's", async () => {
     assert.equal(present(page.item("behavior.sharedPinnedWindow")), false);
     await page.open("desktop");
     assert.ok(page.grouped("behavior.sharedPinnedWindow", "desktop"));
-    const titles = [...page.host.querySelectorAll(".settings-other-devices-body .settings-section-title")].map((title) => `${title.tagName}:${title.textContent}`);
-    assert.deepEqual(titles, [`H4:${tr("settings.pages.sectionPackageWindows")}`]);
+    const titles = [...page.host.querySelectorAll("[data-device] .settings-fold-body .settings-section-title")].map((title) => `${title.tagName}:${title.textContent}`);
+    assert.deepEqual(titles, [], "one loose row needs no title of its own");
   } finally {
     await page.unmount();
     await viewport(1280, 900);

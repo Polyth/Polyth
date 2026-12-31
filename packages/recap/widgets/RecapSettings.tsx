@@ -1,11 +1,15 @@
 import { useEffect } from "react";
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
-import { Select, Switch } from "../../../apps/web/src/components/ui/index.ts";
+import { Select } from "../../../apps/web/src/components/ui/index.ts";
 import {
+  AdvancedSettings,
   defineSettingsDocument,
   ErrorState,
   NumberField,
+  Row,
+  Section,
   SettingsConflictNote,
+  Toggle,
   useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr as hostText } from "../../../apps/web/src/i18n/index.ts";
@@ -77,43 +81,50 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
 
   return (
     <section className="recap-settings">
-      <header className="recap-settings-head">
-        <h2>{tr("settings.pages.callouts")}</h2>
-        <p>{tr("settings.pages.calloutsHint")}</p>
-      </header>
-      <div className="recap-setting-row" data-autosave-row>
-        <div>
-          <strong id="recap-show-callouts">{tr("callouts.title")}</strong>
-          <span className="recap-setting-hint">{tr("settings.pages.showCalloutsHint")}</span>
-        </div>
-        <Switch
-          checked={settings?.showCallouts === true}
-          disabled={!settings}
-          labelledBy="recap-show-callouts"
-          onChange={(showCallouts: boolean) => patch({ showCallouts })}
-        />
-      </div>
-      <header className="recap-settings-head">
-        <h2>{tr("settings.pages.nextPrompt")}</h2>
-      </header>
-      <div className="recap-setting-row" data-autosave-row>
-        <div>
-          <strong id="recap-suggest-next-prompt">{tr("settings.pages.suggestNextPrompt")}</strong>
-          <span className="recap-setting-hint">{tr("settings.pages.suggestNextPromptHint")}</span>
-        </div>
-        <Switch
-          checked={settings?.suggestNextPrompt !== false}
-          disabled={!settings}
-          labelledBy="recap-suggest-next-prompt"
-          onChange={(suggestNextPrompt: boolean) => patch({ suggestNextPrompt })}
-        />
-      </div>
-      <div className="recap-setting-row recap-setting-row-control" data-autosave-row>
-        <div>
-          <strong>{tr("settings.pages.suggestionPriority")}</strong>
-          <span className="recap-setting-hint">{tr("settings.pages.suggestionPriorityHint")}</span>
-        </div>
-        <div className="recap-setting-control recap-setting-choice">
+      <Section title={tr("settings.pages.callouts")} hint={tr("settings.pages.calloutsHint")}>
+        <Row label={tr("callouts.title")} hint={tr("settings.pages.showCalloutsHint")}>
+          <Toggle
+            on={settings?.showCallouts === true}
+            disabled={!settings}
+            label={tr("callouts.title")}
+            onChange={(showCallouts: boolean) => patch({ showCallouts })}
+          />
+        </Row>
+      </Section>
+      <Section title={tr("settings.pages.nextPrompt")}>
+        <Row label={tr("settings.pages.suggestNextPrompt")} hint={tr("settings.pages.suggestNextPromptHint")}>
+          <Toggle
+            on={settings?.suggestNextPrompt !== false}
+            disabled={!settings}
+            label={tr("settings.pages.suggestNextPrompt")}
+            onChange={(suggestNextPrompt: boolean) => patch({ suggestNextPrompt })}
+          />
+        </Row>
+      </Section>
+      <Section title={tr("assiststrip.recap")} hint={tr("settings.pages.afterASessionGoesQuietTheSmall")}>
+        <Row label={tr("settings.pages.showRecap")} hint={tr("settings.pages.showRecapHint")}>
+          <Toggle
+            on={recapOn}
+            disabled={!settings}
+            label={tr("settings.pages.showRecap")}
+            onChange={(showRecap: boolean) => patch({ showRecap })}
+          />
+        </Row>
+        {recapOn ? (
+          <Row label={tr("settings.pages.recapLength")}>
+            <Select
+              ariaLabel={tr("settings.pages.recapLength")}
+              label={lengthOptions.find((option) => option.value === length)!.label}
+              value={length}
+              options={lengthOptions}
+              disabled={!settings}
+              onChange={(value: string) => patch({ recapLength: value === "short" || value === "detailed" ? value : "medium" })}
+            />
+          </Row>
+        ) : null}
+      </Section>
+      <AdvancedSettings labels={[tr("settings.pages.suggestionPriority"), tr("settings.pages.quietTime")]}>
+        <Row label={tr("settings.pages.suggestionPriority")} hint={tr("settings.pages.suggestionPriorityHint")}>
           <Select
             ariaLabel={tr("settings.pages.suggestionPriority")}
             label={priorityOptions.find((option) => option.value === priority)!.label}
@@ -122,60 +133,21 @@ export default function RecapSettings({ host }: { host: WebPackageHost }) {
             disabled={!settings}
             onChange={(value: string) => patch({ suggestionPriority: value === "assist" ? "assist" : "harness" })}
           />
-        </div>
-      </div>
-      <header className="recap-settings-head">
-        <h2>{tr("assiststrip.recap")}</h2>
-        <p>{tr("settings.pages.afterASessionGoesQuietTheSmall")}</p>
-      </header>
-      <div className="recap-setting-row" data-autosave-row>
-        <div>
-          <strong id="recap-show-recap">{tr("settings.pages.showRecap")}</strong>
-          <span className="recap-setting-hint">{tr("settings.pages.showRecapHint")}</span>
-        </div>
-        <Switch
-          checked={recapOn}
-          disabled={!settings}
-          labelledBy="recap-show-recap"
-          onChange={(showRecap: boolean) => patch({ showRecap })}
-        />
-      </div>
-      {recapOn ? (
-      <>
-      <div className="recap-setting-row recap-setting-row-control" data-autosave-row>
-        <div>
-          <strong>{tr("settings.pages.recapLength")}</strong>
-        </div>
-        <div className="recap-setting-control recap-setting-choice">
-          <Select
-            ariaLabel={tr("settings.pages.recapLength")}
-            label={lengthOptions.find((option) => option.value === length)!.label}
-            value={length}
-            options={lengthOptions}
-            disabled={!settings}
-            onChange={(value: string) => patch({ recapLength: value === "short" || value === "detailed" ? value : "medium" })}
-          />
-        </div>
-      </div>
-      <div className="recap-setting-row recap-setting-row-control" data-autosave-row>
-        <div>
-          <strong>{tr("settings.pages.quietTime")}</strong>
-          <span className="recap-setting-hint">{tr("settings.pages.secondsOfInactivityAfterAReplyBefore")}</span>
-        </div>
-        <div className="recap-setting-control recap-setting-choice">
-          <NumberField
-            label={tr("settings.pages.quietTime")}
-            unit={tr("settings.pages.s")}
-            value={settings?.idleSeconds ?? 120}
-            min={10}
-            max={3600}
-            disabled={!settings}
-            onCommit={(idleSeconds) => patch({ idleSeconds })}
-          />
-        </div>
-      </div>
-      </>
-      ) : null}
+        </Row>
+        {recapOn ? (
+          <Row label={tr("settings.pages.quietTime")} hint={tr("settings.pages.secondsOfInactivityAfterAReplyBefore")}>
+            <NumberField
+              label={tr("settings.pages.quietTime")}
+              unit={tr("settings.pages.s")}
+              value={settings?.idleSeconds ?? 120}
+              min={10}
+              max={3600}
+              disabled={!settings}
+              onCommit={(idleSeconds) => patch({ idleSeconds })}
+            />
+          </Row>
+        ) : null}
+      </AdvancedSettings>
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </section>
   );

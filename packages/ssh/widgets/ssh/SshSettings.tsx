@@ -19,7 +19,10 @@ import type {
 import { api, type SshConnectionWithStatus } from "@polyth/session/web-api";
 import {
   EmptyState,
+  Fold,
   FormField,
+  ItemList,
+  ItemRow,
   ReadonlyRow,
   Row,
   Section,
@@ -29,7 +32,6 @@ import {
 import {
   BackIcon,
   Button,
-  ChevronRightIcon,
   Dialog,
   ExternalLinkIcon,
   Icon,
@@ -606,29 +608,26 @@ export default function SshSettings() {
   const groups = groupConnections(items);
   const canAddAny = ownerChoices.length > 0;
   const renderRows = (rows: SshConnectionView[]) => (
-    <ul className="ssh-list">
+    <ItemList>
       {rows.map((conn) => {
         const needsKey = isPersonal(conn) && !conn.keyUploaded;
         const badge = needsKey && !conn.status?.state ? { text: tr("ssh.sshsettings.noKeyYet"), tone: "muted" as const } : stateBadge(conn.status?.state);
         return (
-          <li key={conn.id} className="ssh-row">
-            <button type="button" className="ssh-row-main" onClick={() => openServer(conn.id)}>
-              <StatusDot tone={badge.tone} />
-              <span className="ssh-row-copy">
-                <strong>{conn.name}</strong>
-                <small>
-                  <span className="ssh-target">{connectionTarget(conn)}</span>
-                  {connectionSummary(conn, boundProjects(conn.id).length).map((fact) => <span key={fact}>{fact}</span>)}
-                  {accessEditable(conn) && <span>{sshAccessSummary(conn, choices.people, choices.spaces)}</span>}
-                </small>
-              </span>
-              <span className="ssh-row-state" data-tone={badge.tone}>{badge.text}</span>
-              <span className="ssh-row-chevron" aria-hidden="true"><Icon icon={ChevronRightIcon} size="sm" /></span>
-            </button>
-          </li>
+          <ItemRow
+            key={conn.id}
+            icon={<Icon icon={ServerIcon} size="md" />}
+            title={conn.name}
+            description={[
+              connectionTarget(conn),
+              ...connectionSummary(conn, boundProjects(conn.id).length),
+              ...(accessEditable(conn) ? [sshAccessSummary(conn, choices.people, choices.spaces)] : []),
+            ].join(" · ")}
+            trailing={<span className="ssh-row-state" data-tone={badge.tone}><StatusDot tone={badge.tone} />{badge.text}</span>}
+            onOpen={() => openServer(conn.id)}
+          />
         );
       })}
-    </ul>
+    </ItemList>
   );
   const addAction = canAddAny && items.length > 0
     ? { action: <Button size="sm" variant="quiet" onClick={() => startEdit()}>{tr("ssh.sshsettings.addServer")}</Button> }
@@ -700,6 +699,10 @@ function HarnessRow({ harness, installing, installDisabled, manageable, savingCo
     ? { text: tr("ssh.sshsettings.installing"), tone: "muted" as const }
     : harnessStatus(harness);
   const canInstall = manageable && !runsHere && harness.installed === false && harness.installable;
+  const folded = [
+    ...(harness.localPlacement ? [tr("ssh.sshsettings.placement")] : []),
+    ...(harness.localConfig && !runsHere ? [tr("ssh.sshsettings.configuration")] : []),
+  ];
   return (
     <li className="ssh-harness" data-installed={String(harness.installed)}>
       <div className="ssh-harness-main">
@@ -726,40 +729,37 @@ function HarnessRow({ harness, installing, installDisabled, manageable, savingCo
         </span>
       </div>
       {harness.message && <p className="ssh-harness-note">{harness.message}</p>}
-      {harness.localPlacement && (
-        <div className="ssh-harness-config">
-          <span className="ssh-harness-config-label">{tr("ssh.sshsettings.placement")}</span>
-          <Seg<SshHarnessPlacement>
-            value={harness.placement}
-            label={tr("ssh.sshsettings.placementFor", { name: harness.name })}
-            disabled={savingConfig || !manageable}
-            onChange={onPlacement}
-            options={[
-              ["host", tr("ssh.sshsettings.placementHost")],
-              ["local", tr("ssh.sshsettings.placementLocal")],
-            ]}
-          />
-        </div>
-      )}
-      {harness.localPlacement && (
-        <p className="ssh-harness-note">
-          {tr(runsHere ? "ssh.sshsettings.placementLocalNote" : "ssh.sshsettings.placementHostNote", { name: harness.name })}
-        </p>
-      )}
-      {harness.localConfig && !runsHere && (
-        <div className="ssh-harness-config">
-          <span className="ssh-harness-config-label">{tr("ssh.sshsettings.configuration")}</span>
-          <Seg<SshHarnessConfigSource>
-            value={harness.configSource}
-            label={tr("ssh.sshsettings.configurationFor", { name: harness.name })}
-            disabled={savingConfig || !manageable}
-            onChange={onConfig}
-            options={[
-              ["local", tr("ssh.sshsettings.configLocal")],
-              ["remote", tr("ssh.sshsettings.configRemote")],
-            ]}
-          />
-        </div>
+      {folded.length > 0 && (
+        <Fold title={folded.join(" · ")}>
+          {harness.localPlacement && (
+            <Row label={tr("ssh.sshsettings.placement")} hint={tr(runsHere ? "ssh.sshsettings.placementLocalNote" : "ssh.sshsettings.placementHostNote", { name: harness.name })}>
+              <Seg<SshHarnessPlacement>
+                value={harness.placement}
+                label={tr("ssh.sshsettings.placementFor", { name: harness.name })}
+                disabled={savingConfig || !manageable}
+                onChange={onPlacement}
+                options={[
+                  ["host", tr("ssh.sshsettings.placementHost")],
+                  ["local", tr("ssh.sshsettings.placementLocal")],
+                ]}
+              />
+            </Row>
+          )}
+          {harness.localConfig && !runsHere && (
+            <Row label={tr("ssh.sshsettings.configuration")}>
+              <Seg<SshHarnessConfigSource>
+                value={harness.configSource}
+                label={tr("ssh.sshsettings.configurationFor", { name: harness.name })}
+                disabled={savingConfig || !manageable}
+                onChange={onConfig}
+                options={[
+                  ["local", tr("ssh.sshsettings.configLocal")],
+                  ["remote", tr("ssh.sshsettings.configRemote")],
+                ]}
+              />
+            </Row>
+          )}
+        </Fold>
       )}
     </li>
   );

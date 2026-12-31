@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   ArrowDownIcon, ArrowUpIcon, Badge, BlockedIcon, CopyIcon, IconButton, Menu, MoreIcon, PinIcon, PullIcon, RefreshIcon,
-  Skeleton, Spinner, UndoIcon, type MenuAction, type MenuEntry,
+  Spinner, UndoIcon, type MenuAction, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
-import { DisclosureRow, EmptyState, ItemList, ItemRow, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, EmptyState, ItemList, ItemRow, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
   AGENT_SHORTLIST_ROWS, POLICY_LIMITS, isBuiltinRole,
@@ -49,8 +49,6 @@ function RoleNow({ role, ceiling, now, onOpen }: { role: ResolvedRole; ceiling: 
     : skipped ? <Badge tone="warning">{tr("orchestration.status.fallback")}</Badge> : <Badge tone="success">{tr("orchestration.status.ready")}</Badge>;
   return (
     <ItemRow
-      className="orch-flat"
-      icon={null}
       title={roleName(role)}
       meta={<span className="orch-meta ui-meta">{meta}</span>}
       trailing={badge}
@@ -172,14 +170,12 @@ function HarnessFilter({ chips, filter, setFilter, draft, setDraft }: {
       {active && (
         <div className="orch-rule">
           <span className="orch-rule-label">{tr("orchestration.now.ruleLabel", { harness: active.name })}</span>
-          <div className="orch-seg">
-            <Seg
-              label={tr("orchestration.now.ruleLabel", { harness: active.name })}
-              value={rule}
-              options={RULES.map((id) => [id, tr(`orchestration.rule.${id}`)] as [HarnessRule | "normal", string])}
-              onChange={(next) => setDraft(orderEdits.harness(draft, active.id, next))}
-            />
-          </div>
+          <Seg
+            label={tr("orchestration.now.ruleLabel", { harness: active.name })}
+            value={rule}
+            options={RULES.map((id) => [id, tr(`orchestration.rule.${id}`)] as [HarnessRule | "normal", string])}
+            onChange={(next) => setDraft(orderEdits.harness(draft, active.id, next))}
+          />
           <p className="orch-hint">{tr(`orchestration.rule.${rule}Hint`, { harness: active.name })}</p>
         </div>
       )}
@@ -252,7 +248,6 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
   onRefresh: () => void;
   onOpenRole: (id: string) => void;
 }) {
-  const [textOpen, setTextOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   const [showBeyond, setShowBeyond] = useState(false);
@@ -266,11 +261,7 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
     }, () => undefined);
   };
   if (loading && !state) {
-    return (
-      <div className="orch-skeleton" aria-hidden="true">
-        {[0, 1, 2].map((n) => <Skeleton key={n} shape="block" height={52} />)}
-      </div>
-    );
+    return <EmptyState title={tr("common.loading")} busy />;
   }
   if (!state) return null;
   const { shortlist } = state;
@@ -337,44 +328,41 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
           {shortlist.excluded > 0 && <p>{tr("orchestration.now.excluded", { count: shortlist.excluded })}</p>}
         </div>
       </Section>
-      {shortlist.quotas.length > 0 && (
-        <Section title={tr("orchestration.now.quotas")} hint={tr("orchestration.now.quotasHint")}>
-          <ItemList>
-            {shortlist.quotas.map((source) => {
-              const { title, plan } = quotaSourceName(source);
-              return (
-                <ItemRow
-                  key={source.sourceId}
-                  className="orch-flat orch-quota-row"
-                  icon={null}
-                  title={title}
-                  meta={plan || source.stale ? (
-                    <span className="orch-meta ui-meta">
-                      {plan}
-                      {source.stale && <span className="orch-chip">{tr("orchestration.now.stale")}</span>}
-                    </span>
-                  ) : undefined}
-                  inactive={source.stale}
-                  trailing={(
-                    <span className="orch-windows">
-                      {source.windows.map((w) => (
-                        <QuotaWindow key={w.id} source={source} window={w} rows={ordered} ceiling={ceiling} overPaceCeiling={overPaceCeiling} now={now} />
-                      ))}
-                    </span>
-                  )}
-                />
-              );
-            })}
-          </ItemList>
-        </Section>
-      )}
-      <ItemList>
-        <DisclosureRow
-          label={tr("orchestration.now.agentText")}
-          open={textOpen}
-          onToggle={() => setTextOpen((open) => !open)}
-          rowId="orchestration.agent-text"
-        >
+      <AdvancedSettings
+        labels={[...(shortlist.quotas.length > 0 ? [tr("orchestration.now.quotas")] : []), tr("orchestration.now.agentText")]}
+        items={["orchestration.agent-text"]}
+      >
+        {shortlist.quotas.length > 0 && (
+          <Section title={tr("orchestration.now.quotas")} hint={tr("orchestration.now.quotasHint")}>
+            <ItemList>
+              {shortlist.quotas.map((source) => {
+                const { title, plan } = quotaSourceName(source);
+                return (
+                  <ItemRow
+                    key={source.sourceId}
+                    className="orch-quota-row"
+                    title={title}
+                    meta={plan || source.stale ? (
+                      <span className="orch-meta ui-meta">
+                        {plan}
+                        {source.stale && <span className="orch-chip">{tr("orchestration.now.stale")}</span>}
+                      </span>
+                    ) : undefined}
+                    inactive={source.stale}
+                    trailing={(
+                      <span className="orch-windows">
+                        {source.windows.map((w) => (
+                          <QuotaWindow key={w.id} source={source} window={w} rows={ordered} ceiling={ceiling} overPaceCeiling={overPaceCeiling} now={now} />
+                        ))}
+                      </span>
+                    )}
+                  />
+                );
+              })}
+            </ItemList>
+          </Section>
+        )}
+        <Section title={tr("orchestration.now.agentText")} itemId="orchestration.agent-text">
           <div className="orch-agent-text">
             <IconButton
               icon={CopyIcon}
@@ -386,8 +374,8 @@ export default function NowTab({ state, draft, setDraft, loading, refreshing, ce
             />
             <pre tabIndex={0}>{state.agentText}</pre>
           </div>
-        </DisclosureRow>
-      </ItemList>
+        </Section>
+      </AdvancedSettings>
     </div>
   );
 }

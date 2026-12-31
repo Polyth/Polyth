@@ -25,7 +25,7 @@ import {
   type ProviderCatalogDto,
   type VisibilityStateDto,
 } from "@polyth/session/web-api";
-import { Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, Section, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
 import { modelDisplayName } from "../../../apps/web/src/composer/discovery.ts";
 import Picker from "../../../apps/web/src/components/Picker.tsx";
 import { confirmAlert } from "../../../apps/web/src/alerts.ts";
@@ -606,17 +606,18 @@ export default function ModelsPage({ projectId }: { projectId?: string | null } 
           </Notice>
         )}
       </div>
-      <details
-        className="provider-org-login-wrap"
-        onToggle={(event) => { if (event.currentTarget.open) void loadProviderOptions(); }}
-      >
-        <summary>{tr("settings.modelspage.organizationLogin")}</summary>
-        {options.authCapabilities?.discovery?.status === "unavailable" ? (
-          <p className="muted">{tr("settings.modelspage.authManagedByDeployment")}</p>
-        ) : (
-          <OrganizationLogin onDone={() => { void refreshCatalog(); void loadProviderOptions({ force: true, quiet: true }); }} />
-        )}
-      </details>
+      <AdvancedSettings labels={[tr("settings.modelspage.organizationLogin")]}>
+        <Section title={tr("settings.modelspage.organizationLogin")} hint={tr("settings.modelspage.organizationLoginHint")}>
+          {options.authCapabilities?.discovery?.status === "unavailable" ? (
+            <p className="ui-meta">{tr("settings.modelspage.authManagedByDeployment")}</p>
+          ) : (
+            <OrganizationLogin
+              onOpen={() => void loadProviderOptions()}
+              onDone={() => { void refreshCatalog(); void loadProviderOptions({ force: true, quiet: true }); }}
+            />
+          )}
+        </Section>
+      </AdvancedSettings>
       {customOpen && (
         <CustomProviderDialog
           existing={editing

@@ -11,7 +11,6 @@ import {
   defineSettingsDocument,
   EmptyState,
   ErrorState,
-  PageHead,
   Row,
   Section,
   SettingsConflictNote,
@@ -125,7 +124,6 @@ export default function ImageSettingsPage({ host }: { host: WebPackageHost }) {
 
   return (
     <div className="pkg-image-generation-settings">
-      <PageHead title={copy.title} />
       {locked ? <Notice tone="info">{copy.adminOnly}</Notice> : null}
 
       <Section title={copy.section}>

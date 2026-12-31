@@ -1,10 +1,13 @@
 import { useEffect } from "react";
 import { createApiTransport, type WebPackageHost } from "@polyth/web-sdk";
 import {
+  AdvancedSettings,
   defineSettingsDocument,
   EmptyState,
   ErrorState,
+  Fold,
   PageHead,
+  ResetLink,
   Row,
   Section,
   SettingsConflictNote,
@@ -69,7 +72,7 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
     void api.get<SettingsSnapshot>(PATH).then((answer) => doc.applyRemote(record(answer))).catch(() => {});
   }, []);
 
-  const { Button, Textarea } = host.ui.components;
+  const { Textarea } = host.ui.components;
   const draft = doc.value;
   if (doc.phase === "error") {
     return (
@@ -104,45 +107,41 @@ export default function TodoRuleSettingsPage({ host }: { host: WebPackageHost })
           <Toggle on={draft.enabled} onChange={(enabled) => doc.set({ enabled })} label={t.requireLabel} />
         </Row>
 
+        {doc.saved && !doc.saved.active && doc.saved.enabled ? (
+          <p className="ui-meta" role="status">{t.savedNotActive}</p>
+        ) : null}
+      </Section>
+
+      <AdvancedSettings labels={[t.ruleTextLabel]} items={["todos.rule-text"]}>
         <Row
           layout="stacked"
           label={t.ruleTextLabel}
           hint={t.ruleTextHint}
           itemId="todos.rule-text"
         >
-          <div className="todos-settings__rule">
-            <Textarea
-              {...doc.text("text")}
-              rows={5}
-              placeholder={DEFAULT_TODO_RULE}
-              aria-label={t.ruleTextLabel}
+          <Textarea
+            {...doc.text("text")}
+            rows={5}
+            placeholder={DEFAULT_TODO_RULE}
+            aria-label={t.ruleTextLabel}
+          />
+          <div className="settings-inline-controls">
+            <ResetLink
+              label={t.restoreDefault}
+              disabled={draft.text.trim() === DEFAULT_TODO_RULE}
+              onClick={() => doc.set({ text: DEFAULT_TODO_RULE })}
             />
-            <div className="todos-settings__rule-meta">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={draft.text.trim() === DEFAULT_TODO_RULE}
-                onClick={() => doc.set({ text: DEFAULT_TODO_RULE })}
-              >
-                {t.restoreDefault}
-              </Button>
-              <small className={tooLong ? "todos-settings__count todos-settings__count--over" : "todos-settings__count"}>
-                {draft.text.length} / {TODO_RULE_MAX_CHARS}
-              </small>
-            </div>
-            {doc.invalid ? <div className="todos-settings__hint" role="alert">{doc.invalid}</div> : null}
-            <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-            <details className="todos-settings__preview">
-              <summary>{t.previewSummary}</summary>
-              <pre>{preview}</pre>
-            </details>
+            <small className={tooLong ? "settings-field-error" : "ui-meta"}>
+              {draft.text.length} / {TODO_RULE_MAX_CHARS}
+            </small>
           </div>
+          {doc.invalid ? <p className="settings-row-note" role="alert">{doc.invalid}</p> : null}
+          <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
         </Row>
-
-        {doc.saved && !doc.saved.active && doc.saved.enabled ? (
-          <div className="todos-settings__hint" role="status">{t.savedNotActive}</div>
-        ) : null}
-      </Section>
+        <Fold title={t.previewSummary}>
+          <pre>{preview}</pre>
+        </Fold>
+      </AdvancedSettings>
     </section>
   );
 }

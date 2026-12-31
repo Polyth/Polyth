@@ -88,6 +88,7 @@ test("custom title settings autosave the whole record; typed rules leave on blur
       ["draftTitles", "generator", "language", "mode", "projectRules", "rules", "style"]);
     assert.equal(writes[0]!.settings.mode, "always");
 
+    await act(async () => { (container.querySelector(".settings-fold-toggle") as unknown as HTMLButtonElement).click(); });
     const rules = container.querySelector("textarea") as unknown as HTMLTextAreaElement;
     await act(async () => {
       rules.focus();

@@ -12,7 +12,7 @@ import type { TunnelMessageKey } from "../src/i18n/en.ts";
 import { SERVER_NAME_MAX_CHARS, type TunnelServerNameDto } from "../src/serverName.ts";
 import type { TunnelWatchesDto } from "../src/watchesDto.ts";
 import {
-  CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, Toggle,
+  AdvancedSettings, CheckGroup, defineSettingsDocument, EmptyState, ErrorState, PageHead, ReadonlyRow, Row, Section, Seg, SettingsConflictNote, Toggle,
   useSettingsDocument, type SettingsDocumentSpec, type SettingsSnapshot,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -892,8 +892,7 @@ export default function LinkPage({ host, settingsTarget }: {
         </Section>
       )}
 
-      <details className="pkg-tunnel-advanced">
-        <summary>{t("tunnel.advanced.summary")}</summary>
+      <AdvancedSettings labels={[t("tunnel.advanced.fingerprint"), t("tunnel.advanced.newIdentityLabel")]}>
         <Section
           title={t("tunnel.hero.title")}
           action={(
@@ -918,7 +917,7 @@ export default function LinkPage({ host, settingsTarget }: {
               action={<CopyButton text={status.hostFingerprint} label={t("tunnel.advanced.copyFingerprint")} />}
             />
           )}
-          {diagnostics.length > 0 && <pre className="pkg-tunnel-diagnostics ui-meta">{diagnostics.join("\n")}</pre>}
+          {diagnostics.length > 0 && <pre>{diagnostics.join("\n")}</pre>}
         </Section>
         <Section title={t("tunnel.advanced.reset")} tone="danger">
           <Row
@@ -929,7 +928,7 @@ export default function LinkPage({ host, settingsTarget }: {
             <Button size="sm" variant="danger" disabled={!status?.hostProcessReady} onClick={() => void rotate()}>{t("tunnel.advanced.newIdentityButton")}</Button>
           </Row>
         </Section>
-      </details>
+      </AdvancedSettings>
 
       {pairingOpen && (
         <Dialog

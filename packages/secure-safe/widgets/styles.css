@@ -213,20 +213,6 @@
 /* The form spaces fields with gap; the shared sibling margin would double it
    and push the second column down. */
 .pkg-credential-vault .credential-vault-form .settings-field + .settings-field { margin-top: 0; }
-.pkg-credential-vault .credential-vault-form .seg { justify-self: start; }
-
-.pkg-credential-vault .credential-vault-status {
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--border));
-  border-inline-start: 3px solid var(--red);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--elevated) 78%, var(--red-wash));
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  overflow-wrap: anywhere;
-}
 
 .pkg-credential-vault .credential-vault-form-actions {
   display: flex;

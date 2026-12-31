@@ -156,6 +156,15 @@ async function mountSettings(testSnapshots: HarnessSnapshot[], projectId: string
   };
 }
 
+/** Open the Advanced group, then every fold inside it. */
+async function openFolds(container: HTMLElement) {
+  for (let level = 0; level < 2; level += 1) {
+    await act(async () => {
+      for (const toggle of container.querySelectorAll<HTMLButtonElement>('.settings-fold-toggle[aria-expanded="false"]')) toggle.click();
+    });
+  }
+}
+
 test("Auto resolves the first ready eligible harness, while manual-only and disabled rows stay out of Auto", async () => {
   const projectId = "settings-auto";
   const view = await mountSettings([
@@ -182,6 +191,7 @@ test("mounted settings project metadata shows projection support, unknown facts,
   try {
     await act(async () => { view.container.querySelector<HTMLButtonElement>(".pkg-harnesses-row-main")?.click(); });
     await flush();
+    await openFolds(view.container);
     const text = view.container.textContent ?? "";
     assert.match(text, /2 changes pending/);
     assert.match(text, /Restart required/);
@@ -219,6 +229,18 @@ test("contributed arbitrary settings appear, open their detail section, and row 
     await flush();
     assert.match(view.container.textContent ?? "", /contributed:custom/);
     assert.match(view.container.textContent ?? "", /Harnesses/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a target a contributed section declares opens that harness on that section", async () => {
+  const projectId = "settings-declared-item";
+  const sections = [{ id: "contribution-declared", order: 20, meta: { harnessId: "codex", sectionId: "custom", label: "Custom settings", items: ["codex.custom-policy"] } }];
+  const view = await mountSettings([richCodex(projectId), row("cursor", 20)], projectId, sections, { itemId: "codex.custom-policy" });
+  try {
+    assert.ok(view.container.querySelector(".pkg-harnesses-detail"), "the harness detail is open");
+    assert.match(view.container.textContent ?? "", /contributed:custom/);
   } finally {
     await view.unmount();
   }

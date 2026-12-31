@@ -4,14 +4,14 @@
 // one click away.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
-import { EmptyState, ErrorState, ItemList, ItemRow, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
-import { memoryError, personalUpkeepApi, upkeepApi, type MemoryUpkeepOverview, type MemoryUpkeepProjectSummary, type MemoryUpkeepView } from "../src/client.ts";
+import { AdvancedSettings, EmptyState, ErrorState, ItemList, ItemRow, Section, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
+import { memoryError, personalUpkeepApi, upkeepApi, type MemoryUpkeepOverview, type MemoryUpkeepProjectSummary, type MemoryUpkeepSettings, type MemoryUpkeepView } from "../src/client.ts";
 import { personalUpkeepSnapshot, personalUpkeepSpec, upkeepRulesSpec } from "./documents.ts";
 import { ageOf } from "./fields.tsx";
 import type { Translate } from "./i18n.ts";
 import { ToggleSetting } from "./settingRows.tsx";
 import { Btn } from "./ui.tsx";
-import { UpkeepFields } from "./UpkeepSection.tsx";
+import { UpkeepActions, UpkeepLimits, UpkeepSchedule } from "./UpkeepSection.tsx";
 import { changedBy, lastRunLabel, usageLabel } from "./upkeepText.ts";
 
 type Props = {
@@ -26,9 +26,8 @@ type Props = {
 const order = (locale?: string) => (a: MemoryUpkeepProjectSummary, b: MemoryUpkeepProjectSummary): number =>
   Number(a.memoryOff) - Number(b.memoryOff) || b.usage.notes - a.usage.notes || a.name.localeCompare(b.name, locale);
 
-/** The Space's rules, then whether they tidy the person's own notes too. */
-function Rules({ t, locale, announce }: Pick<Props, "t" | "locale" | "announce">) {
-  const rules = useSettingsDocument(upkeepRulesSpec(t));
+/** Whether the Space's rules tidy the person's own notes too. */
+function PersonalNotes({ t, locale, announce }: Pick<Props, "t" | "locale" | "announce">) {
   const [personalView, setPersonalView] = useState<MemoryUpkeepView | null>(null);
   const personal = useSettingsDocument(personalUpkeepSpec(setPersonalView, t));
   const [busy, setBusy] = useState(false);
@@ -53,35 +52,21 @@ function Rules({ t, locale, announce }: Pick<Props, "t" | "locale" | "announce">
   };
 
   return (
-    <section className="memory-section" aria-labelledby="memory-rules-heading" data-settings-item="memory.upkeep.schedule">
-      <div className="memory-section-head"><div>
-        <h3 id="memory-rules-heading">{t("memory.overview.rules")}</h3>
-        <p className="memory-section-copy">{t("memory.overview.rulesCopy")}</p>
-      </div></div>
-      {rules.rejected && <div className="memory-notice memory-notice-error" role="alert">{rules.rejected}</div>}
-      <SettingsConflictNote conflicts={rules.conflicts} onResolve={rules.resolve} />
-      {rules.value ? (
-        <div className="memory-settings">
-          <UpkeepFields settings={rules.value} set={(patch) => rules.set(patch)} locked={rules.phase !== "ready"} t={t} {...(locale ? { locale } : {})} />
-          <h4 className="memory-subheading" data-settings-item="memory.upkeep.personal">{t("memory.upkeep.personalHeading")}</h4>
-          {personal.rejected && <div className="memory-notice memory-notice-error" role="alert">{personal.rejected}</div>}
-          <SettingsConflictNote conflicts={personal.conflicts} onResolve={personal.resolve} />
-          {personal.value
-            ? <ToggleSetting label={t("memory.upkeep.personalInclude")} hint={t("memory.upkeep.personalDescription")} checked={personal.value.included}
-                disabled={personal.phase !== "ready"} onChange={(included) => personal.set({ included })} />
-            : personal.phase === "error"
-              ? <ErrorState compact title={t("memory.upkeep.unavailable")} error={personal.loadFailure} onRetry={personal.reload} />
-              : <p className="memory-help" role="status">{t("memory.loading")}</p>}
-          {personalView?.usage && (personal.value?.included || last) && (
-            <p className="memory-help">{usageLabel(t, personalView.usage, locale)} · {lastRunLabel(t, last, Date.now(), relative, count, ageOf)}</p>
-          )}
-          {problem && <div className="memory-notice memory-notice-error" role="alert">{problem}</div>}
-          {canUndo && <div className="memory-actions"><Btn variant="ghost" onClick={() => void undo()} busy={busy} disabled={busy}>{t("memory.upkeep.undo")}</Btn></div>}
-        </div>
-      ) : rules.phase === "error"
-        ? <ErrorState compact title={t("memory.upkeep.unavailable")} error={rules.loadFailure} onRetry={rules.reload} />
-        : <p className="memory-help" role="status">{t("memory.loading")}</p>}
-    </section>
+    <>
+      {personal.rejected && <div className="memory-notice memory-notice-error" role="alert">{personal.rejected}</div>}
+      <SettingsConflictNote conflicts={personal.conflicts} onResolve={personal.resolve} />
+      {personal.value
+        ? <ToggleSetting itemId="memory.upkeep.personal" label={t("memory.upkeep.personalHeading")} hint={t("memory.upkeep.personalDescription")} checked={personal.value.included}
+            disabled={personal.phase !== "ready"} onChange={(included) => personal.set({ included })} />
+        : personal.phase === "error"
+          ? <ErrorState compact title={t("memory.upkeep.unavailable")} error={personal.loadFailure} onRetry={personal.reload} />
+          : <EmptyState compact busy title={t("memory.loading")} />}
+      {personalView?.usage && (personal.value?.included || last) && (
+        <p className="set-row-hint">{usageLabel(t, personalView.usage, locale)} · {lastRunLabel(t, last, Date.now(), relative, count, ageOf)}</p>
+      )}
+      {problem && <div className="memory-notice memory-notice-error" role="alert">{problem}</div>}
+      {canUndo && <div className="memory-actions"><Btn variant="ghost" onClick={() => void undo()} busy={busy} disabled={busy}>{t("memory.upkeep.undo")}</Btn></div>}
+    </>
   );
 }
 
@@ -109,13 +94,9 @@ function Projects({ t, locale, openProject }: Pick<Props, "t" | "locale" | "open
       : `${usageLabel(t, project.usage, locale)} · ${project.lastRun ? t("memory.overview.tidied", { age: ageOf(project.lastRun.finishedAt, now, relative) }) : t("memory.overview.notTidied")}`;
 
   return (
-    <section className="memory-section" aria-labelledby="memory-projects-heading">
-      <div className="memory-section-head"><div>
-        <h3 id="memory-projects-heading">{t("memory.overview.projects")}</h3>
-        <p className="memory-section-copy">{t("memory.overview.projectsCopy")}</p>
-      </div></div>
+    <Section title={t("memory.overview.projects")} hint={t("memory.overview.projectsCopy")}>
       {failure ? <ErrorState compact title={t("memory.overview.unavailable")} error={failure} onRetry={() => load()} />
-        : !overview ? <p className="memory-help" role="status">{t("memory.loading")}</p>
+        : !overview ? <EmptyState compact busy title={t("memory.loading")} />
           : overview.projects.length === 0 ? <EmptyState compact title={t("memory.overview.noProjects")} />
             : (
               <ItemList label={t("memory.overview.projects")}>
@@ -132,15 +113,42 @@ function Projects({ t, locale, openProject }: Pick<Props, "t" | "locale" | "open
                 ))}
               </ItemList>
             )}
-    </section>
+    </Section>
   );
 }
 
 export default function MemoryOverviewPage({ t, locale, openProject, announce }: Props) {
+  const doc = useSettingsDocument(upkeepRulesSpec(t));
+  const fields = doc.value && {
+    settings: doc.value,
+    set: (patch: Partial<MemoryUpkeepSettings>) => doc.set(patch),
+    locked: doc.phase !== "ready",
+    t,
+    ...(locale ? { locale } : {}),
+  };
   return (
-    <div className="pkg-memory memory-overview">
-      <Rules t={t} {...(locale ? { locale } : {})} announce={announce} />
+    <>
+      <Section title={t("memory.overview.rules")} hint={t("memory.overview.rulesCopy")} itemId="memory.upkeep.schedule">
+        {doc.rejected && <div className="memory-notice memory-notice-error" role="alert">{doc.rejected}</div>}
+        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+        {fields ? (
+          <>
+            <UpkeepSchedule {...fields} />
+            <PersonalNotes t={t} {...(locale ? { locale } : {})} announce={announce} />
+          </>
+        ) : doc.phase === "error"
+          ? <ErrorState compact title={t("memory.upkeep.unavailable")} error={doc.loadFailure} onRetry={doc.reload} />
+          : <EmptyState compact busy title={t("memory.loading")} />}
+      </Section>
       <Projects t={t} {...(locale ? { locale } : {})} {...(openProject ? { openProject } : {})} />
-    </div>
+      {fields && (
+        <AdvancedSettings labels={[t("memory.upkeep.maxNotes"), t("memory.upkeep.whatHeading")]}>
+          <UpkeepLimits {...fields} />
+          <Section title={t("memory.upkeep.whatHeading")}>
+            <UpkeepActions {...fields} />
+          </Section>
+        </AdvancedSettings>
+      )}
+    </>
   );
 }

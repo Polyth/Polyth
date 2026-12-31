@@ -102,6 +102,13 @@ test("settings Sessions page renders defaults and never lists sessions", async (
   try {
     await act(async () => { root.render(createElement(SessionsPage)); });
     await act(async () => { await Promise.resolve(); });
+    // The everyday settings stand alone; the closed Advanced group names the rest.
+    assert.equal(container.querySelectorAll(".model-picker").length, 1);
+    assert.equal(container.querySelector('button[role="switch"][aria-label="Delete failed startup sessions"]'), null);
+    const advanced = container.querySelector<HTMLButtonElement>(".settings-fold.is-section .settings-fold-toggle");
+    assert.equal(advanced?.getAttribute("aria-expanded"), "false");
+    assert.match(advanced?.textContent ?? "", /Default agent.*Small model.*Compaction model.*Walkthrough model.*Delete failed startup sessions/);
+    await act(async () => { advanced?.click(); });
     const text = container.textContent ?? "";
     // The settings shell owns the sole page title; page content starts with
     // the first meaningful section instead of repeating a subtitle.
@@ -124,7 +131,7 @@ test("settings Sessions page renders defaults and never lists sessions", async (
     // Cleanup and Archive moved to Settings → Projects, per project.
     assert.doesNotMatch(text, /Clean up automatically|Delete archives older than/);
     const headings = [...container.querySelectorAll(".settings-section-title")].map((node) => node.textContent);
-    assert.deepEqual(headings, ["New sessions", "Long conversations", "Behavior"]);
+    assert.deepEqual(headings, ["New sessions", "Long conversations", "Behavior", "Advanced"]);
     assert.doesNotMatch(text, /__default__|When sessions expire/);
     assert.doesNotMatch(text, /Fix the flaky test|Ship the release|Other project session/);
     assert.equal(container.querySelectorAll(".model-picker").length, 3);

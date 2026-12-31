@@ -11,7 +11,7 @@ import {
   type CurrentSpaceAccess,
 } from "../../spaceAccess.ts";
 import type { SettingsNavigationTarget } from "@polyth/web-sdk";
-import { EmptyState, ErrorState, PageHead, Section } from "./parts.tsx";
+import { AdvancedSettings, EmptyState, ErrorState, PageHead, Section } from "./parts.tsx";
 import { Badge, Button, Notice, TextInput } from "../ui/index.ts";
 import { AddIcon, ChevronRightIcon, HelpIcon } from "../ui/icons.ts";
 import UserDetail from "./UserDetail.tsx";
@@ -382,7 +382,11 @@ export default function UsersPage({ settingsTarget }: { settingsTarget?: Setting
       <SharingPolicySection />
 
       {/* Sign-in providers are configured in a browser identity session. */}
-      {canManageAccounts && !localAccess && !readOnly && <SignInProviders withReauth={withReauth} />}
+      {canManageAccounts && !localAccess && !readOnly && (
+        <AdvancedSettings labels={[tr("settings.identity.providers")]}>
+          <SignInProviders withReauth={withReauth} />
+        </AdvancedSettings>
+      )}
       {securing && (
         <SecureAccountDialog
           reason={tr("settings.users.secureReason")}

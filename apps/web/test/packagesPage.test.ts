@@ -99,8 +99,13 @@ test("package search matches names and descriptions without changing enabled sta
     assert.equal(page.container.querySelector("[data-package-library]")?.textContent, "Installer");
     await page.act(async () => { removeLibrary(); });
     assert.equal(page.container.querySelector("[data-package-library]"), null);
-    // Alphabetical inside each section: optional first, then core.
-    assert.deepEqual(page.rows(), ["git", "terraform", "dictation", "files"]);
+    // By purpose, alphabetical inside each; what the app runs on waits in Advanced.
+    const headings = () => [...page.container.querySelectorAll(".settings-list-heading")].map((heading) => heading.textContent);
+    assert.deepEqual(headings(), ["Workspace", "Engineering"]);
+    assert.deepEqual(page.rows(), ["dictation", "git", "terraform"]);
+    assert.match(page.button("Advanced")?.textContent ?? "", /Core packages/);
+    await page.click(page.button("Advanced"));
+    assert.deepEqual(page.rows(), ["dictation", "git", "terraform", "files"]);
     await page.search("speech");
     assert.deepEqual(page.rows(), ["dictation"]);
     assert.match(page.container.querySelector(".package-row .settings-list-title")!.textContent!, /Voice/);
@@ -112,7 +117,13 @@ test("package search matches names and descriptions without changing enabled sta
     await page.search("no-such-package");
     assert.deepEqual(page.rows(), []);
     assert.match(page.container.textContent!, /No packages match/);
+    // A search reaches core packages too: a match is never behind the fold.
+    await page.search("workspace");
+    assert.deepEqual(headings(), [], "matches are one plain list");
+    assert.deepEqual(page.rows(), ["dictation", "files"]);
+    await page.search("no-such-package");
     await page.click(page.button("Clear filters"));
+    await page.click(page.button("Advanced"));
     assert.equal(page.rows().length, 4);
     assert.equal(page.patches.length, 0, "search is local and must not mutate packages");
   } finally {
@@ -144,6 +155,7 @@ test("status and category filters narrow the list and show faceted counts", asyn
     assert.deepEqual(page.rows(), []);
     assert.match(page.container.textContent!, /No packages match/);
     await page.click(page.button("Clear filters"));
+    await page.click(page.button("Advanced"));
     assert.equal(page.rows().length, 4);
     assert.equal(status.querySelector("button.on")?.textContent, "All4");
   } finally {
@@ -167,6 +179,7 @@ test("toggling a package applies it in place and a failure restores the row with
     const error = page.container.querySelector('[data-package-id="terraform"] .settings-list-error');
     assert.match(error?.textContent ?? "", /Couldn't disable Terraform\. The package registry is read-only right now\./);
     // Core packages offer no switch.
+    await page.click(page.button("Advanced"));
     assert.equal(switchFor("files"), null);
     assert.match(page.container.querySelector('[data-package-id="files"]')!.textContent!, /Always on/);
   } finally {
@@ -310,6 +323,7 @@ test("contributions list under the page toolbar, count toward it and can take th
     assert.equal(page.container.querySelector("[data-package-library]")?.textContent, "Added");
     await page.act(async () => { setDetail("test.library", false); });
     assert.ok(page.container.querySelector(".packages-toolbar"));
+    await page.click(page.button("Advanced"));
     assert.equal(page.rows().length, 4);
   } finally {
     remove();
@@ -326,6 +340,38 @@ test("an install link for one package lands on its row and focuses its switch", 
     assert.ok(row.classList.contains("flash"), "the linked row flashes");
     assert.equal(page.dom.document.activeElement, row.querySelector('[role="switch"]'));
     assert.equal(page.patches.length, 0, "landing on a package must not turn it on");
+  } finally {
+    await page.cleanup();
+  }
+});
+
+test("a link to a package in the Advanced group opens the group and lands on its row", async () => {
+  const engine: Fixture = { id: "engine", name: "Engine", description: "Runs agents", core: false, enabled: true, category: "system" };
+  const page = await mountPage({ props: { targetPackageId: "engine" }, extra: [engine] });
+  try {
+    await page.settle();
+    await page.settle();
+    assert.equal(page.button("Advanced")?.getAttribute("aria-expanded"), "true");
+    const row = page.container.querySelector('.package-row[data-package-id="engine"]')!;
+    assert.ok(row.classList.contains("flash"), "the linked row flashes");
+    assert.equal(page.dom.document.activeElement, row.querySelector('[role="switch"]'));
+  } finally {
+    await page.cleanup();
+  }
+});
+
+test("choosing several packages shows every one the bulk actions reach", async () => {
+  const engine: Fixture = { id: "engine", name: "Engine", description: "Runs agents", core: false, enabled: true, category: "system" };
+  const page = await mountPage({ extra: [engine] });
+  try {
+    await page.settle();
+    assert.equal(page.rows().includes("engine"), false, "an engine waits in Advanced");
+    await page.click(page.button("Select"));
+    assert.deepEqual(page.rows(), ["dictation", "git", "terraform", "engine", "files"]);
+    await page.click(page.container.querySelector(".packages-bulk-all input"));
+    assert.match(page.container.querySelector(".packages-bulkbar")!.textContent!, /Selected: 4/);
+    await page.click(page.button("Done"));
+    assert.equal(page.rows().includes("engine"), false);
   } finally {
     await page.cleanup();
   }

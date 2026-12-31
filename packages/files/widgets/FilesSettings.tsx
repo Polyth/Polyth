@@ -1,5 +1,4 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
 import type { ModelDescriptor } from "@polyth/contracts";
 import { createApiTransport } from "@polyth/web-sdk";
 import { api } from "@polyth/session/web-api";
@@ -7,9 +6,9 @@ import ModelPicker from "@polyth/models/model-picker";
 import { readHarnessSnapshots } from "@polyth/models/runtime-catalog";
 import { useStore } from "../../../apps/web/src/store.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { Button, Textarea } from "../../../apps/web/src/components/ui/index.ts";
+import { Textarea } from "../../../apps/web/src/components/ui/index.ts";
 import {
-  defineSettingsDocument, ErrorState, SettingsConflictNote, useSettingsDocument,
+  AdvancedSettings, defineSettingsDocument, ErrorState, PageHead, ResetLink, Row, Section, SettingsConflictNote, useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import {
   DEFAULT_EXPLAIN_PROMPT,
@@ -20,11 +19,7 @@ import {
 
 type InlineAiDraft = { explainPrompt: string; fixPrompt: string; modelOverride: string };
 
-const DEFAULT_DRAFT: InlineAiDraft = {
-  explainPrompt: DEFAULT_EXPLAIN_PROMPT,
-  fixPrompt: DEFAULT_FIX_PROMPT,
-  modelOverride: "",
-};
+const DEFAULT_PROMPTS = { explainPrompt: DEFAULT_EXPLAIN_PROMPT, fixPrompt: DEFAULT_FIX_PROMPT };
 
 type InlineAiDto = Awaited<ReturnType<typeof api.filesInlineAiSettingsGet>> & { revision?: number };
 
@@ -59,33 +54,18 @@ const formatModelOverride = (model: InlineAiModelRef | undefined): string => mod
   ? [model.harnessId, model.providerID, model.modelID].filter(Boolean).join("/")
   : "";
 
+const ADVANCED_ITEMS = ["files.inline-ai.explain", "files.inline-ai.fix", "files.external.folders", "files.external.extensions"];
+
 const PLACEHOLDERS = ["{{selection}}", "{{path}}", "{{language}}"];
 
 function PromptPlaceholders() {
   return (
-    <span className="files-settings-hint ui-meta">
+    <>
       {tr("filessettings.placeholdersLabel")}{" "}
       {PLACEHOLDERS.map((token, index) => (
         <span key={token}>{index > 0 ? " " : ""}<code>{token}</code></span>
       ))}
-    </span>
-  );
-}
-
-/** Stacked settings field: label and hint above/below a wide control. */
-function Field({ id, itemId, label, hint, children }: {
-  id: string;
-  itemId: string;
-  label: string;
-  hint: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="files-settings-field" data-settings-item={itemId}>
-      <label className="files-settings-label" htmlFor={id}>{label}</label>
-      {children}
-      {hint}
-    </div>
+    </>
   );
 }
 
@@ -171,22 +151,26 @@ function ExternalReadSettings() {
   const locked = !draft || !editable;
 
   return (
-    <section className="settings-section files-settings-external" aria-busy={doc.phase === "loading" || undefined}>
-      <header className="settings-section-head">
-        <div className="settings-section-copy">
-          <h3 className="settings-section-title">{tr("filessettings.externalTitle")}</h3>
-          <p className="settings-section-hint ui-meta">{tr("filessettings.externalIntro")}</p>
-        </div>
-      </header>
+    <Section
+      title={tr("filessettings.externalTitle")}
+      hint={facts && !editable ? `${tr("filessettings.externalIntro")} ${tr("filessettings.externalOwnerOnly")}` : tr("filessettings.externalIntro")}
+      action={editable ? (
+        <ResetLink
+          label={tr("filessettings.externalRestoreDefaults")}
+          disabled={locked || isDefault}
+          onClick={() => { if (defaults) doc.set(defaults); }}
+        />
+      ) : undefined}
+    >
       {doc.phase === "error" ? (
         <ErrorState title={tr("filessettings.externalLoadFailed")} error={doc.loadFailure} onRetry={doc.reload} />
       ) : (
-        <div className="files-settings-page">
-          <Field
-            id="files-settings-external-folders"
+        <>
+          <Row
+            layout="stacked"
             itemId="files.external.folders"
-            label={tr("filessettings.externalFolders")}
-            hint={<span className="files-settings-hint ui-meta">{tr("filessettings.externalFoldersHint")}</span>}
+            label={<label htmlFor="files-settings-external-folders">{tr("filessettings.externalFolders")}</label>}
+            hint={tr("filessettings.externalFoldersHint")}
           >
             <Textarea
               id="files-settings-external-folders"
@@ -195,12 +179,12 @@ function ExternalReadSettings() {
               disabled={locked}
               {...doc.text("folders")}
             />
-          </Field>
-          <Field
-            id="files-settings-external-extensions"
+          </Row>
+          <Row
+            layout="stacked"
             itemId="files.external.extensions"
-            label={tr("filessettings.externalExtensions")}
-            hint={<span className="files-settings-hint ui-meta">{tr("filessettings.externalExtensionsHint")}</span>}
+            label={<label htmlFor="files-settings-external-extensions">{tr("filessettings.externalExtensions")}</label>}
+            hint={tr("filessettings.externalExtensionsHint")}
           >
             <Textarea
               id="files-settings-external-extensions"
@@ -209,33 +193,16 @@ function ExternalReadSettings() {
               disabled={locked}
               {...doc.text("extensions")}
             />
-          </Field>
-          {facts && !editable ? <p className="files-settings-hint ui-meta">{tr("filessettings.externalOwnerOnly")}</p> : null}
+          </Row>
           {doc.invalid ? <p className="form-error" role="alert">{doc.invalid}</p> : null}
           <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-          {editable ? (
-            <div className="files-settings-actions">
-              <Button size="sm" variant="ghost" disabled={locked || isDefault} onClick={() => defaults && doc.set(defaults)}>
-                {tr("filessettings.externalRestoreDefaults")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        </>
       )}
-    </section>
+    </Section>
   );
 }
 
 export default function FilesSettings() {
-  return (
-    <>
-      <InlineAiSettings />
-      <ExternalReadSettings />
-    </>
-  );
-}
-
-function InlineAiSettings() {
   const doc = useSettingsDocument(inlineAiDocument);
   const draft = doc.value;
   const projectId = useStore((state) => state.activeProjectId);
@@ -261,71 +228,64 @@ function InlineAiSettings() {
   }, []);
 
   const fieldsDisabled = doc.phase !== "ready";
-  const isDefault = draft?.explainPrompt === DEFAULT_DRAFT.explainPrompt
-    && draft.fixPrompt === DEFAULT_DRAFT.fixPrompt
-    && draft.modelOverride === DEFAULT_DRAFT.modelOverride;
+  const isDefault = draft?.explainPrompt === DEFAULT_PROMPTS.explainPrompt && draft.fixPrompt === DEFAULT_PROMPTS.fixPrompt;
   const model = parseModelOverride(draft?.modelOverride);
 
-  if (doc.phase === "error") {
-    return (
-      <section className="files-settings-page">
-        <ErrorState compact title={tr("filessettings.loadFailed")} error={doc.loadFailure} onRetry={doc.reload} />
-      </section>
-    );
-  }
+  const failed = doc.phase === "error";
 
   return (
-    <section className="files-settings-page" aria-busy={fieldsDisabled || undefined}>
-      <p className="files-settings-intro ui-meta">{tr("filessettings.intro")}</p>
-      <Field
-        id="files-settings-explain"
-        itemId="files.inline-ai.explain"
-        label={tr("filessettings.explainPrompt")}
-        hint={<PromptPlaceholders />}
+    <>
+      <PageHead blurb={tr("filessettings.intro")} />
+      {failed ? (
+        <ErrorState compact title={tr("filessettings.loadFailed")} error={doc.loadFailure} onRetry={doc.reload} />
+      ) : (
+        <>
+          <Row
+            itemId="files.inline-ai.model"
+            label={tr("filessettings.modelOverride")}
+            hint={tr("filessettings.modelOverrideHint")}
+          >
+            <ModelPicker
+              models={models}
+              {...(model ? { value: model } : {})}
+              emptyLabel={tr("filessettings.quickModel")}
+              catalogLoading={modelsLoading || fieldsDisabled}
+              onPick={(next) => doc.set({ modelOverride: formatModelOverride(next) })}
+            />
+          </Row>
+          <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+        </>
+      )}
+      <AdvancedSettings
+        labels={[...(failed ? [] : [tr("filessettings.explainPrompt"), tr("filessettings.fixPrompt")]), tr("filessettings.externalTitle")]}
+        items={ADVANCED_ITEMS}
       >
-        <Textarea
-          id="files-settings-explain"
-          rows={4}
-          {...doc.text("explainPrompt")}
-          disabled={fieldsDisabled}
-        />
-      </Field>
-      <Field
-        id="files-settings-fix"
-        itemId="files.inline-ai.fix"
-        label={tr("filessettings.fixPrompt")}
-        hint={<PromptPlaceholders />}
-      >
-        <Textarea
-          id="files-settings-fix"
-          rows={4}
-          {...doc.text("fixPrompt")}
-          disabled={fieldsDisabled}
-        />
-      </Field>
-      <Field
-        id="files-settings-model"
-        itemId="files.inline-ai.model"
-        label={tr("filessettings.modelOverride")}
-        hint={<span className="files-settings-hint ui-meta">{tr("filessettings.modelOverrideHint")}</span>}
-      >
-        <fieldset id="files-settings-model" className="files-settings-model" disabled={fieldsDisabled} aria-label={tr("filessettings.modelOverride")}>
-          <ModelPicker
-            models={models}
-            {...(model ? { value: model } : {})}
-            emptyLabel={tr("filessettings.quickModel")}
-            catalogLoading={modelsLoading}
-            onPick={(next) => doc.set({ modelOverride: formatModelOverride(next) })}
-            triggerStyle="field"
-          />
-        </fieldset>
-      </Field>
-      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-      <div className="files-settings-actions">
-        <Button size="sm" variant="ghost" disabled={fieldsDisabled || isDefault} onClick={() => doc.set(DEFAULT_DRAFT)}>
-          {tr("filessettings.resetDefaults")}
-        </Button>
-      </div>
-    </section>
+        {!failed && (
+          <Section
+            title={tr("filessettings.prompts")}
+            hint={tr("filessettings.promptsHint")}
+            action={<ResetLink label={tr("filessettings.resetDefaults")} disabled={fieldsDisabled || isDefault} onClick={() => doc.set(DEFAULT_PROMPTS)} />}
+          >
+            <Row
+              layout="stacked"
+              itemId="files.inline-ai.explain"
+              label={<label htmlFor="files-settings-explain">{tr("filessettings.explainPrompt")}</label>}
+              hint={<PromptPlaceholders />}
+            >
+              <Textarea id="files-settings-explain" rows={4} {...doc.text("explainPrompt")} disabled={fieldsDisabled} />
+            </Row>
+            <Row
+              layout="stacked"
+              itemId="files.inline-ai.fix"
+              label={<label htmlFor="files-settings-fix">{tr("filessettings.fixPrompt")}</label>}
+              hint={<PromptPlaceholders />}
+            >
+              <Textarea id="files-settings-fix" rows={4} {...doc.text("fixPrompt")} disabled={fieldsDisabled} />
+            </Row>
+          </Section>
+        )}
+        <ExternalReadSettings />
+      </AdvancedSettings>
+    </>
   );
 }

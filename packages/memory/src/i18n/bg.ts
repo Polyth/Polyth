@@ -212,7 +212,6 @@ export const bg: MemoryMessages = {
   "memory.upkeep.followsHint": "Действат общите правила от Настройки → Памет.",
   "memory.upkeep.ownHint": "Общите правила от Настройки → Памет тук не действат.",
   "memory.upkeep.openRules": "Отвори общите правила",
-  "memory.upkeep.personalInclude": "Подреждай ги по тези правила",
   "memory.overview.rules": "Подреждане",
   "memory.overview.rulesCopy": "Polyth поддържа паметта на проектите подредена сама: обединява повторения и премества стари бележки в архива. Бележките, които сте написали или закачили, остават непроменени. Тези правила действат във всеки проект без собствени правила.",
   "memory.overview.ownRules": "собствени правила",

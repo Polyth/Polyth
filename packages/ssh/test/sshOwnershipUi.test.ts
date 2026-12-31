@@ -121,7 +121,7 @@ test("a member who may not add servers sees shared ones quietly, without managem
     const text = view.container.textContent ?? "";
     assert.match(text, /Adding servers is not available to you/);
     assert.equal(buttonIn(view.container, /^Add server$/), undefined);
-    await act(async () => { view.container.querySelector<HTMLButtonElement>(".ssh-row-main")!.click(); });
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(".settings-list-hit")!.click(); });
     await flush();
     assert.match(view.container.textContent ?? "", /changing it is not available to you/);
     assert.equal(buttonIn(view.container, /^Disconnect$/), undefined);
@@ -184,7 +184,7 @@ test("the instance owner chooses the owner when adding and edits who may use a s
     await act(async () => { buttonIn(view.container, /Back|SSH servers/)?.click(); });
     await flush();
 
-    await act(async () => { view.container.querySelector<HTMLButtonElement>(".ssh-row-main")!.click(); });
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(".settings-list-hit")!.click(); });
     await flush();
     await act(async () => { buttonIn(view.container, /^Connection$/)!.click(); });
     await flush();

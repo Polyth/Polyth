@@ -129,7 +129,6 @@
 .pkg-mcp-panel-head { display: grid; gap: var(--space-1); }
 .pkg-mcp-panel-head p { color: var(--muted); font-size: var(--font-meta); }
 .pkg-mcp-panel-head strong { color: var(--text-dim); font-weight: 600; }
-.pkg-mcp-panel .seg { justify-content: flex-start; width: fit-content; max-width: 100%; }
 .pkg-mcp-panel-actions {
   display: flex;
   flex-wrap: wrap;

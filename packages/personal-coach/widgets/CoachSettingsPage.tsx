@@ -1,216 +1,156 @@
 import { useEffect, useId, useState } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import type { CoachApi, CoachProfileDto, CoachSettingsPatch } from "./api.ts";
+import type { CoachApi, CoachProfileDto } from "./api.ts";
 import { RemindersForm, useReminders } from "./RemindersForm.tsx";
 import type { CoachUi } from "./parts.tsx";
 import { RematchConnect } from "./RematchConnect.tsx";
 import type { CoachClient } from "./store.ts";
 import { t } from "./strings.ts";
 
-const profileDraft = (profile: CoachProfileDto): CoachSettingsPatch => ({
-  tone: profile.tone,
-  initiative: profile.initiative,
-  timeZone: profile.timeZone,
-  challengeAssumptions: profile.challengeAssumptions,
-});
+type Preference = "tone" | "initiative" | "challengeAssumptions" | "timeZone";
 
 export default function CoachSettingsPage({
   api,
   client,
   ui,
-  Dialog,
+  confirm,
   friendlyError,
 }: {
   api: CoachApi;
   client: CoachClient;
   ui: CoachUi;
-  Dialog: WebPackageHost["ui"]["Dialog"];
+  confirm: WebPackageHost["ui"]["confirm"];
   friendlyError(action: string, cause: unknown): string;
 }) {
-  const { Button, Select, TextInput } = ui;
-  const Switch = ui.Switch;
+  const { Button, Select, SettingsRow: Row, SettingsSection: Section, Switch, TextInput } = ui as Required<CoachUi>;
   const challengeId = useId();
-  const [complete, setComplete] = useState(false);
-  const reminders = useReminders(api, friendlyError, complete);
   const [profile, setProfile] = useState<CoachProfileDto | null>(null);
-  const [draft, setDraft] = useState<CoachSettingsPatch>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const complete = profile?.onboardingState === "complete";
+  const reminders = useReminders(api, friendlyError, complete);
+  /** Typed and not sent yet: a zone moves every hour, so it leaves with its field. */
+  const [zone, setZone] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [problem, setProblem] = useState<{ at: "page" | "preferences" | "reset"; text: string } | null>(null);
 
-  const load = async () => {
-    setError("");
+  useEffect(() => {
+    api.settings().then(
+      (settings) => setProfile(settings.profile),
+      (cause) => setProblem({ at: "page", text: friendlyError(t("coach.error.loadSettings"), cause) }),
+    );
+  }, []);
+
+  /** A change is sent as it is made; a refused one goes back. */
+  const change = async <K extends Preference>(key: K, value: CoachProfileDto[K]) => {
+    if (!profile || profile[key] === value) return;
+    const show = (next: CoachProfileDto) => setProfile((now) => now && { ...now, [key]: next[key] });
+    setProblem(null);
+    show({ ...profile, [key]: value });
     try {
-      const settings = await api.settings();
-      setProfile(settings.profile);
-      setDraft(profileDraft(settings.profile));
-      setComplete(settings.profile.onboardingState === "complete");
+      show(await api.updateSettings({ [key]: value }));
     } catch (cause) {
-      setError(friendlyError(t("coach.error.loadSettings"), cause));
+      show(profile);
+      setProblem({ at: "preferences", text: friendlyError(t("coach.error.saveSettings"), cause) });
+      return;
     }
+    await client.refresh();
   };
 
-  useEffect(() => { void load(); }, []);
+  const leaveZone = () => {
+    if (zone?.trim()) void change("timeZone", zone.trim());
+    setZone(null);
+  };
 
-  const save = async () => {
-    if (!profile || busy) return;
-    setBusy(true);
-    setError("");
-    setSaved(false);
+  const reset = async () => {
+    const agreed = await confirm?.(t("coach.settings.resetBody"), {
+      title: t("coach.settings.resetTitle"),
+      confirmLabel: t("coach.settings.resetConfirm"),
+      destructive: true,
+    });
+    if (!agreed) return;
+    setResetting(true);
+    setProblem(null);
     try {
-      const next = await api.updateSettings(draft);
-      setProfile(next);
-      setDraft(profileDraft(next));
-      setComplete(next.onboardingState === "complete");
-      setSaved(true);
+      setProfile((await api.resetState()).profile);
       await client.refresh();
     } catch (cause) {
-      setError(friendlyError(t("coach.error.saveSettings"), cause));
+      setProblem({ at: "reset", text: friendlyError(t("coach.error.resetSettings"), cause) });
     } finally {
-      setBusy(false);
+      setResetting(false);
     }
   };
 
-  const resetState = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setSaved(false);
-    try {
-      const result = await api.resetState();
-      setProfile(result.profile);
-      setDraft(profileDraft(result.profile));
-      setComplete(result.profile.onboardingState === "complete");
-      setConfirmReset(false);
-      await client.refresh();
-    } catch (cause) {
-      setError(friendlyError(t("coach.error.resetSettings"), cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const problemAt = (at: NonNullable<typeof problem>["at"]) =>
+    problem?.at === at ? <div className="form-error" role="alert">{problem.text}</div> : null;
 
   return (
-    <div className="personal-coach-root personal-coach-settings" data-settings-item="personal-coach-behavior">
-      <header className="coach-settings-head">
-        <h2>{t("coach.settings.title")}</h2>
-        <p>{t("coach.settings.blurb")}</p>
-      </header>
-
-      {!profile && !error && <div role="status">{t("coach.settings.loading")}</div>}
-      {error && <div className="form-error" role="alert">{error}</div>}
+    <div className="personal-coach-root personal-coach-settings">
+      <p className="settings-page-blurb">{t("coach.settings.blurb")}</p>
+      {!profile && (problemAt("page") ?? <div role="status">{t("coach.settings.loading")}</div>)}
 
       {profile && (
         <>
-          <div className="set-row">
-            <div className="set-row-text">
-              <div className="set-row-label">{t("coach.settings.style")}</div>
-              <div className="set-row-hint">{t("coach.settings.styleHint")}</div>
-            </div>
-            <div className="set-row-control">
+          <Section title={t("coach.settings.item.behavior")} itemId="personal-coach-behavior">
+            <Row label={t("coach.settings.style")} hint={t("coach.settings.styleHint")}>
               <Select
                 label={t("coach.settings.styleLabel")}
                 ariaLabel={t("coach.settings.styleLabel")}
-                value={draft.tone ?? profile.tone}
-                onChange={(tone: string) => setDraft((current) => ({ ...current, tone: tone as CoachProfileDto["tone"] }))}
+                value={profile.tone}
+                onChange={(tone: string) => void change("tone", tone as CoachProfileDto["tone"])}
                 options={[
                   { value: "supportive", label: t("coach.settings.style.supportive"), detail: t("coach.settings.style.supportiveDetail") },
                   { value: "balanced", label: t("coach.settings.style.balanced"), detail: t("coach.settings.style.balancedDetail") },
                   { value: "direct", label: t("coach.settings.style.direct"), detail: t("coach.settings.style.directDetail") },
                 ]}
               />
-            </div>
-          </div>
-
-          <div className="set-row">
-            <div className="set-row-text">
-              <div className="set-row-label">{t("coach.settings.initiative")}</div>
-              <div className="set-row-hint">{t("coach.settings.initiativeHint")}</div>
-            </div>
-            <div className="set-row-control">
+            </Row>
+            <Row label={t("coach.settings.initiative")} hint={t("coach.settings.initiativeHint")}>
               <Select
                 label={t("coach.settings.initiativeLabel")}
                 ariaLabel={t("coach.settings.initiativeLabel")}
-                value={draft.initiative ?? profile.initiative}
-                onChange={(initiative: string) => setDraft((current) => ({ ...current, initiative: initiative as CoachProfileDto["initiative"] }))}
+                value={profile.initiative}
+                onChange={(initiative: string) => void change("initiative", initiative as CoachProfileDto["initiative"])}
                 options={[
                   { value: "reactive", label: t("coach.settings.initiative.reactive"), detail: t("coach.settings.initiative.reactiveDetail") },
                   { value: "balanced", label: t("coach.settings.initiative.balanced"), detail: t("coach.settings.initiative.balancedDetail") },
                   { value: "proactive", label: t("coach.settings.initiative.proactive"), detail: t("coach.settings.initiative.proactiveDetail") },
                 ]}
               />
-            </div>
-          </div>
-
-          <div className="set-row">
-            <div className="set-row-text">
-              <div className="set-row-label" id={challengeId}>{t("coach.settings.challenge")}</div>
-              <div className="set-row-hint">{t("coach.settings.challengeHint")}</div>
-            </div>
-            <div className="set-row-control">
-              {Switch && <Switch
-                checked={draft.challengeAssumptions ?? profile.challengeAssumptions}
+            </Row>
+            <Row label={<span id={challengeId}>{t("coach.settings.challenge")}</span>} hint={t("coach.settings.challengeHint")}>
+              <Switch
+                checked={profile.challengeAssumptions}
                 labelledBy={challengeId}
-                onChange={(challengeAssumptions: boolean) => setDraft((current) => ({ ...current, challengeAssumptions }))}
-              />}
-            </div>
-          </div>
-
-          <div className="set-row">
-            <div className="set-row-text">
-              <div className="set-row-label">{t("coach.settings.timeZone")}</div>
-              <div className="set-row-hint">{t("coach.settings.timeZoneHint")}</div>
-            </div>
-            <div className="set-row-control">
+                onChange={(on: boolean) => void change("challengeAssumptions", on)}
+              />
+            </Row>
+            <Row label={t("coach.settings.timeZone")} hint={t("coach.settings.timeZoneHint")}>
               <TextInput
                 aria-label={t("coach.settings.timeZoneLabel")}
-                value={draft.timeZone ?? profile.timeZone}
+                value={zone ?? profile.timeZone}
                 placeholder="Europe/Kyiv"
-                onChange={(event) => setDraft((current) => ({ ...current, timeZone: event.target.value }))}
+                onChange={(event) => setZone(event.target.value)}
+                onBlur={leaveZone}
+                onKeyDown={(event) => { if (event.key === "Enter") leaveZone(); }}
               />
-            </div>
-          </div>
+            </Row>
+            {problemAt("preferences")}
+          </Section>
 
-          {profile.onboardingState === "complete" && (
-            <div className="coach-settings-reminders" data-settings-item="personal-coach-reminders">
-              <h3>{t("coach.menu.reminders")}</h3>
-              <p className="set-row-hint">{t("coach.reminders.settingsHint")}</p>
-              <RemindersForm state={reminders} ui={ui} />
-            </div>
-          )}
-
-          {profile.onboardingState !== "complete" && <p className="set-row-hint">{t("coach.settings.setupPending")}</p>}
+          <Section title={t("coach.menu.reminders")} itemId="personal-coach-reminders">
+            {complete
+              ? <RemindersForm state={reminders} ui={ui} />
+              : <p className="ui-meta coach-settings-note">{t("coach.settings.setupPending")}</p>}
+          </Section>
 
           <RematchConnect api={api} ui={ui} friendlyError={friendlyError} />
 
-          <div className="set-row" data-settings-item="personal-coach-data">
-            <div className="set-row-text">
-              <div className="set-row-label">{t("coach.settings.state")}</div>
-              <div className="set-row-hint">{t("coach.settings.stateHint")}</div>
-            </div>
-            <div className="set-row-control">
-              <Button variant="ghost" className="coach-settings-reset" disabled={busy} onClick={() => setConfirmReset(true)}>{t("coach.settings.reset")}</Button>
-            </div>
-          </div>
-
-          <div className="set-add-form">
-            <Button busy={busy} onClick={() => void save()}>{t("coach.settings.save")}</Button>
-            {saved && <span className="set-row-hint" role="status">{t("coach.settings.saved")}</span>}
-          </div>
+          <Section title={t("coach.settings.state")} itemId="personal-coach-data" tone="danger">
+            <Row hint={t("coach.settings.stateHint")}>
+              <Button variant="danger" busy={resetting} onClick={() => void reset()}>{t("coach.settings.reset")}</Button>
+            </Row>
+            {problemAt("reset")}
+          </Section>
         </>
-      )}
-
-      {confirmReset && (
-        <Dialog title={t("coach.settings.resetTitle")} onClose={() => { if (!busy) setConfirmReset(false); }}>
-          <div className="coach-settings-confirm">
-            <p>{t("coach.settings.resetBody")}</p>
-            <div className="coach-settings-confirm-actions">
-              <Button variant="danger" busy={busy} onClick={() => void resetState()}>{t("coach.settings.resetConfirm")}</Button>
-              <Button variant="ghost" disabled={busy} onClick={() => setConfirmReset(false)}>{t("coach.settings.resetCancel")}</Button>
-            </div>
-          </div>
-        </Dialog>
       )}
     </div>
   );

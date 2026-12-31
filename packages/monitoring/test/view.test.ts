@@ -102,7 +102,12 @@ async function mount(t: test.TestContext, answers: Answers, locale = "en", prese
   });
   const buttons = () => [...container.querySelectorAll("button")];
   const click = async (name: string) => { const target = buttons().find((item) => item.textContent === name); assert.ok(target, `no button named ${name}`); await act(async () => { (target as unknown as HTMLElement).click(); }); await settle(); };
-  return { text: () => container.textContent ?? "", container, buttons, click, settle, opened, settings, pages };
+  const openGroup = async (title: string) => {
+    const head = [...container.querySelectorAll(".settings-disclosure-head")].find((item) => item.querySelector(".settings-disclosure-label")?.textContent === title);
+    assert.ok(head, `no rule group named ${title}`);
+    await act(async () => { (head as unknown as HTMLElement).click(); });
+  };
+  return { text: () => container.textContent ?? "", container, buttons, click, openGroup, settle, opened, settings, pages };
 }
 
 test("a warning leads with what is wrong, in numbers, with one primary action", async (t) => {
@@ -313,6 +318,7 @@ test("the settings page offers the incident agent and autosaves the whole policy
   const puts: unknown[] = [];
   const view = await mount(t, { puts }, "en", "settings");
   assert.ok(!view.buttons().some((item) => /save|discard/i.test(item.textContent ?? "")));
+  await view.openGroup("When something is wrong");
   assert.match(view.text(), /Open a chat for each incident/, "without the Agents package the rule opens a chat");
   const toggle = view.container.querySelector('[role="switch"][aria-label="Open a chat for each incident"]') as unknown as HTMLElement;
   assert.ok(toggle, "the incident switch exists");
@@ -332,11 +338,11 @@ test("settings list the machines instead of a dropdown, and each rule group says
   const machines = [...view.container.querySelectorAll(".pkg-monitoring-machine")];
   assert.deepEqual(machines.map((item) => item.textContent), ["PolythThis machine", "wfSSH · Polyth"]);
   assert.equal(machines[0]!.getAttribute("aria-pressed"), "true");
-  const groups = [...view.container.querySelectorAll("details.pkg-monitoring-group")];
-  assert.ok(groups.length >= 6 && groups.every((item) => !item.hasAttribute("open")), "every rule group starts closed");
-  assert.match(view.text(), /What to watchMemory 85% · Load 1× · Disk 90% · Services/);
+  const groups = [...view.container.querySelectorAll(".settings-disclosure-head")];
+  assert.ok(groups.length >= 6 && groups.every((item) => item.getAttribute("aria-expanded") === "false"), "every rule group starts closed");
+  assert.match(view.text(), /What to watchMemory 85%\s· Load 1×\s· Disk 90%\s· Services/);
   assert.match(view.text(), /What agents can readMetrics, Services, Logs/);
-  assert.match(view.text(), /Services and logsServices: 0 · Log sources: 1/);
+  assert.match(view.text(), /Services and logsServices: 0\s· Log sources: 1/);
   const { act } = await import("react");
   await act(async () => { (machines[1] as unknown as HTMLElement).click(); });
   await view.settle();
@@ -356,6 +362,7 @@ const agentOf = (state: string, extra: object = {}) => ({ state, agentId: "a1", 
 test("no Monitoring agent yet: the rule hands incidents to it once one exists", async (t) => {
   const none = await mount(t, { agent: { state: "none" } }, "en", "settings");
   assert.match(none.text(), /No Monitoring agent yet/);
+  await none.openGroup("When something is wrong");
   assert.match(none.text(), /Hand incidents to the Monitoring agent/);
 });
 
@@ -376,6 +383,7 @@ test("a paused Monitoring agent says incidents are only recorded", async (t) => 
 test("a removed Monitoring agent means incidents open chats", async (t) => {
   const removed = await mount(t, { agent: { state: "removed" } }, "en", "settings");
   assert.match(removed.text(), /The Monitoring agent was removed\. Incidents open chats instead\./);
+  await removed.openGroup("When something is wrong");
   assert.match(removed.text(), /Open a chat for each incident/);
 });
 
@@ -401,6 +409,7 @@ test("a machine the person cannot edit cannot create the agent", async (t) => {
 test("turning a signal off disables its limit and saves all four watch flags", async (t) => {
   const puts: unknown[] = [];
   const view = await mount(t, { puts }, "en", "settings");
+  await view.openGroup("What to watch");
   const off = view.container.querySelector('[role="switch"][aria-label="Watch memory"]') as unknown as HTMLElement | null;
   assert.ok(off, "the memory switch exists");
   const { act } = await import("react");
@@ -417,6 +426,7 @@ test("the addresses editor adds, commits on blur, removes, and never sends netwo
   const withNetwork = { ...policy(), endpoints: [{ id: "site", name: "Site", kind: "http", target: "https://a.example", enabled: true, network: "public" }] };
   const view = await mount(t, { puts, policy: withNetwork }, "en", "settings");
   assert.match(view.text(), /Addresses/);
+  await view.openGroup("Addresses");
   await view.click("Add address");
   const { act } = await import("react");
   const inputs = () => [...view.container.querySelectorAll("input")] as unknown as HTMLInputElement[];

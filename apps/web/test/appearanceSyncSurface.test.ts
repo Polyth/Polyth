@@ -31,7 +31,7 @@ const setShell = (shell: Shell) => {
   else host.polythDesktop = shell;
 };
 
-const hit = () => searchSettingsItems(tr("settings.pages.syncAppearance"), { appearance: tr("settings.pages.appearance") })
+const hit = () => searchSettingsItems(tr("settings.pages.syncAppearance"), { appearance: "Appearance" })
   .find((entry) => entry.item.id === "appearance.sync");
 
 async function mount() {

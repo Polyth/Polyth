@@ -13,15 +13,15 @@ import { isPromptBookmarkHome, usePromptBookmarkPosition, writePromptBookmarkPos
 import { updateSettings, useStore } from "../../store.ts";
 import { PROMPT_FOLD_LINE_STOPS, setUiSettings, useUiSettings, type ActivityBlockStyle, type SendMenuSide } from "../../uiPrefs.ts";
 import { useTouchPointer } from "../MessageActionBar.tsx";
-import { Button, CheckIcon, ChevronDownIcon, ChevronUpIcon, Select } from "../ui/index.ts";
+import { Button, CheckIcon, ChevronDownIcon, Select } from "../ui/index.ts";
 import { parseImageUploadPreference } from "../../imageUploadSize.ts";
 import { ChatSettingsPreview, type ChatPreviewDevice } from "./ChatSettingsPreview.tsx";
 import {
+  CHAT_ADVANCED_ITEMS,
   CHAT_DETAIL_LEVELS,
   CHAT_PREVIEW_ROW,
   chatDetailLevelOf,
   chatDetailPatch,
-  chatItemInMore,
   chatPreviewFocus,
   chatRowOfItem,
   type ChatDetailLevel,
@@ -32,7 +32,9 @@ import MessageActionsEditor, { useMessageActionRows } from "./MessageActionsEdit
 import SendHoldField from "./SendHoldField.tsx";
 import SendDiagnosticsButton from "./SendDiagnosticsButton.tsx";
 import { blocksOnDevice, onDevice, OtherDevicesSection, useSettingsDevice, type DeviceBlock, type SettingsDevice } from "./OtherDevicesSection.tsx";
-import { DisclosureRow, ItemList, NumberField, ResetLink, Row, Section, Seg, SizeStepper, Toggle } from "./parts.tsx";
+import {
+  AdvancedSettings, DisclosureRow, ItemList, NumberField, ResetLink, Row, Section, Seg, SettingsTargetContext, SizeStepper, Toggle,
+} from "./parts.tsx";
 import "./AppearanceThemePicker.css";
 import "./ChatSettingsPage.css";
 
@@ -198,13 +200,12 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
   // what the sample draws). Its own send key, rail and title show in the rows.
   const screen = useSettingsDevice();
   const [openRow, setOpenRow] = useState<ChatRowId | null>(() => chatRowHere(target, screen));
-  const [moreOpen, setMoreOpen] = useState(() => chatItemInMore(target));
   // A routed target lands on its setting's final position, so its row opens at
   // once; the routed effect in SettingsView scrolls to it on the next frames.
   const [animateRows, setAnimateRows] = useState(!target);
   const [device, setDevice] = useState<ChatPreviewDevice>(touchPointer ? "phone" : "computer");
   // A preview part whose setting waits in another device's group.
-  const [groupPick, setGroupPick] = useState<{ itemId: string; revision: number } | null>(null);
+  const [groupPick, setGroupPick] = useState<{ itemId: string } | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const stopHold = useRef<() => void>(() => undefined);
@@ -219,15 +220,13 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
       setAnimateRows(false);
       setOpenRow(row);
     }
-    if (chatItemInMore(target)) setMoreOpen(true);
     // The screen is read once per target: crossing a breakpoint keeps the row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
   useEffect(() => () => stopHold.current(), []);
 
-  // Point at a setting the preview picked inside another device's group, once
-  // the group has opened (its own effect opens it, then it renders).
+  // Point at a setting the preview picked inside another device's group.
   useEffect(() => {
     if (!groupPick || typeof requestAnimationFrame !== "function") return;
     let second = 0;
@@ -295,7 +294,7 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
       setAnimateRows(true);
       setOpenRow(null);
       setDevice("phone");
-      setGroupPick({ itemId: "chat.mobileSessionTitle", revision: (groupPick?.revision ?? 0) + 1 });
+      setGroupPick({ itemId: "chat.mobileSessionTitle" });
       return;
     }
     if (part !== "answer") {
@@ -715,12 +714,6 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
                     />
                   </Row>
                 )}
-                {/* Temporary (2026-11-25), until the phone Send report is
-                    closed: remove this row, or move it to a debug menu once
-                    the app has one (docs/dev/ui.md, "The Send press"). */}
-                <Row label={tr("settings.chatPage.sendDiagnostics")} hint={tr("settings.chatPage.sendDiagnosticsHint")} itemId="chat.sendDiagnostics">
-                  <SendDiagnosticsButton />
-                </Row>
               </DisclosureRow>
               <DisclosureRow
                 {...rowProps("followUp")}
@@ -836,69 +829,56 @@ export function ChatPage({ settingsTarget }: { settingsTarget?: SettingsNavigati
             </ItemList>
           </Section>
 
-          <div className="chat-settings-more">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="settings-disclosure-toggle"
-              iconEnd={moreOpen ? ChevronUpIcon : ChevronDownIcon}
-              aria-expanded={moreOpen}
-              onClick={() => setMoreOpen(!moreOpen)}
-            >
-              {tr("settings.chatPage.moreOptions")}
-            </Button>
-            {!moreOpen && (
-              <small>
-                {[tr("settings.pages.copyFormat"), tr("settings.pages.promptHistory"), tr("settings.pages.sessionActivityDetails")].join(" · ")}
-              </small>
-            )}
-          </div>
-          {moreOpen && (
-            <div className="chat-settings-more-body">
-              <Row label={tr("settings.pages.copyFormat")} hint={tr("settings.pages.chooseThePayloadUsedByTheSingle")} itemId="chat.copyFormat">
-                <Seg
-                  value={ui.messageCopyFormat}
-                  options={[["markdown", tr("common.markdown")], ["json", tr("common.json")]]}
-                  onChange={(messageCopyFormat) => setUiSettings({ messageCopyFormat })}
-                />
-              </Row>
-              <Row label={tr("settings.pages.promptHistory")} hint={tr("settings.pages.promptHistoryHint")} itemId="chat.promptHistory">
-                <Seg
-                  value={ui.promptHistoryScope}
-                  options={[
-                    ["session", tr("settings.pages.promptHistoryScopeSession")],
-                    ["space", tr("settings.pages.promptHistoryScopeSpace")],
-                  ]}
-                  onChange={(promptHistoryScope) => setUiSettings({ promptHistoryScope })}
-                />
-              </Row>
-              <Row label={tr("settings.pages.promptHistoryLimit")} hint={tr("settings.pages.promptHistoryLimitHint")} itemId="chat.promptHistoryLimit">
-                <NumberField
-                  value={ui.promptHistoryLimit}
-                  min={1}
-                  max={200}
-                  label={tr("settings.pages.promptHistoryLimit")}
-                  onCommit={(next) => setUiSettings({ promptHistoryLimit: clampPromptHistoryLimit(next, ui.promptHistoryLimit) })}
-                />
-              </Row>
-              <Row label={tr("settings.pages.sessionActivityDetails")} hint={tr("settings.pages.sessionActivityDetailsHint")} itemId="chat.activityDetails">
-                <Seg
-                  value={ui.sessionActivityDetails}
-                  options={[
-                    ["tabs", tr("settings.pages.sessionActivityTabs")],
-                    ["all", tr("settings.pages.sessionActivityAll")],
-                  ]}
-                  onChange={(sessionActivityDetails) => setUiSettings({ sessionActivityDetails })}
-                />
-              </Row>
-            </div>
-          )}
-          <OtherDevicesSection
-            device={screen}
-            blocks={deviceBlocks}
-            target={groupPick?.itemId ?? target}
-            revision={groupPick?.revision ?? 0}
-          />
+          <AdvancedSettings
+            labels={[tr("settings.pages.copyFormat"), tr("settings.pages.promptHistory"), tr("settings.pages.sessionActivityDetails"), tr("settings.chatPage.sendDiagnostics")]}
+            items={CHAT_ADVANCED_ITEMS}
+          >
+            <Row label={tr("settings.pages.copyFormat")} hint={tr("settings.pages.chooseThePayloadUsedByTheSingle")} itemId="chat.copyFormat">
+              <Seg
+                value={ui.messageCopyFormat}
+                options={[["markdown", tr("common.markdown")], ["json", tr("common.json")]]}
+                onChange={(messageCopyFormat) => setUiSettings({ messageCopyFormat })}
+              />
+            </Row>
+            <Row label={tr("settings.pages.promptHistory")} hint={tr("settings.pages.promptHistoryHint")} itemId="chat.promptHistory">
+              <Seg
+                value={ui.promptHistoryScope}
+                options={[
+                  ["session", tr("settings.pages.promptHistoryScopeSession")],
+                  ["space", tr("settings.pages.promptHistoryScopeSpace")],
+                ]}
+                onChange={(promptHistoryScope) => setUiSettings({ promptHistoryScope })}
+              />
+            </Row>
+            <Row label={tr("settings.pages.promptHistoryLimit")} hint={tr("settings.pages.promptHistoryLimitHint")} itemId="chat.promptHistoryLimit">
+              <NumberField
+                value={ui.promptHistoryLimit}
+                min={1}
+                max={200}
+                label={tr("settings.pages.promptHistoryLimit")}
+                onCommit={(next) => setUiSettings({ promptHistoryLimit: clampPromptHistoryLimit(next, ui.promptHistoryLimit) })}
+              />
+            </Row>
+            <Row label={tr("settings.pages.sessionActivityDetails")} hint={tr("settings.pages.sessionActivityDetailsHint")} itemId="chat.activityDetails">
+              <Seg
+                value={ui.sessionActivityDetails}
+                options={[
+                  ["tabs", tr("settings.pages.sessionActivityTabs")],
+                  ["all", tr("settings.pages.sessionActivityAll")],
+                ]}
+                onChange={(sessionActivityDetails) => setUiSettings({ sessionActivityDetails })}
+              />
+            </Row>
+            {/* Temporary (2026-11-25), until the phone Send report is
+                closed: remove this row, or move it to a debug menu once
+                the app has one (docs/dev/ui.md, "The Send press"). */}
+            <Row label={tr("settings.chatPage.sendDiagnostics")} hint={tr("settings.chatPage.sendDiagnosticsHint")} itemId="chat.sendDiagnostics">
+              <SendDiagnosticsButton />
+            </Row>
+          </AdvancedSettings>
+          <SettingsTargetContext.Provider value={groupPick ?? settingsTarget}>
+            <OtherDevicesSection device={screen} blocks={deviceBlocks} />
+          </SettingsTargetContext.Provider>
         </div>
       </div>
     </div>

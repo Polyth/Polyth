@@ -1,8 +1,8 @@
 // Every skill this Polyth can reach, across Polyth and all your harnesses.
 import { useMemo, useState } from "react";
 import type { CapabilityInstallationScope, SkillLibraryDto, SkillLibraryEntryDto } from "@polyth/contracts/capability-installations";
-import { EmptyState, ErrorState, ItemList, ItemRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
-import { AddIcon, Badge, Button, CloseIcon, Icon, IconButton, SearchIcon, Skeleton, TextInput } from "../../../apps/web/src/components/ui/index.ts";
+import { EmptyState, ErrorState, Fold, ItemList, ItemRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AddIcon, Badge, Button, CloseIcon, Icon, IconButton, SearchIcon, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { harnessStyle, originLabel, SkillMark } from "./SkillParts.tsx";
 import { availabilityOf, defaultInstallScope, harnessCounts, libraryGroups, usableCount } from "./skillModel.ts";
@@ -85,22 +85,6 @@ function Rows({ entries, library, query, projectId, busy, onOpen, onUpdate, onAd
   );
 }
 
-function LibrarySkeleton() {
-  return (
-    <div className="skills-skeleton" aria-busy="true" role="status" aria-label={tr("settings.skillspage.loading")}>
-      {Array.from({ length: 4 }, (_, index) => (
-        <div className="skills-skeleton-row" key={index}>
-          <Skeleton shape="block" width={36} height={36} />
-          <div>
-            <Skeleton width={`${24 + (index * 11) % 20}%`} />
-            <Skeleton width={`${58 + (index * 19) % 30}%`} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function SkillLibraryView({ library, error, projectId, busy, notice, onReload, onOpen, onUpdate, onAdopt, onNew, onBrowse }: {
   library: SkillLibraryDto | undefined;
   error: unknown;
@@ -116,7 +100,6 @@ export function SkillLibraryView({ library, error, projectId, busy, notice, onRe
 }) {
   const [query, setQuery] = useState("");
   const [harnessId, setHarnessId] = useState("");
-  const [showBuiltIn, setShowBuiltIn] = useState(false);
   const groups = useMemo(
     () => (library ? libraryGroups(library, query, harnessId || null) : undefined),
     [library, query, harnessId],
@@ -126,7 +109,7 @@ export function SkillLibraryView({ library, error, projectId, busy, notice, onRe
   if (!library || !groups) {
     return error
       ? <ErrorState compact title={tr("settings.skills.library.loadError")} error={error} onRetry={() => void onReload()} />
-      : <LibrarySkeleton />;
+      : <EmptyState busy title={tr("settings.skillspage.loading")} />;
   }
 
   const canCreate = library.access.project || library.access.space;
@@ -217,17 +200,15 @@ export function SkillLibraryView({ library, error, projectId, busy, notice, onRe
         </Section>
       )}
       {groups.builtIn.length > 0 && (
-        <Section
+        <Fold
+          key={query.trim() ? "found" : "all"}
+          section
           title={tr("settings.skills.library.builtInTitle")}
-          hint={tr("settings.skills.library.builtInHint", { count: groups.builtIn.length })}
-          action={(
-            <Button size="sm" variant="ghost" aria-expanded={showBuiltIn || Boolean(query.trim())} onClick={() => setShowBuiltIn(!showBuiltIn)}>
-              {showBuiltIn ? tr("settings.skills.library.hide") : tr("settings.skills.library.show")}
-            </Button>
-          )}
+          labels={[tr("settings.skills.library.builtInHint", { count: groups.builtIn.length })]}
+          defaultOpen={Boolean(query.trim())}
         >
-          {(showBuiltIn || query.trim()) && <Rows entries={groups.builtIn} {...rowProps} />}
-        </Section>
+          <Rows entries={groups.builtIn} {...rowProps} />
+        </Fold>
       )}
     </div>
   );

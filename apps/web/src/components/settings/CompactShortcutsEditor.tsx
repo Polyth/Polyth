@@ -11,7 +11,8 @@ import {
 } from "../../uiPrefs.ts";
 import { useRailSurfaceModel } from "../ContextRail.tsx";
 import { ChevronDownIcon, ChevronUpIcon, IconButton, MinusIcon, PlusIcon } from "../ui/index.ts";
-import { ResetLink, SectionHeadingLevel } from "./parts.tsx";
+import { SectionHeadingLevel } from "./fold.tsx";
+import { ResetLink } from "./parts.tsx";
 import "./CompactShortcutsEditor.css";
 
 interface ShortcutRow {

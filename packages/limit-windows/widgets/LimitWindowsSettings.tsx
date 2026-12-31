@@ -4,9 +4,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, CloseIcon, IconButton, PlusIcon, Select, TextInput } from "@polyth/web/ui";
 import {
+  AdvancedSettings,
   DisclosureRow,
   EmptyState,
   ErrorState,
+  Fold,
   ItemList,
   PageHead,
   Row,
@@ -147,9 +149,8 @@ function MeterSection({ source, meter, copy, moments, multiple, onStarted }: {
         </div>
       )}
       {history.length > 0 && (
-        <details className="limit-windows-history">
-          <summary>{copy.history}</summary>
-          <ul>
+        <Fold title={copy.history}>
+          <ul className="limit-windows-history">
             {history.map((record) => (
               <li key={record.id} data-outcome={record.outcome}>
                 <span className="limit-windows-history-at">{momentOf(moments, record.at)}</span>
@@ -158,7 +159,7 @@ function MeterSection({ source, meter, copy, moments, multiple, onStarted }: {
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
     </div>
   );
@@ -242,6 +243,13 @@ function PlanControls({ source, plan, disabled, copy, field, onChange }: {
   const firstMeter = source.meters[0];
   const options = source.meters.length === 1 && firstMeter ? firstMeter.options : [];
   const cheapest = options[0];
+  const multipleMeters = source.meters.length > 1;
+  // What the plan needs beyond "when": named on the closed fold.
+  const tuning = plan.mode === "off" ? [] : [
+    ...(plan.mode === "hour" ? [copy.lead, copy.rolling] : []),
+    ...(multipleMeters ? [copy.meters] : []),
+    ...(cheapest ? [copy.model] : []),
+  ];
   const modelValue = plan.model ? `${plan.model.providerID}/${plan.model.modelID}` : "";
   return (
     <>
@@ -260,7 +268,7 @@ function PlanControls({ source, plan, disabled, copy, field, onChange }: {
             />
           </Row>
           <Row label={copy.days} hint={copy.daysHint}>
-            <div className="seg limit-windows-days" role="group" aria-label={copy.days}>
+            <div className="seg" role="group" aria-label={copy.days}>
               {week.map((day) => (
                 <Button
                   key={day}
@@ -275,12 +283,6 @@ function PlanControls({ source, plan, disabled, copy, field, onChange }: {
                 </Button>
               ))}
             </div>
-          </Row>
-          <Row label={copy.lead} hint={copy.leadHint}>
-            <Seg label={copy.lead} value={plan.lead} options={leads} disabled={disabled} onChange={(lead) => onChange({ lead })} />
-          </Row>
-          <Row label={copy.rolling} hint={copy.rollingHint}>
-            <Toggle on={plan.rolling} label={copy.rolling} disabled={disabled} onChange={(rolling) => onChange({ rolling })} />
           </Row>
         </>
       )}
@@ -297,63 +299,79 @@ function PlanControls({ source, plan, disabled, copy, field, onChange }: {
             />
           </Row>
           {plan.activeFrom !== undefined && plan.activeUntil !== undefined && (
-            <div className="limit-windows-range" data-autosave-row>
-              <label>
-                <span>{copy.activeFrom}</span>
-                <TextInput type="time" value={plan.activeFrom} disabled={disabled} {...field("activeFrom")} onChange={(event) => {
-                  if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeFrom: event.target.value }, true);
-                }} />
-              </label>
-              <label>
-                <span>{copy.activeUntil}</span>
-                <TextInput type="time" value={plan.activeUntil} disabled={disabled} {...field("activeUntil")} onChange={(event) => {
-                  if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeUntil: event.target.value }, true);
-                }} />
-              </label>
-            </div>
+            <>
+              <Row label={copy.activeFrom}>
+                <span className="limit-windows-time">
+                  <TextInput type="time" aria-label={copy.activeFrom} value={plan.activeFrom} disabled={disabled} {...field("activeFrom")} onChange={(event) => {
+                    if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeFrom: event.target.value }, true);
+                  }} />
+                </span>
+              </Row>
+              <Row label={copy.activeUntil}>
+                <span className="limit-windows-time">
+                  <TextInput type="time" aria-label={copy.activeUntil} value={plan.activeUntil} disabled={disabled} {...field("activeUntil")} onChange={(event) => {
+                    if (/^\d\d:\d\d$/.test(event.target.value)) onChange({ activeUntil: event.target.value }, true);
+                  }} />
+                </span>
+              </Row>
+            </>
           )}
         </>
       )}
-      {plan.mode !== "off" && source.meters.length > 1 && (
-        <Row label={copy.meters} hint={copy.metersHint} layout="stacked">
-          <div className="limit-windows-meter-toggles">
-            {source.meters.map((meter) => (
-              <label key={meter.id}>
-                <Toggle
-                  on={!plan.skipMeters?.includes(meter.id)}
-                  label={copy.meterNames[meter.id] ?? meter.label ?? meter.id}
-                  disabled={disabled}
-                  onChange={(on) => {
-                    const skip = new Set(plan.skipMeters);
-                    if (on) skip.delete(meter.id);
-                    else skip.add(meter.id);
-                    onChange({ skipMeters: [...skip] });
-                  }}
-                />
-                <span>{copy.meterNames[meter.id] ?? meter.label ?? meter.id}</span>
-              </label>
-            ))}
-          </div>
-        </Row>
-      )}
-      {plan.mode !== "off" && options.length > 0 && cheapest && (
-        <Row label={copy.model} hint={firstMeter?.modelReplaced ? copy.modelReplaced : copy.modelHint} itemId={`limit-windows.${source.id}.model`}>
-          <Select
-            label={copy.model}
-            value={modelValue}
-            disabled={disabled}
-            searchable={options.length > 8}
-            align="end"
-            options={[
-              { value: "", label: fill(copy.modelAuto, { model: cheapest.name }) },
-              ...options.map((option) => ({ value: `${option.providerID}/${option.modelID}`, label: option.name })),
-            ]}
-            onChange={(value) => {
-              const option = options.find((row) => `${row.providerID}/${row.modelID}` === value);
-              onChange({ model: option ? { providerID: option.providerID, modelID: option.modelID } : undefined });
-            }}
-          />
-        </Row>
+      {tuning.length > 0 && (
+        <AdvancedSettings inline labels={tuning} items={[`limit-windows.${source.id}.model`]}>
+          {plan.mode === "hour" && (
+            <>
+              <Row label={copy.lead} hint={copy.leadHint}>
+                <Seg label={copy.lead} value={plan.lead} options={leads} disabled={disabled} onChange={(lead) => onChange({ lead })} />
+              </Row>
+              <Row label={copy.rolling} hint={copy.rollingHint}>
+                <Toggle on={plan.rolling} label={copy.rolling} disabled={disabled} onChange={(rolling) => onChange({ rolling })} />
+              </Row>
+            </>
+          )}
+          {multipleMeters && (
+            <Row label={copy.meters} hint={copy.metersHint} layout="stacked">
+              <div className="limit-windows-meter-toggles">
+                {source.meters.map((meter) => (
+                  <label key={meter.id}>
+                    <Toggle
+                      on={!plan.skipMeters?.includes(meter.id)}
+                      label={copy.meterNames[meter.id] ?? meter.label ?? meter.id}
+                      disabled={disabled}
+                      onChange={(on) => {
+                        const skip = new Set(plan.skipMeters);
+                        if (on) skip.delete(meter.id);
+                        else skip.add(meter.id);
+                        onChange({ skipMeters: [...skip] });
+                      }}
+                    />
+                    <span>{copy.meterNames[meter.id] ?? meter.label ?? meter.id}</span>
+                  </label>
+                ))}
+              </div>
+            </Row>
+          )}
+          {cheapest && (
+            <Row label={copy.model} hint={firstMeter?.modelReplaced ? copy.modelReplaced : copy.modelHint} itemId={`limit-windows.${source.id}.model`}>
+              <Select
+                label={copy.model}
+                value={modelValue}
+                disabled={disabled}
+                searchable={options.length > 8}
+                align="end"
+                options={[
+                  { value: "", label: fill(copy.modelAuto, { model: cheapest.name }) },
+                  ...options.map((option) => ({ value: `${option.providerID}/${option.modelID}`, label: option.name })),
+                ]}
+                onChange={(value) => {
+                  const option = options.find((row) => `${row.providerID}/${row.modelID}` === value);
+                  onChange({ model: option ? { providerID: option.providerID, modelID: option.modelID } : undefined });
+                }}
+              />
+            </Row>
+          )}
+        </AdvancedSettings>
       )}
     </>
   );
@@ -514,7 +532,7 @@ export default function LimitWindowsSettings(): ReactNode {
 
   return (
     <div className="limit-windows-settings">
-      <PageHead title={copy.page} blurb={copy.blurb} />
+      <PageHead blurb={copy.blurb} />
       {body}
     </div>
   );

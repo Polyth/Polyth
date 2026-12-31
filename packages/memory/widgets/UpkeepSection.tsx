@@ -1,8 +1,8 @@
 // Tidying a project's memory: by the Space's rules (Settings → Memory) or
 // rules of its own, the model's help (always the project's own choice), what
 // the last run did, and Tidy now / Undo. The settings autosave; the run report
-// is the server's (see packages/memory/src/upkeepService.ts). `UpkeepFields`
-// is also what Settings → Memory shows for the Space's rules.
+// is the server's (see packages/memory/src/upkeepService.ts). The rows of the
+// rules are also what Settings → Memory shows for the Space's rules.
 import { useMemo, useState } from "react";
 import { ErrorState, SettingsConflictNote, useSettingsDocument } from "../../../apps/web/src/components/settings/parts.tsx";
 import { memoryError, type MemoryUpkeepSettings, type MemoryUpkeepView } from "../src/client.ts";
@@ -31,9 +31,9 @@ type FieldsProps = {
   locale?: string;
 };
 
-/** When tidying runs and what it does: the Space's rules, or a project's own.
- * Rows only; the caller's `.memory-settings` list holds them. */
-export function UpkeepFields({ settings, set, locked, t, locale }: FieldsProps) {
+/** When tidying runs. Rows only, as in `UpkeepLimits` and `UpkeepActions`:
+ * Settings → Memory and a project's own rules place them. */
+export function UpkeepSchedule({ settings, set, locked, t, locale }: FieldsProps) {
   // The hour and weekday are read on the clock of whoever sets them.
   const setSchedule = (patch: Partial<MemoryUpkeepSettings>) => set({ ...patch, timeZone: browserTimeZone() });
   // "No schedule" is one of the choices: the limits still start a run.
@@ -50,11 +50,9 @@ export function UpkeepFields({ settings, set, locked, t, locale }: FieldsProps) 
   const zone = settings.timeZone || browserTimeZone();
   const hours = Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: hourLabel(hour) }));
   const days = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ value: String(day), label: weekdayLabel(day, locale) }));
-  const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
 
   return (
     <>
-      <h4 className="memory-subheading">{t("memory.upkeep.whenHeading")}</h4>
       <Setting label={t("memory.upkeep.cadence")}>
         <Choice label={t("memory.upkeep.cadence")} value={cadenceValue} disabled={locked} align="end" onChange={onCadence} options={cadenceOptions} />
       </Setting>
@@ -68,6 +66,15 @@ export function UpkeepFields({ settings, set, locked, t, locale }: FieldsProps) 
           <Choice label={t("memory.upkeep.hour")} value={String(settings.hour)} disabled={locked} align="end" onChange={(value) => setSchedule({ hour: Number(value) })} options={hours} />
         </Setting>
       )}
+    </>
+  );
+}
+
+/** The sizes that start a tidy-up between two scheduled ones. */
+export function UpkeepLimits({ settings, set, locked, t, locale }: FieldsProps) {
+  const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  return (
+    <>
       <Setting label={t("memory.upkeep.maxNotes")} hint={t("memory.upkeep.limitHint")}>
         <Choice label={t("memory.upkeep.maxNotes")} value={String(settings.maxNotes)} disabled={locked} align="end" onChange={(value) => set({ maxNotes: Number(value) })}
           options={presets(MEMORY_UPKEEP_NOTE_LIMITS, settings.maxNotes).map((notes) => ({ value: String(notes), label: notesLimitLabel(t, notes, locale) }))} />
@@ -76,8 +83,14 @@ export function UpkeepFields({ settings, set, locked, t, locale }: FieldsProps) 
         <Choice label={t("memory.upkeep.maxKib")} value={String(settings.maxKib)} disabled={locked} align="end" onChange={(value) => set({ maxKib: Number(value) })}
           options={presets(MEMORY_UPKEEP_KIB_LIMITS, settings.maxKib).map((kib) => ({ value: String(kib), label: kibLimitLabel(t, kib, number) }))} />
       </Setting>
+    </>
+  );
+}
 
-      <h4 className="memory-subheading">{t("memory.upkeep.whatHeading")}</h4>
+/** What a tidy-up does to the notes. */
+export function UpkeepActions({ settings, set, locked, t }: FieldsProps) {
+  return (
+    <>
       <ToggleSetting label={t("memory.upkeep.merge")} checked={settings.mergeDuplicates} disabled={locked} onChange={(mergeDuplicates) => set({ mergeDuplicates })} />
       <Setting label={t("memory.upkeep.archiveLogs")} hint={t("memory.upkeep.archiveLogsHint")}>
         <Choice label={t("memory.upkeep.archiveLogs")} value={String(settings.archiveLogsDays)} disabled={locked} align="end"
@@ -139,6 +152,7 @@ export default function UpkeepSection({ projectId, t, locale, readOnly, memoryOf
     } finally { setBusy(false); }
   };
 
+  const rules = settings && { settings, set: (patch: Partial<MemoryUpkeepSettings>) => doc.set(patch), locked, t, ...(locale ? { locale } : {}) };
   const last = view?.lastRun;
   const pending = last && last.pendingGroups > 0 && !last.undone;
   const pendingReview = settings?.modelReview && last && !last.undone ? last.pendingReview ?? 0 : 0;
@@ -171,7 +185,13 @@ export default function UpkeepSection({ projectId, t, locale, readOnly, memoryOf
               <Btn onClick={openRules}>{t("memory.upkeep.openRules")}</Btn>
             </div>
           )}
-          {settings.ownRules && <UpkeepFields settings={settings} set={(patch) => doc.set(patch)} locked={locked} t={t} {...(locale ? { locale } : {})} />}
+          {settings.ownRules && rules && <>
+            <h4 className="memory-subheading">{t("memory.upkeep.whenHeading")}</h4>
+            <UpkeepSchedule {...rules} />
+            <UpkeepLimits {...rules} />
+            <h4 className="memory-subheading">{t("memory.upkeep.whatHeading")}</h4>
+            <UpkeepActions {...rules} />
+          </>}
           <h4 className="memory-subheading">{t("memory.upkeep.modelHeading")}</h4>
           <p className="memory-help">{modelLine}</p>
           <ToggleSetting label={t("memory.upkeep.review")} hint={t("memory.upkeep.reviewHint")}

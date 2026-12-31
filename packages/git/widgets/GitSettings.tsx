@@ -9,7 +9,7 @@
 import { useState, type ReactNode } from "react";
 import type { SettingsNavigationTarget, WebPackageHost } from "@polyth/web-sdk";
 import { useStore } from "../../../apps/web/src/store.ts";
-import { PageHead, SettingsTabs } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, PageHead, SettingsTabs } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import CommitMessageSettings from "./CommitMessageSettings.tsx";
 import { RepositoryIdentities } from "./SourceControlProfilesSettings.tsx";
@@ -130,7 +130,11 @@ export default function GitSettings({ host, settingsTarget }: { host: WebPackage
             <div className="git-provider-integrations" data-settings-item={PERSON_ACCOUNTS_ITEM}>
               <host.ui.Slot slot="settings.integrations" context={{ spaceAdmin, ...(projectId ? { projectId } : {}) }} />
             </div>
-            {owner && <RepositoryIdentities />}
+            {owner && (
+              <AdvancedSettings labels={[tr("gitidentity.sectionTitle")]} items={["git.sourceControlProfiles", "git.defaultIdentity"]}>
+                <RepositoryIdentities />
+              </AdvancedSettings>
+            )}
           </>
         )}
         {active === "project" && projectId && (

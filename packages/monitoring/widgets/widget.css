@@ -171,9 +171,8 @@ button.pkg-monw-host:first-child { border-block-start: 0; }
 .pkg-monw-settings-preview { display: flex; overflow: hidden; height: 214px; border: 1px solid var(--hair-strong); border-radius: var(--radius-card); background: var(--panel); }
 .pkg-monw-settings-preview .pkg-monw { flex: 1; }
 .pkg-monw-settings-body { display: flex; flex-direction: column; }
-.pkg-monw-settings-body .set-row,
-.pkg-monw-settings-body .settings-row,
-.pkg-monw-settings-body .pkg-monw-row { padding-block: var(--space-3); border-block-start: 1px solid var(--hair); }
+.pkg-monw-settings-body :is(.set-row, .pkg-monw-row) { border-block-start: 1px solid var(--hair); }
+.pkg-monw-settings-body .pkg-monw-row { padding-block: var(--space-3); }
 .pkg-monw-settings-body > :first-child { border-block-start: 0; }
 .pkg-monw-settings-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); padding-block: var(--space-2) var(--space-3); }
 .pkg-monw-settings-look { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--hit-min, 28px); padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--font-meta); cursor: pointer; }

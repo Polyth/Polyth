@@ -37,7 +37,7 @@ import {
   TerminalIcon,
   UploadIcon,
 } from "../../../apps/web/src/components/ui/icons.ts";
-import { EmptyState, PageHead, Section, Seg, SettingsConflictNote, useSettingsDocument, type SettingsDocumentSpec } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, EmptyState, PageHead, Section, Seg, SettingsConflictNote, useSettingsDocument, type SettingsDocumentSpec } from "../../../apps/web/src/components/settings/parts.tsx";
 import { getLocaleSnapshot, subscribeLocale } from "../../../apps/web/src/i18n/index.ts";
 import { harnessDisplayName } from "./presentation.ts";
 import {
@@ -1280,11 +1280,36 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
     </button>;
   };
 
+  // Diagnostics while all is well; a harness that failed to take the servers
+  // needs the person, so its section leaves the closed group.
+  const nativeFailed = nativeRows.some((row) => nativeTone(row.status) === "danger");
+  const nativeSection = <Section
+    title={mcpText("native.title")}
+    itemId="mcp.native"
+    hint={mcpText("native.hint")}
+  >
+    <ul className="pkg-mcp-native-list">
+      {nativeGroups.map((group) => (
+        <li key={group.harnessId} className="pkg-mcp-native-row ui-meta">
+          <span className="pkg-mcp-native-name">{harnessDisplayName(group.harnessId)}</span>
+          <span className="pkg-mcp-native-states">
+            {group.rows.map((row) => (
+              <span key={row.status} className="pkg-mcp-native-state" data-status={row.status}>
+                <Badge tone={nativeTone(row.status)} dot>{nativeStatusLabel(row.status)}</Badge>
+                <span>
+                  {mcpText("native.row", { count: row.count, label: row.label })}
+                  {row.reason ? <span className="pkg-mcp-native-reason"> — {row.reason}</span> : null}
+                </span>
+              </span>
+            ))}
+          </span>
+        </li>
+      ))}
+    </ul>
+  </Section>;
+
   return <div className="pkg-mcp">
-    <PageHead
-      title="MCP"
-      blurb={mcpText("page.blurb")}
-    />
+    <PageHead blurb={mcpText("page.blurb")} />
     <section className="pkg-mcp-hero" aria-label={mcpText("page.heroAria")}>
       <div
         className="pkg-mcp-scope"
@@ -1444,33 +1469,12 @@ export default function McpPage({ host }: { host?: McpCatalogHost } = {}) {
       )}
     </div>}
 
-    {nativeRows.length > 0 && <Section
-      title={mcpText("native.title")}
-      itemId="mcp.native"
-      hint={mcpText("native.hint")}
-    >
-      <ul className="pkg-mcp-native-list">
-        {nativeGroups.map((group) => (
-          <li key={group.harnessId} className="pkg-mcp-native-row ui-meta">
-            <span className="pkg-mcp-native-name">{harnessDisplayName(group.harnessId)}</span>
-            <span className="pkg-mcp-native-states">
-              {group.rows.map((row) => (
-                <span key={row.status} className="pkg-mcp-native-state" data-status={row.status}>
-                  <Badge tone={nativeTone(row.status)} dot>{nativeStatusLabel(row.status)}</Badge>
-                  <span>
-                    {mcpText("native.row", { count: row.count, label: row.label })}
-                    {row.reason ? <span className="pkg-mcp-native-reason"> — {row.reason}</span> : null}
-                  </span>
-                </span>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </Section>}
-
     {canManage && <p className="pkg-mcp-footnote">
       {mcpText("page.footnote")}
     </p>}
+
+    {nativeRows.length > 0 && (nativeFailed
+      ? nativeSection
+      : <AdvancedSettings labels={[mcpText("native.title")]} items={["mcp.native"]}>{nativeSection}</AdvancedSettings>)}
   </div>;
 }

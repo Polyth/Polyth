@@ -322,6 +322,7 @@ test("an account with two model groups shows both and can leave one out", async 
   assert.equal(has(container, "Third-party models"), true);
   const sentences = [...container.querySelectorAll(".limit-windows-next")].map((node) => node.getAttribute("data-attention"));
   assert.deepEqual(sentences, [null, "true"]);
+  await click(buttons(container).find((button) => button.classList.contains("settings-fold-toggle") && button.textContent?.includes(copy.meters)));
   const toggle = container.querySelector('.limit-windows-meter-toggles [role="switch"], .limit-windows-meter-toggles input') as HTMLElement | null;
   assert.ok(toggle);
   await act(async () => { toggle!.click(); });

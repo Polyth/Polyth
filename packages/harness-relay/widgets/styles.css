@@ -23,30 +23,7 @@
 .pkg-harnesses-relay-route > li[data-state="now"] > .pkg-harnesses-relay-stop { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--accent-text); font-weight: 600; }
 .pkg-harnesses-relay-route > li[data-state="exhausted"] > .pkg-harnesses-relay-stop { background: var(--amber-wash); color: var(--amber-on-wash); }
 .pkg-harnesses-relay-route > li[data-state="skipped"] > .pkg-harnesses-relay-stop { background: transparent; box-shadow: inset 0 0 0 1px var(--border-soft); color: var(--muted); }
-/* Less frequent options fold into the card's foot. */
-.pkg-harnesses-relay-options { margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-3)); border-block-start: 1px solid var(--border-soft); }
-.pkg-harnesses-relay-options > summary { display: flex; align-items: center; gap: var(--space-3); min-height: max(var(--control-h-sm), var(--hit-min)); padding-inline: var(--space-4); cursor: pointer; list-style: none; font-size: var(--font-label); font-weight: 500; transition: background-color var(--motion-fast) var(--motion-ease); }
-.pkg-harnesses-relay-options > summary::-webkit-details-marker { display: none; }
-.pkg-harnesses-relay-options > summary > small { min-width: 0; margin-inline-start: auto; overflow: hidden; color: var(--muted); font-size: var(--font-meta); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.pkg-harnesses-relay-options > summary::after { content: "›"; flex: none; color: var(--faint); font-weight: 400; transition: transform var(--motion-fast) var(--motion-ease); }
-.pkg-harnesses-relay-options[open] > summary::after { transform: rotate(90deg); }
-.pkg-harnesses-relay-options > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-@media (hover: hover) {
-  .pkg-harnesses-relay-options > summary:hover { background: var(--surface-overlay); }
-}
-/* One label column for every option, so the controls line up. */
-.pkg-harnesses-relay-options-body { display: grid; grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr); gap: var(--space-4) var(--space-4); padding: var(--space-2) var(--space-4) var(--space-4); }
-.pkg-harnesses-relay-options-body > * { grid-column: 1 / -1; }
-.pkg-harnesses-relay-control { display: grid; grid-template-columns: subgrid; align-items: center; gap: var(--space-1) var(--space-4); }
-.pkg-harnesses-relay-control > :is(.seg, .ui-switch, .switch) { justify-self: start; }
-.pkg-harnesses-relay-control > .pkg-harnesses-accounts-help { grid-column: 2; }
-.pkg-harnesses-relay-label { font-size: var(--font-label); font-weight: 500; }
-.pkg-harnesses-relay-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding-block-start: var(--space-3); border-block-start: 1px solid var(--border-soft); }
-@container pkg-harnesses-relay (max-width: 520px) {
-  .pkg-harnesses-relay-options-body { grid-template-columns: minmax(0, 1fr); }
-  .pkg-harnesses-relay-control > .pkg-harnesses-accounts-help { grid-column: 1; }
-  .pkg-harnesses-relay-options > summary > small { display: none; }
-}
+.pkg-harnesses-relay-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); padding-block: var(--space-2); }
 
 /* Row parts: order handle, place badge and limit reading. */
 .pkg-harnesses-relay-lead { display: inline-flex; flex: none; align-items: center; inline-size: calc(var(--space-5) + 1.25rem); }

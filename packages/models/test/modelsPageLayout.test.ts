@@ -114,9 +114,9 @@ test("empty OpenCode catalog shows a compact notice under Add provider, not a ba
     assert.match(page.container.textContent ?? "", /No providers yet/);
     assert.match(page.container.textContent ?? "", /Add provider/);
     const list = page.container.querySelector(".provider-list");
-    const org = page.container.querySelector(".provider-org-login-wrap");
+    const org = page.container.querySelector(".settings-fold");
     assert.ok(list && org && list.compareDocumentPosition(org) & Node.DOCUMENT_POSITION_FOLLOWING);
-    assert.equal(page.container.querySelector(".provider-org-login-wrap[open]"), null);
+    assert.equal(page.container.querySelector(".settings-fold[data-open]"), null);
   } finally {
     await page.unmount();
   }

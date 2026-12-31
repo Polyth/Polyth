@@ -101,7 +101,7 @@ test("the built-in app signs in with one button and keeps the own client under A
   assert.deepEqual(posted.at(-1), { capabilities: BUILTIN, owner: "person" });
   await view.click("Cancel");
 
-  await view.click("Show");
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
   assert.match(view.container.textContent ?? "", /Google app.*Polyth/);
   assert.ok(view.button("Use your own Google app"), "the own client is an Advanced action");
 });
@@ -224,7 +224,7 @@ test("the account switch and the agent policy save themselves with a revision; a
     state.accounts = [{ ...account, enabled: body.enabled as boolean, revision: account.revision + 1 }];
     return json(state.accounts[0]);
   });
-  await view.click("Show");
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
   assert.equal(reads, 1, "a row never reads on its own");
   const toggle = (label: RegExp) => [...view.container.querySelectorAll('[role="switch"]')]
     .find((item) => label.test(item.getAttribute("aria-label") ?? "")) as HTMLButtonElement;

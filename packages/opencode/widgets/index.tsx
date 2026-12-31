@@ -7,7 +7,7 @@ import { readHarnessSnapshots } from "@polyth/models/runtime-catalog";
 import ModelPicker from "@polyth/models/model-picker";
 import { setAgents, useStore } from "../../../apps/web/src/store.ts";
 import { Button, Dialog, Notice, Select, Textarea } from "../../../apps/web/src/components/ui/index.ts";
-import { EmptyState, ReadonlyRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, EmptyState, Fold, ItemList, ItemRow, PackageGlyph, ReadonlyRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import OpenCodeWarmSettings from "./OpenCodeWarmSettings.tsx";
 
@@ -61,7 +61,7 @@ function OpenCodeRoleEditor({ role, onClose }: { role: AgentDescriptor; onClose:
         </div>
       )}
       <label>{tr("opencode.roles.systemPrompt")}<Textarea rows={12} value={prompt} onChange={(event) => setPrompt(event.target.value)} /></label>
-      <details><summary>{tr("opencode.roles.nativeOptions")}</summary><p>{tr("opencode.roles.nativeOptionsHint")}</p></details>
+      <Fold title={tr("opencode.roles.nativeOptions")}><p>{tr("opencode.roles.nativeOptionsHint")}</p></Fold>
       {error && <Notice tone="error" role="alert">{error}</Notice>}
     </div>
   </Dialog>;
@@ -80,13 +80,16 @@ function OpenCodeRoles() {
     : "";
   return <div className="pkg-opencode-sections">
     <Section title={tr("opencode.roles.sectionTitle")} hint={tr("opencode.roles.sectionHint")}>
-      {agents.length > 0 ? <div className="pkg-opencode-role-list">
-        {agents.map((agent) => <article key={agent.name} className="pkg-opencode-role">
-          <div><strong>{roleDisplayName(agent.name)}</strong><small>{modelName(agent.model) ? tr("opencode.roles.modelLine", { model: modelName(agent.model) }) : tr("opencode.roles.conversationModel")}</small></div>
-          <p>{agent.description || tr("opencode.roles.executionRole")}</p>
-          <Button size="sm" variant="quiet" aria-label={tr("opencode.roles.editAria", { role: roleDisplayName(agent.name) })} onClick={() => setEditing(agent)}>{tr("opencode.roles.edit")}</Button>
-        </article>)}
-      </div> : <EmptyState compact icon="assist" title={tr("opencode.roles.emptyTitle")} body={tr("opencode.roles.emptyBody")} />}
+      {agents.length > 0 ? <ItemList label={tr("opencode.roles.sectionTitle")}>
+        {agents.map((agent) => <ItemRow
+          key={agent.name}
+          icon={<PackageGlyph icon="assist" size={18} />}
+          title={roleDisplayName(agent.name)}
+          meta={modelName(agent.model) ? tr("opencode.roles.modelLine", { model: modelName(agent.model) }) : tr("opencode.roles.conversationModel")}
+          description={agent.description || tr("opencode.roles.executionRole")}
+          trailing={<Button size="sm" variant="quiet" aria-label={tr("opencode.roles.editAria", { role: roleDisplayName(agent.name) })} onClick={() => setEditing(agent)}>{tr("opencode.roles.edit")}</Button>}
+        />)}
+      </ItemList> : <EmptyState compact icon="assist" title={tr("opencode.roles.emptyTitle")} body={tr("opencode.roles.emptyBody")} />}
     </Section>
     {editing && <OpenCodeRoleEditor role={editing} onClose={() => setEditing(undefined)} />}
   </div>;
@@ -137,7 +140,9 @@ function OpenCodeRuntime({ snapshot, refreshCatalog }: { snapshot?: HarnessSnaps
       {snapshot?.identity.version && <ReadonlyRow label={tr("opencode.runtime.version")} value={snapshot.identity.version} mono />}
       <ReadonlyRow label={tr("opencode.runtime.runsOn")} value={snapshot?.context.remote ? tr("opencode.runtime.remoteHost") : tr("opencode.runtime.thisMachine")} />
     </Section>
-    <OpenCodeWarmSettings key={spaceId} />
+    <AdvancedSettings labels={[tr("opencode.warm.keepReady"), tr("opencode.warm.idleTime"), tr("opencode.warm.mostReady")]} items={["opencode.runtime-policy"]}>
+      <OpenCodeWarmSettings key={spaceId} />
+    </AdvancedSettings>
   </div>;
 }
 
@@ -182,7 +187,7 @@ export default defineWebPackage((host) => {
       // These sections remain package-owned contributions. Harnesses is the
       // sole composer and selects one section at a time.
       host.slots.register({ id: "opencode.roles", slot: "settings.harness.detail", order: 20, meta: { harnessId: "opencode", sectionId: "roles", label: tr("opencode.slots.roles") }, render: (context) => context.harnessId === "opencode" && context.sectionId === "roles" ? <OpenCodeRoles /> : null }),
-      host.slots.register({ id: "opencode.runtime", slot: "settings.harness.detail", order: 80, meta: { harnessId: "opencode", sectionId: "runtime", label: tr("opencode.slots.runtime"), handlesPendingChanges: true }, render: (context) => context.harnessId === "opencode" && context.sectionId === "runtime" ? <OpenCodeRuntime snapshot={context.snapshot as HarnessSnapshot | undefined} refreshCatalog={() => refreshOpenCodeSnapshot(context.projectId as string | null | undefined)} /> : null }),
+      host.slots.register({ id: "opencode.runtime", slot: "settings.harness.detail", order: 80, meta: { harnessId: "opencode", sectionId: "runtime", label: tr("opencode.slots.runtime"), handlesPendingChanges: true, items: ["opencode.runtime-policy"] }, render: (context) => context.harnessId === "opencode" && context.sectionId === "runtime" ? <OpenCodeRuntime snapshot={context.snapshot as HarnessSnapshot | undefined} refreshCatalog={() => refreshOpenCodeSnapshot(context.projectId as string | null | undefined)} /> : null }),
     ];
     return () => off.toReversed().forEach((dispose) => dispose());
   };

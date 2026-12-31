@@ -15,7 +15,7 @@ export default function ModelPrivacySettings(): ReactNode {
   const date = formatCheckedDate(POLICY_MANIFEST.checkedAt, locale);
   return (
     <div className="model-privacy-settings">
-      <PageHead title={text.page} blurb={text.blurb} />
+      <PageHead blurb={text.blurb} />
       <Section title={text.marksSection} itemId="model-privacy.marks">
         <Row label={text.all} hint={text.allHint}>
           <Toggle on={prefs.showAll} onChange={(showAll) => updateModelPrivacyPrefs({ showAll })} label={text.all} />
@@ -24,8 +24,7 @@ export default function ModelPrivacySettings(): ReactNode {
           <Toggle on={prefs.composerChip} onChange={(composerChip) => updateModelPrivacyPrefs({ composerChip })} label={text.chip} />
         </Row>
       </Section>
-      <Section title={text.sourceSection} itemId="model-privacy.source">
-        <p className="model-privacy-source-hint">{fill(text.sourceHint, { date })}</p>
+      <Section title={text.sourceSection} hint={fill(text.sourceHint, { date })} itemId="model-privacy.source">
         <ul className="model-privacy-sources">
           {Object.entries(POLICY_MANIFEST.sources).map(([id, source]) => (
             <li key={id}>

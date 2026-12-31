@@ -21,7 +21,7 @@
   font-size: var(--font-meta);
 }
 
-.pkg-hotkeys .set-row.hotkey-row .set-row-control {
+.pkg-hotkeys .set-row .set-row-control {
   min-width: 9rem;
   justify-content: flex-end;
 }
@@ -74,12 +74,12 @@
 }
 
 @container hotkeys-settings (max-width: 480px) {
-  .pkg-hotkeys .set-row.hotkey-row {
+  .pkg-hotkeys .set-row {
     flex-direction: row;
     align-items: center;
   }
 
-  .pkg-hotkeys .set-row.hotkey-row .set-row-control {
+  .pkg-hotkeys .set-row .set-row-control {
     width: auto;
     min-width: 0;
     justify-content: flex-end;

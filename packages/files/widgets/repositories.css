@@ -5,13 +5,6 @@
   min-width: 0;
 }
 
-.files-repositories-intro,
-.files-repositories-status {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
-
 .files-repositories-list {
   display: flex;
   flex-direction: column;
@@ -49,8 +42,7 @@
 }
 
 
-.files-repository-actions,
-.files-repositories-add {
+.files-repository-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -59,18 +51,6 @@
 
 .files-repository-actions .ui-input {
   width: min(14rem, 30vw);
-}
-
-.files-repositories-add {
-  align-items: stretch;
-}
-
-.files-repositories-add .ui-input:first-child {
-  flex: 1 1 16rem;
-}
-
-.files-repositories-add .ui-input:nth-child(2) {
-  flex: 0 1 12rem;
 }
 
 @container feature-panel (max-width: 700px) {
@@ -89,5 +69,4 @@
 .files-repositories-discovery { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); }
 .files-repositories-discovery label { display: flex; gap: var(--space-2); align-items: center; min-height: var(--tap); }
 .files-repositories-discovery small { display: block; color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
-.files-repositories-recent { display: flex; flex-direction: column; }
-.files-repositories-recent .ui-button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.files-repositories-recent { display: grid; justify-items: start; }

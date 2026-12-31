@@ -6,6 +6,7 @@ import {
   defineSettingsDocument,
   DisclosureRow,
   EmptyState,
+  AdvancedSettings,
   ErrorState,
   ItemList,
   PageHead,
@@ -126,18 +127,18 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
 
   if (doc.phase === "error" || reportError) {
     return (
-      <section className="context-settings">
+      <>
         <PageHead blurb={t.pageBlurb} />
         <ErrorState title={t.unavailable} error={doc.loadFailure ?? reportError} onRetry={doc.reload} />
-      </section>
+      </>
     );
   }
   if (!draft || !policy || !report) {
     return (
-      <section className="context-settings">
+      <>
         <PageHead blurb={t.pageBlurb} />
         <EmptyState title={t.loading} busy />
-      </section>
+      </>
     );
   }
 
@@ -180,60 +181,55 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
   });
 
   return (
-    <section className="context-settings">
+    <>
       <PageHead blurb={t.pageBlurb} />
       {!canManage ? <p className="context-settings__note ui-meta" role="note">{t.readOnly}</p> : null}
 
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
       <Section title={t.sectionScope} hint={t.scopeHint} itemId="prompt-context.profiles">
         <Row label={t.spaceProfile}>
-          <div className="context-settings__actions">
-            <Select
-              label={t.spaceProfile}
-              value={policy.assignments.space}
-              disabled={!canManage}
-              onChange={(space: string) => save({ ...policy, assignments: { ...policy.assignments, space } })}
-              options={profileOptions}
-            />
-          </div>
+          <Select
+            label={t.spaceProfile}
+            value={policy.assignments.space}
+            disabled={!canManage}
+            onChange={(space: string) => save({ ...policy, assignments: { ...policy.assignments, space } })}
+            options={profileOptions}
+          />
         </Row>
         <Row label={t.project}>
-          <div className="context-settings__actions">
+          <Select
+            label={t.project}
+            searchable
+            value={projectId}
+            onChange={(value: string) => { setProjectId(value); setEditId(null); }}
+            options={[{ value: "", label: t.anyProject }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
+          />
+          {projectId ? (
             <Select
-              label={t.project}
-              searchable
-              value={projectId}
-              onChange={(value: string) => { setProjectId(value); setEditId(null); }}
-              options={[{ value: "", label: t.anyProject }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}
+              label={t.projectProfile}
+              value={policy.assignments.projects[projectId] ?? ""}
+              disabled={!canManage}
+              onChange={(value: string) => save(withAssignment(policy, "projects", projectId, value))}
+              options={inheritOptions}
             />
-            {projectId ? (
-              <Select
-                label={t.projectProfile}
-                value={policy.assignments.projects[projectId] ?? ""}
-                disabled={!canManage}
-                onChange={(value: string) => save(withAssignment(policy, "projects", projectId, value))}
-                options={inheritOptions}
-              />
-            ) : null}
-          </div>
+          ) : null}
         </Row>
         <Row label={t.harness}>
-          <div className="context-settings__actions">
+          <Select
+            label={t.harness}
+            value={harnessId}
+            onChange={(value: string) => { setHarnessId(value); setEditId(null); }}
+            options={[{ value: "", label: t.anyHarness }, ...harnesses.map((row) => ({ value: row.identity.id, label: row.identity.name }))]}
+          />
+          {harnessId ? (
             <Select
-              label={t.harness}
-              value={harnessId}
-              onChange={(value: string) => { setHarnessId(value); setEditId(null); }}
-              options={[{ value: "", label: t.anyHarness }, ...harnesses.map((row) => ({ value: row.identity.id, label: row.identity.name }))]}
+              label={t.harnessProfile}
+              value={policy.assignments.harnesses[harnessId] ?? ""}
+              disabled={!canManage}
+              onChange={(value: string) => save(withAssignment(policy, "harnesses", harnessId, value))}
+              options={inheritOptions}
             />
-            {harnessId ? (
-              <Select
-                label={t.harnessProfile}
-                value={policy.assignments.harnesses[harnessId] ?? ""}
-                disabled={!canManage}
-                onChange={(value: string) => save(withAssignment(policy, "harnesses", harnessId, value))}
-                options={inheritOptions}
-              />
-            ) : null}
-          </div>
+          ) : null}
         </Row>
         <p className="context-settings__note ui-meta">{fill(t.effective, { profile: profileName(effective?.id) })}</p>
       </Section>
@@ -249,9 +245,23 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
         </Row>
       </Section>
 
-      <Section title={t.sectionProfile}>
-        <Row label={t.editing}>
-          <div className="context-settings__actions">
+      <Section title={t.sectionSize} hint={t.sizeHint}>
+        <div className="context-settings__bar" aria-hidden="true">
+          <span data-part="prompt" style={{ flexGrow: total.chars / whole }} />
+          <span data-part="demand" style={{ flexGrow: total.deferredChars / whole }} />
+          <span data-part="out" style={{ flexGrow: total.savedChars / whole }} />
+        </div>
+        <ul className="context-settings__legend ui-meta">
+          <li><span className="context-settings__swatch" data-part="prompt" aria-hidden="true" />{t.inPrompt}<strong>{tokens(t, total.chars)}</strong></li>
+          <li><span className="context-settings__swatch" data-part="demand" aria-hidden="true" />{t.onDemand}<strong>{tokens(t, total.deferredChars)}</strong></li>
+          <li><span className="context-settings__swatch" data-part="out" aria-hidden="true" />{t.keptOut}<strong>{tokens(t, total.savedChars)}</strong></li>
+        </ul>
+        <ClaudeConnectorsRow host={host} />
+      </Section>
+
+      <AdvancedSettings labels={[t.sectionProfile, t.sectionSources]} items={["prompt-context.sources"]}>
+        <Section title={t.sectionProfile}>
+          <Row label={t.editing}>
             <Select
               label={t.editing}
               value={edited?.id ?? FULL_PROFILE_ID}
@@ -270,100 +280,85 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
                 {t.deleteProfile}
               </Button>
             ) : null}
-          </div>
-        </Row>
-        {edited ? (
-          <Row label={t.name}>
-            <TextInput
-              uiSize="sm"
-              aria-label={t.name}
-              value={edited.name}
-              maxLength={60}
-              disabled={!canManage}
-              onChange={(event: { target: { value: string } }) =>
-                doc.set({ profiles: replaceProfile(policy, { ...edited, name: event.target.value }).profiles }, { typing: true })}
-              onBlur={() => doc.flush()}
-            />
           </Row>
-        ) : (
-          <p className="context-settings__note ui-meta">
-            {policy.profiles.length >= MAX_PROFILES ? fill(t.profileLimit, { max: MAX_PROFILES }) : t.fullNote}
-          </p>
-        )}
-        <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-      </Section>
+          {edited ? (
+            <Row label={t.name}>
+              <TextInput
+                uiSize="sm"
+                aria-label={t.name}
+                value={edited.name}
+                maxLength={60}
+                disabled={!canManage}
+                onChange={(event: { target: { value: string } }) =>
+                  doc.set({ profiles: replaceProfile(policy, { ...edited, name: event.target.value }).profiles }, { typing: true })}
+                onBlur={() => doc.flush()}
+              />
+            </Row>
+          ) : (
+            <p className="context-settings__note ui-meta">
+              {policy.profiles.length >= MAX_PROFILES ? fill(t.profileLimit, { max: MAX_PROFILES }) : t.fullNote}
+            </p>
+          )}
+        </Section>
 
-      <Section title={t.sectionSize} hint={t.sizeHint}>
-        <div className="context-settings__bar" aria-hidden="true">
-          <span data-part="prompt" style={{ flexGrow: total.chars / whole }} />
-          <span data-part="demand" style={{ flexGrow: total.deferredChars / whole }} />
-          <span data-part="out" style={{ flexGrow: total.savedChars / whole }} />
-        </div>
-        <ul className="context-settings__legend ui-meta">
-          <li><span className="context-settings__swatch" data-part="prompt" aria-hidden="true" />{t.inPrompt}<strong>{tokens(t, total.chars)}</strong></li>
-          <li><span className="context-settings__swatch" data-part="demand" aria-hidden="true" />{t.onDemand}<strong>{tokens(t, total.deferredChars)}</strong></li>
-          <li><span className="context-settings__swatch" data-part="out" aria-hidden="true" />{t.keptOut}<strong>{tokens(t, total.savedChars)}</strong></li>
-        </ul>
-        <ClaudeConnectorsRow host={host} />
-      </Section>
-
-      <Section title={t.sectionSources} hint={t.sourcesHint} itemId="prompt-context.sources">
-        <ItemList label={t.sectionSources}>
-          {groups.map((group) => {
-            const name = ownerName(group.owner, t);
-            const changeable = canManage && edited !== undefined && !group.locked;
-            return (
-              <DisclosureRow
-                key={group.owner}
-                rowId={`context.owner.${group.owner}`}
-                label={name}
-                value={(
-                  <span className="context-settings__group-value">
-                    {tokens(t, group.chars)} · {group.locked ? t.locked : stateLabel(group.state)}
-                  </span>
-                )}
-                open={open.has(group.owner)}
-                onToggle={() => toggle(group.owner)}
-              >
-                {!group.locked && group.views.length > 1 ? (
-                  <Row label={fill(t.allOf, { owner: name })} hint={fill(t.sourceCount, { count: group.views.length })}>
-                    <Seg
-                      label={fill(t.allOf, { owner: name })}
-                      value={group.state === "mixed" ? "on" : group.state}
-                      disabled={!changeable}
-                      options={stateOptions(group.lazy)}
-                      onChange={(state) => edited && save(replaceProfile(policy, withOwnerRule(edited, group.owner, report.sources, state)))}
-                    />
-                  </Row>
-                ) : null}
-                {group.views.map(({ source, state, cost }) => {
-                  const size = [
-                    t[KIND_LABEL[source.kind]],
-                    tokens(t, state === "off" ? cost.savedChars : cost.chars),
-                    ...(cost.deferredChars ? [`${t.onDemand.toLowerCase()} ${tokens(t, cost.deferredChars)}`] : []),
-                    ...(source.locked ? [source.kind === "mcp-server" ? t.mcpHint : t.lockedHint] : []),
-                  ].join(" · ");
-                  return (
-                    <Row key={source.id} label={source.title} hint={size} disabled={state === "off"}>
-                      {source.locked ? (
-                        <span className="ui-meta">{t.locked}</span>
-                      ) : (
-                        <Seg
-                          label={source.title}
-                          value={state}
-                          disabled={!changeable}
-                          options={stateOptions(source.lazy)}
-                          onChange={(next) => edited && save(replaceProfile(policy, withSourceRule(edited, source, next)))}
-                        />
-                      )}
+        <Section title={t.sectionSources} hint={t.sourcesHint} itemId="prompt-context.sources">
+          <ItemList label={t.sectionSources}>
+            {groups.map((group) => {
+              const name = ownerName(group.owner, t);
+              const changeable = canManage && edited !== undefined && !group.locked;
+              return (
+                <DisclosureRow
+                  key={group.owner}
+                  rowId={`context.owner.${group.owner}`}
+                  label={name}
+                  value={(
+                    <span className="context-settings__group-value">
+                      {tokens(t, group.chars)} · {group.locked ? t.locked : stateLabel(group.state)}
+                    </span>
+                  )}
+                  open={open.has(group.owner)}
+                  onToggle={() => toggle(group.owner)}
+                >
+                  {!group.locked && group.views.length > 1 ? (
+                    <Row label={fill(t.allOf, { owner: name })} hint={fill(t.sourceCount, { count: group.views.length })}>
+                      <Seg
+                        label={fill(t.allOf, { owner: name })}
+                        value={group.state === "mixed" ? "on" : group.state}
+                        disabled={!changeable}
+                        options={stateOptions(group.lazy)}
+                        onChange={(state) => edited && save(replaceProfile(policy, withOwnerRule(edited, group.owner, report.sources, state)))}
+                      />
                     </Row>
-                  );
-                })}
-              </DisclosureRow>
-            );
-          })}
-        </ItemList>
-      </Section>
-    </section>
+                  ) : null}
+                  {group.views.map(({ source, state, cost }) => {
+                    const size = [
+                      t[KIND_LABEL[source.kind]],
+                      tokens(t, state === "off" ? cost.savedChars : cost.chars),
+                      ...(cost.deferredChars ? [`${t.onDemand.toLowerCase()} ${tokens(t, cost.deferredChars)}`] : []),
+                      ...(source.locked ? [source.kind === "mcp-server" ? t.mcpHint : t.lockedHint] : []),
+                    ].join(" · ");
+                    return (
+                      <Row key={source.id} label={source.title} hint={size} disabled={state === "off"}>
+                        {source.locked ? (
+                          <span className="ui-meta">{t.locked}</span>
+                        ) : (
+                          <Seg
+                            label={source.title}
+                            value={state}
+                            disabled={!changeable}
+                            options={stateOptions(source.lazy)}
+                            onChange={(next) => edited && save(replaceProfile(policy, withSourceRule(edited, source, next)))}
+                          />
+                        )}
+                      </Row>
+                    );
+                  })}
+                </DisclosureRow>
+              );
+            })}
+          </ItemList>
+        </Section>
+      </AdvancedSettings>
+    </>
   );
 }

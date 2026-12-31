@@ -8,6 +8,9 @@
   pointer-events: none;
 }
 
+/* A window or a sheet covers what the marks point at. */
+html[data-modal-surface="open"] .guide-badges { display: none; }
+
 .guide-badge {
   position: absolute;
   translate: -50% -50%;

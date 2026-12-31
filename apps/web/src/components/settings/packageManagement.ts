@@ -15,6 +15,8 @@ const CATEGORY_ORDER: readonly string[] = [
   "workspace", "engineering", "research", "operations", "finance", "wellbeing", "home", "system", OTHER_PACKAGE_CATEGORY,
 ];
 
+const ADVANCED_CATEGORIES: ReadonlySet<string> = new Set(["system", OTHER_PACKAGE_CATEGORY]);
+
 export interface PackageEntry {
   descriptor: PackageDescriptorDto;
   /** Localized display name and description. */
@@ -89,6 +91,32 @@ export function filterPackages(entries: readonly PackageEntry[], filter: Package
     .sort(byName);
 }
 
+const categoryRank = (id: string): number => {
+  const index = CATEGORY_ORDER.indexOf(id);
+  return index < 0 ? CATEGORY_ORDER.length - 1 : index;
+};
+
+/** The categories present in the data, in facet order. */
+const categoriesOf = (entries: readonly PackageEntry[]): string[] =>
+  [...new Set(entries.map((entry) => entry.category))]
+    .sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b));
+
+interface PackageGroup {
+  category: string;
+  /** Engines, judges and the app's own plumbing: most people never touch them. */
+  advanced: boolean;
+  entries: PackageEntry[];
+}
+
+/** The list by purpose, for a page nobody has searched or filtered yet. */
+export function packagesByPurpose(entries: readonly PackageEntry[]): PackageGroup[] {
+  return categoriesOf(entries).map((category) => ({
+    category,
+    advanced: ADVANCED_CATEGORIES.has(category),
+    entries: entries.filter((entry) => entry.category === category),
+  }));
+}
+
 /** Faceted counts: each facet counts what selecting it would show while the
  *  other filters stay as they are. Categories come from the data only. */
 export function packageFacets(entries: readonly PackageEntry[], filter: PackageFilter): PackageFacets {
@@ -100,13 +128,7 @@ export function packageFacets(entries: readonly PackageEntry[], filter: PackageF
     enabled: inCategory.filter((entry) => matchesStatus(entry.descriptor, "enabled")).length,
     disabled: inCategory.filter((entry) => matchesStatus(entry.descriptor, "disabled")).length,
   };
-  const present = new Set(entries.map((entry) => entry.category));
-  const rank = (id: string): number => {
-    const index = CATEGORY_ORDER.indexOf(id);
-    return index < 0 ? CATEGORY_ORDER.length - 1 : index;
-  };
-  const categories = [...present]
-    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const categories = categoriesOf(entries)
     .map((id) => ({
       id,
       count: searched.filter((entry) => entry.category === id && matchesStatus(entry.descriptor, filter.status)).length,

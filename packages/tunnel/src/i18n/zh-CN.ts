@@ -129,7 +129,6 @@ export const zhCN: TunnelMessages = {
   "tunnel.watch.expired": "此代码已失效。",
   "tunnel.watch.noAddress": "手表只能通过公共 HTTPS 地址独立访问服务器，而此服务器没有。它仍可通过已配对的 iPhone 使用。",
 
-  "tunnel.advanced.summary": "高级",
   "tunnel.advanced.refreshStatus": "刷新状态",
   "tunnel.advanced.fingerprint": "指纹",
   "tunnel.advanced.fingerprintHint": "与配对后设备上显示的指纹一致。",

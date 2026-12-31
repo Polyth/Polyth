@@ -6,8 +6,9 @@ import {
 } from "../../cliAccess.ts";
 import { getLocale, tr } from "../../i18n/index.ts";
 import { activeSpace, useSpaces } from "../../spaces.ts";
-import { Badge, Button, Notice, Switch, TextInput, VisuallyHidden, confirmAlert } from "../ui/index.ts";
-import { EmptyState, FormField, PageHead, Row, Section, Seg } from "./parts.tsx";
+import { Badge, Button, Icon, Notice, Switch, TextInput, confirmAlert } from "../ui/index.ts";
+import { KeyIcon, ServerIcon, TerminalIcon } from "../ui/icons.ts";
+import { AdvancedSettings, ChoiceList, EmptyState, FormField, ItemList, ItemRow, PageHead, Row, Section, Seg } from "./parts.tsx";
 import { isReauthCancelled, useOwnerReauth } from "./ownerReauth.tsx";
 import { accountErrorText } from "./usersModel.ts";
 import "./CommandLinePage.css";
@@ -21,10 +22,10 @@ const EXPIRY_OPTIONS: Array<[string, number | null, string]> = [
   ["never", null, tr("settings.commandline.expiryNever")],
 ];
 
-const TRUST_OPTIONS: Array<[CliTrustMode, string, string]> = [
-  ["off", tr("settings.commandline.trustOff"), tr("settings.commandline.trustOffHint")],
-  ["loopback", tr("settings.commandline.trustLoopback"), tr("settings.commandline.trustLoopbackHint")],
-  ["private-network", tr("settings.commandline.trustPrivate"), tr("settings.commandline.trustPrivateHint")],
+const TRUST_OPTIONS: Array<{ value: CliTrustMode; label: string; hint: string }> = [
+  { value: "off", label: tr("settings.commandline.trustOff"), hint: tr("settings.commandline.trustOffHint") },
+  { value: "loopback", label: tr("settings.commandline.trustLoopback"), hint: tr("settings.commandline.trustLoopbackHint") },
+  { value: "private-network", label: tr("settings.commandline.trustPrivate"), hint: tr("settings.commandline.trustPrivateHint") },
 ];
 
 const accessText = (level: "read" | "control"): string =>
@@ -87,9 +88,23 @@ export default function CommandLinePage() {
         ? <Notice tone="info">{tr("settings.commandline.manageInBrowser")}</Notice>
         : <DeviceConfirm withReauth={withReauth} onDone={refresh} />}
       <TokenList tokens={state.tokens} readOnly={state.readOnly} onChanged={refresh} />
-      {!state.readOnly && <CreateToken state={state} withReauth={withReauth} onCreated={refresh} />}
-      {state.canManageTrust && <TrustMode state={state} withReauth={withReauth} onChanged={refresh} />}
       <GetCli />
+      {(!state.readOnly || state.canManageTrust) && (
+        <AdvancedSettings
+          labels={[
+            ...(state.readOnly ? [] : [tr("settings.commandline.createTitle")]),
+            // An open door says so even while the group is closed.
+            ...(state.canManageTrust
+              ? [state.trust.mode === "off"
+                  ? tr("settings.commandline.trustTitle")
+                  : `${tr("settings.commandline.trustTitle")}: ${TRUST_OPTIONS.find((option) => option.value === state.trust.mode)?.label ?? state.trust.mode}`]
+              : []),
+          ]}
+        >
+          {!state.readOnly && <CreateToken state={state} withReauth={withReauth} onCreated={refresh} />}
+          {state.canManageTrust && <TrustMode state={state} withReauth={withReauth} onChanged={refresh} />}
+        </AdvancedSettings>
+      )}
       {prompt}
     </div>
   );
@@ -228,41 +243,41 @@ function TokenList({ tokens, readOnly, onChanged }: { tokens: CliTokenSummary[];
       {tokens.length === 0 ? (
         <EmptyState compact icon="terminal" title={tr("settings.commandline.empty")} body={tr("settings.commandline.emptyBody")} />
       ) : (
-        <ul className="cli-tokens">
+        <ItemList label={tr("settings.commandline.listTitle")}>
           {tokens.map((token) => (
-            <li key={token.id} className="cli-token">
-              <div className="cli-token-head">
-                <strong className="cli-token-name">{token.label}</strong>
+            <ItemRow
+              key={token.id}
+              icon={<Icon icon={token.kind === "device" ? TerminalIcon : token.kind === "joined-server" ? ServerIcon : KeyIcon} size="sm" />}
+              title={token.label}
+              meta={(
                 <Badge tone={token.kind === "automation" ? "neutral" : "info"}>
                   {token.kind === "device" ? tr("settings.commandline.kindTerminal")
                     : token.kind === "joined-server" ? tr("settings.commandline.kindJoinedServer")
                     : tr("settings.commandline.kindAutomation")}
                 </Badge>
-                {!readOnly && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="cli-token-revoke"
-                    busy={busyId === token.id}
-                    disabled={busyId !== null}
-                    onClick={() => void revoke(token)}
-                  >
-                    {tr("settings.commandline.revoke")}
-                  </Button>
-                )}
-              </div>
-              <dl className="cli-facts">
-                <dt>{tr("settings.commandline.access")}</dt><dd>{accessText(accessLevel(token.grants))}</dd>
-                {token.spaceId && (<><dt>{tr("settings.commandline.space")}</dt><dd>{spaceName(token.spaceId)}</dd></>)}
-                <dt>{tr("settings.commandline.created")}</dt><dd>{when(token.createdAt)}</dd>
-                <dt>{tr("settings.commandline.lastUsed")}</dt>
-                <dd>{token.lastUsedAt === null ? tr("settings.commandline.never") : when(token.lastUsedAt)}</dd>
-                <dt>{tr("settings.commandline.expires")}</dt>
-                <dd>{token.expiresAt === null ? tr("settings.commandline.never") : when(token.expiresAt)}</dd>
-              </dl>
-            </li>
+              )}
+              description={[
+                accessText(accessLevel(token.grants)),
+                ...(token.spaceId ? [spaceName(token.spaceId)] : []),
+                `${tr("settings.commandline.lastUsed")}: ${token.lastUsedAt === null ? tr("settings.commandline.never") : when(token.lastUsedAt)}`,
+                `${tr("settings.commandline.expires")}: ${token.expiresAt === null ? tr("settings.commandline.never") : when(token.expiresAt)}`,
+                `${tr("settings.commandline.created")}: ${when(token.createdAt)}`,
+              ].join(" · ")}
+              trailing={!readOnly && (
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  className="cli-token-revoke"
+                  busy={busyId === token.id}
+                  disabled={busyId !== null}
+                  onClick={() => void revoke(token)}
+                >
+                  {tr("settings.commandline.revoke")}
+                </Button>
+              )}
+            />
           ))}
-        </ul>
+        </ItemList>
       )}
     </Section>
   );
@@ -338,7 +353,6 @@ function CreateToken({ state, withReauth, onCreated }: { state: CliAccessState; 
             <TextInput value={label} maxLength={80} onChange={(event) => setLabel(event.target.value)} />
           </FormField>
           <Row
-            layout="stacked"
             label={tr("settings.commandline.access")}
             hint={profile === "control" || (levels.control?.length ?? 0) === 0 ? tr("settings.commandline.profileControlHint") : tr("settings.commandline.profileReadHint")}
           >
@@ -349,7 +363,7 @@ function CreateToken({ state, withReauth, onCreated }: { state: CliAccessState; 
               onChange={setProfile}
             />
           </Row>
-          <Row layout="stacked" label={tr("settings.commandline.expiryLabel")}>
+          <Row label={tr("settings.commandline.expiryLabel")}>
             <Seg<string>
               label={tr("settings.commandline.expiryLabel")}
               value={expiry}
@@ -399,18 +413,13 @@ function TrustMode({ state, withReauth, onChanged }: { state: CliAccessState; wi
   return (
     <Section title={tr("settings.commandline.trustTitle")} hint={tr("settings.commandline.trustHint")}>
       <Notice tone="warning">{tr("settings.commandline.trustCaution")}</Notice>
-      <fieldset className="cli-trust" disabled={busy}>
-        <legend><VisuallyHidden>{tr("settings.commandline.trustTitle")}</VisuallyHidden></legend>
-        {TRUST_OPTIONS.map(([id, text, hint]) => (
-          <label key={id} className={`cli-trust-option${mode === id ? " is-selected" : ""}`}>
-            <input type="radio" name="cli-trust-mode" value={id} checked={mode === id} onChange={() => void change(id)} />
-            <span className="cli-trust-text">
-              <span className="cli-trust-label">{text}</span>
-              <span className="cli-trust-hint">{hint}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <ChoiceList<CliTrustMode>
+        label={tr("settings.commandline.trustTitle")}
+        value={mode}
+        options={TRUST_OPTIONS}
+        disabled={busy}
+        onChange={(next) => void change(next)}
+      />
       {error && <Notice tone="error" role="alert">{error}</Notice>}
     </Section>
   );

@@ -22,7 +22,6 @@ import type {
   PackageForkStrategy,
   JsonObject,
   McpServerDto,
-  McpTransport,
   ModelDescriptor,
   ModelRef,
   MultirunDto,
@@ -1567,14 +1566,6 @@ export const api = {
   setServerAutoUpdate: (enabled: boolean) =>
     pendingMutation(jfetch<ServerAutoUpdateDto>("/api/system/auto-update", json("PUT", { enabled }))),
   mcpList: () => jfetch<McpServerDto[]>("/api/mcp/servers").catch((): McpServerDto[] => []),
-  mcpCreate: (input: { name: string; transport: McpTransport; secrets?: Record<string, string>; enabled?: boolean }) =>
-    pendingMutation(jfetch<McpServerDto>("/api/mcp/servers", json("POST", input))),
-  mcpUpdate: (id: string, patch: { name?: string; transport?: McpTransport; secrets?: Record<string, string>; enabled?: boolean }, expectedRevision: number) =>
-    pendingMutation(jfetch<McpServerDto>(`/api/mcp/servers/${encodeURIComponent(id)}`, json("PATCH", { ...patch, expectedRevision }))),
-  mcpRemove: (id: string) => pendingMutation(jfetch<{ ok: boolean }>(`/api/mcp/servers/${encodeURIComponent(id)}`, { method: "DELETE" })),
-  mcpTest: (id: string) => jfetch<{ ok: boolean; message: string }>(`/api/mcp/servers/${encodeURIComponent(id)}/test`, json("POST", {})),
-  /** Spec-named probe — same reachability check, stores status/lastError. */
-  mcpProbe: (id: string) => jfetch<{ ok: boolean; message: string }>(`/api/mcp/servers/${encodeURIComponent(id)}/probe`, json("POST", {})),
   pluginsList: () => jfetch<InstalledPluginDto[]>("/api/plugins").catch((): InstalledPluginDto[] => []),
   pluginsInstall: (source: string, options: { fork?: { strategy: PackageForkStrategy }; autoUpdate?: boolean; expectManifestSha256?: string } = {}) =>
     jfetch<InstalledPluginDto>("/api/plugins/install", json("POST", { source, ...options })),

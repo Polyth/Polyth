@@ -192,7 +192,7 @@
 
 /* Settings: the access policy. */
 .pkg-monitoring .pkg-monitoring-policy { display: block; min-width: 0; }
-.pkg-monitoring .pkg-monitoring-policy > .pkg-monitoring-rules { margin-top: var(--space-5); }
+.pkg-monitoring .pkg-monitoring-policy > .settings-fold { margin-top: var(--space-3); }
 .pkg-monitoring .pkg-monitoring-policy .set-row.is-stacked .set-row-control { padding-block-start: var(--space-2); }
 .pkg-monitoring .pkg-monitoring-policy textarea { width: 100%; font-family: var(--mono); font-size: var(--font-code); }
 .pkg-monitoring .pkg-monitoring-found { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-block-start: var(--space-2); color: var(--text-dim); font-size: var(--font-meta); }
@@ -212,13 +212,12 @@
 .pkg-monitoring .pkg-monitoring-rules > summary { cursor: pointer; width: fit-content; border-radius: var(--radius-control); padding-block: var(--space-1); }
 .pkg-monitoring .pkg-monitoring-rules > summary:hover { color: var(--text); }
 .pkg-monitoring .pkg-monitoring-rules > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.pkg-monitoring .pkg-monitoring-rules ul { margin-block: var(--space-2) 0; padding-inline-start: var(--space-5); }
-.pkg-monitoring .pkg-monitoring-rules li { margin-block: var(--space-1); line-height: var(--font-meta-lh); }
+.pkg-monitoring .pkg-monitoring-policy > .settings-fold ul { margin-block: var(--space-2) 0; padding-inline-start: var(--space-5); }
+.pkg-monitoring .pkg-monitoring-policy > .settings-fold li { margin-block: var(--space-1); line-height: var(--font-meta-lh); }
 .pkg-monitoring.pkg-monitoring-settings { gap: var(--space-2); }
 .pkg-monitoring .pkg-monitoring-policy > .settings-section:first-child { margin-top: calc(var(--space-6) * var(--density-scale, 1)); }
 .pkg-monitoring .pkg-monitoring-value[data-warn] { color: var(--amber); }
 .pkg-monitoring .pkg-monitoring-thread-title { margin: 0 0 var(--space-1); font-weight: 600; }
-.pkg-monitoring .pkg-monitoring-watch { display: flex; align-items: center; gap: var(--space-3); }
 .pkg-monitoring .pkg-monitoring-address { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--hair); min-width: 0; }
 .pkg-monitoring .pkg-monitoring-address[data-off] .pkg-monitoring-address-main > :not(:last-child):not([role="switch"]) { opacity: .6; }
 .pkg-monitoring .pkg-monitoring-address-main { display: grid; grid-template-columns: minmax(0, 1fr) 6rem minmax(0, 1.6fr) auto auto; align-items: center; gap: var(--space-2); }
@@ -267,25 +266,11 @@
 .pkg-monitoring .pkg-monitoring-rules-head h4 { margin: 0; font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .pkg-monitoring .pkg-monitoring-rules-head span { color: var(--muted); font-size: var(--font-meta); }
 
-/* A rule group: one line closed (name, what it is set to), the full rules open. */
 .pkg-monitoring .pkg-monitoring-policy > .settings-section:first-child { margin-top: 0; }
-.pkg-monitoring .pkg-monitoring-group { border-block-start: 1px solid var(--hair); }
-.pkg-monitoring .pkg-monitoring-group:last-of-type { border-block-end: 1px solid var(--hair); }
-.pkg-monitoring .pkg-monitoring-group > summary { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: calc(var(--control-h) + var(--space-3)); padding-inline: var(--space-1); list-style: none; cursor: pointer; border-radius: var(--radius-control); }
-.pkg-monitoring .pkg-monitoring-group > summary::-webkit-details-marker { display: none; }
-.pkg-monitoring .pkg-monitoring-group > summary:hover { background: var(--surface-overlay-hover); }
-.pkg-monitoring .pkg-monitoring-group > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.pkg-monitoring .pkg-monitoring-group-title { font-weight: 600; white-space: nowrap; }
-.pkg-monitoring .pkg-monitoring-group-summary { overflow: hidden; color: var(--muted); font-size: var(--font-meta); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
-.pkg-monitoring .pkg-monitoring-group > summary .pkg-monitoring-chevron { transition: transform var(--motion-fast, 120ms) ease; }
-.pkg-monitoring .pkg-monitoring-group[open] > summary .pkg-monitoring-chevron { transform: rotate(180deg); }
-.pkg-monitoring .pkg-monitoring-group-body { padding-block-end: var(--space-4); }
 /* The group's line already names it: the section inside keeps its heading for screen readers only. */
-.pkg-monitoring .pkg-monitoring-group-body > .settings-section { margin-top: 0; }
-.pkg-monitoring .pkg-monitoring-group-body > .settings-section > .settings-section-head .settings-section-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pkg-monitoring .settings-disclosure-body > .settings-section { margin-top: 0; }
+.pkg-monitoring .settings-disclosure-body > .settings-section > .settings-section-head .settings-section-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
-  .pkg-monitoring :is(.pkg-monitoring-fleet-row, .pkg-monitoring-machine, .pkg-monitoring-group > summary .pkg-monitoring-chevron) { transition: none; }
+  .pkg-monitoring :is(.pkg-monitoring-fleet-row, .pkg-monitoring-machine) { transition: none; }
 }
-/* The row above (Show in this project) already draws the line. */
-.pkg-monitoring .pkg-monitoring-policy > .pkg-monitoring-group:first-of-type { border-block-start: 0; }
 @container (max-width: 559px) { .pkg-monitoring .pkg-monitoring-fleet-row { column-gap: var(--space-3); } }

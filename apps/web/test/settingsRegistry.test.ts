@@ -73,7 +73,8 @@ test("Settings has no Widgets & Layout customizer; canvas widgets stay in the he
   assert.doesNotMatch(shell, /Change workspace preset|cmd\.customize/);
   assert.doesNotMatch(settings, /Choose a setup/);
   assert.doesNotMatch(settings, /WidgetsPage|settingsview\.widgetsLayout|id: "widgets"/);
-  assert.match(packages, /<PageHead title=\{tr\("settings\.packagespage\.packages"\)\}/);
+  assert.match(settings, /id: "packages", label: tr\("settingsview\.packages"\)/);
+  assert.match(packages, /<PageHead blurb=/);
   assert.match(canvas, /<WidgetMenu /);
   assert.match(canvas, /data-widget-surface="workspace-canvas"/);
 });

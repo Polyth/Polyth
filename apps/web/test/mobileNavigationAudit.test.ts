@@ -153,13 +153,3 @@ test("horizontal tabs and chips retain a visible scroll affordance", async () =>
     /\.ui-scroll-tabs\s*\{[\s\S]*?mask-image:\s*linear-gradient/,
   );
 });
-
-test("mobile widget library preview is viewport-bounded without a 420px floor", async () => {
-  const css = await readWebStyles();
-
-  assert.doesNotMatch(css, /\.widget-library-preview\s*\{\s*min-height:\s*420px/);
-  assert.match(
-    css,
-    /\.widget-library-preview\s*\{[^}]*min-height:\s*0[^}]*max-height:\s*min\(360px, 42dvh\)/s,
-  );
-});

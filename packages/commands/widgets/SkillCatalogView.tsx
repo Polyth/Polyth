@@ -196,22 +196,6 @@ function RowAction({ skill, scope, busy, onInstall, onOpen }: {
   );
 }
 
-function CatalogSkeleton() {
-  return (
-    <div className="skills-skeleton" aria-busy="true" role="status" aria-label={tr("settings.skills.catalog.loadingTitle")}>
-      {Array.from({ length: 6 }, (_, index) => (
-        <div className="skills-skeleton-row" key={index}>
-          <Skeleton shape="block" width={36} height={36} />
-          <div>
-            <Skeleton width={`${28 + (index * 13) % 24}%`} />
-            <Skeleton width={`${62 + (index * 17) % 30}%`} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function SkillCatalogView({ active, catalog, error, projectId, installing, onReload, onOpen, onInstall }: {
   /** This tab is the one showing. Coming back from a skill does not change it,
    *  so Back keeps the row it returned focus to. */
@@ -296,7 +280,7 @@ export function SkillCatalogView({ active, catalog, error, projectId, installing
   if (!catalog) {
     return error
       ? <ErrorState compact title={tr("settings.skills.catalog.loadError")} error={error} onRetry={() => void onReload()} />
-      : <CatalogSkeleton />;
+      : <EmptyState busy title={tr("settings.skills.catalog.loadingTitle")} />;
   }
 
   const nothingYet = catalog.skills.length === 0;
@@ -390,7 +374,7 @@ export function SkillCatalogView({ active, catalog, error, projectId, installing
       )}
 
       {nothingYet && reading
-        ? <CatalogSkeleton />
+        ? <EmptyState busy title={tr("settings.skills.catalog.loadingTitle")} />
         : view!.rows.length === 0 && !nothingYet
           ? (
             <EmptyState

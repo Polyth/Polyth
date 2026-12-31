@@ -1641,17 +1641,14 @@
 
 .usage-limits-intro,
 .usage-limit-provider-head,
-.usage-limits-source-row,
 .usage-limit-window-head,
-.usage-limit-window-meta,
-.usage-limits-source-actions {
+.usage-limit-window-meta {
   display: flex;
   align-items: center;
 }
 
 .usage-limits-intro,
-.usage-limit-provider-head,
-.usage-limits-source-row {
+.usage-limit-provider-head {
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -1668,8 +1665,7 @@
   letter-spacing: -.025em;
 }
 
-.usage-limits-intro p,
-.usage-limits-source-row p {
+.usage-limits-intro p {
   margin: 3px 0 0;
   color: var(--muted);
   font-size: var(--font-meta);
@@ -2021,24 +2017,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Limits settings ------------------------------------------------------ */
-/* Same skeleton as the other settings pages: flat sections, shared .set-row
-   rows and controls; only the Sources list is package-specific. */
-
-/* The host gives the Usage page a full-bleed pane body (padding: 0) for its
-   analytics views, so the settings page restores the standard pane inset. */
-.usage-limits-settings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  min-width: 0;
-  padding: var(--space-3) var(--space-5) var(--space-6);
-}
-
-@media (max-width: 700px) {
-  .usage-limits-settings { padding-inline: var(--space-3); }
-}
-
+/* ---- Settings page -------------------------------------------------------- */
 /* Usage notifications. Each rule is an ItemRow on the shared item-list
    surface; while it is on, its tile glyph takes the tone its notification
    uses, and its options open directly under it, aligned with the title
@@ -2063,10 +2042,6 @@
   margin-inline-end: var(--space-3);
   padding-bottom: var(--space-1);
   border-top: 1px solid var(--hair);
-}
-
-.usage-alert-options > .set-row {
-  padding-block: var(--space-3);
 }
 
 .settings-list > .usage-alert-options + .settings-list-row {
@@ -2113,71 +2088,6 @@
   }
 }
 
-.usage-limits-source-row {
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--hair);
-}
-
-.usage-limits-source-row:last-child {
-  border-bottom: 0;
-}
-
-.usage-limits-source-text {
-  min-width: 0;
-  flex: 1;
-}
-
-.usage-limits-source-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.usage-limits-source-title strong {
-  color: var(--text);
-  font-size: var(--font-label);
-  font-weight: 400;
-}
-
-.usage-limits-status {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-round);
-  line-height: 1.5;
-  white-space: nowrap;
-  background: color-mix(in srgb, var(--muted) 14%, transparent);
-}
-
-.usage-limits-status--ok {
-  background: color-mix(in srgb, var(--green) 14%, transparent);
-  color: var(--green);
-}
-
-.usage-limits-status--warn {
-  background: color-mix(in srgb, var(--amber) 16%, transparent);
-  color: var(--amber);
-}
-
-.usage-limits-status--error {
-  background: color-mix(in srgb, var(--red) 14%, transparent);
-  color: var(--red);
-}
-
-.usage-limits-source-row p.usage-limits-source-problem {
-  color: var(--text-dim);
-}
-
-.usage-limits-source-actions {
-  flex: 0 0 auto;
-  gap: var(--space-3);
-}
-
-.usage-limits-source-settings > .usage-limit-source-error {
-  margin: var(--space-3) 0;
-}
-
 @container usage-clean (max-width: 620px) {
   .usage-limit-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2200,12 +2110,6 @@
   .usage-limit-provider-head,
   .usage-limit-window {
     padding-inline: var(--space-3);
-  }
-}
-
-@media (max-width: 620px) {
-  .usage-limits-source-row {
-    align-items: flex-start;
   }
 }
 

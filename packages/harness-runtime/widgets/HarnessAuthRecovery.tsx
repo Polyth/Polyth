@@ -446,7 +446,7 @@ export default function HarnessAuthRecovery({
         {recoveryNoticeBody(
           <>
             {t("authRecovery.reconnectBody")}
-            <details className="pkg-harnesses-diagnostics"><summary>{t("authRecovery.technicalDetails")}</summary><p>{transition.error?.message}</p></details>
+            <details><summary>{t("authRecovery.technicalDetails")}</summary><p>{transition.error?.message}</p></details>
           </>,
           status,
           failure,
@@ -516,7 +516,7 @@ export default function HarnessAuthRecovery({
             : <>{t("authRecovery.signInAgain")}</>}
           {!command && !loading && <p>{t("authRecovery.noCommand")}</p>}
           {setupUrl && <p><a className="pkg-harnesses-setup-link" href={setupUrl} target="_blank" rel="noreferrer">{t("authRecovery.setupGuide")}</a></p>}
-          {technicalMessage && <details className="pkg-harnesses-diagnostics"><summary>{t("authRecovery.technicalDetails")}</summary><p>{technicalMessage}</p></details>}
+          {technicalMessage && <details><summary>{t("authRecovery.technicalDetails")}</summary><p>{technicalMessage}</p></details>}
         </>,
         status,
         failure,

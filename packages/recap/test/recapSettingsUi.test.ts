@@ -69,8 +69,8 @@ test("settings autosave with a revision, merge a 409 and cache confirmed values 
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  const toggle = async (id: string) => {
-    await act(async () => { container.querySelector<HTMLElement>(`[aria-labelledby="${id}"]`)!.click(); });
+  const toggle = async (label: string) => {
+    await act(async () => { container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(); });
     await wait(400);
   };
   const whole = (change: Record<string, unknown>, expectedRevision: number) => ({
@@ -84,11 +84,12 @@ test("settings autosave with a revision, merge a 409 and cache confirmed values 
       [...container.querySelectorAll("button")].filter((button) => /^(save|apply|discard)/i.test(button.textContent ?? "")),
       [],
     );
-    assert.equal(container.querySelectorAll(".recap-setting-row:not([data-autosave-row])").length, 0);
+    assert.equal(container.querySelectorAll(".recap-setting-row").length, 0);
+    assert.ok(container.querySelectorAll(".settings-row").length > 0);
 
     let open!: () => void;
     gate = new Promise<void>((done) => { open = done; });
-    await toggle("recap-show-callouts");
+    await toggle("callouts.title");
     assert.deepEqual(sent, [whole({ showCallouts: true }, 0)]);
     assert.equal(assistSettings()?.showCallouts, false, "an unconfirmed value stays out of the cache");
     gate = null;
@@ -100,6 +101,7 @@ test("settings autosave with a revision, merge a 409 and cache confirmed values 
 
     // Quiet time leaves with the field, and only as a number.
     sent.length = 0;
+    await act(async () => { container.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click(); });
     const seconds = container.querySelector<HTMLInputElement>('input[type="number"]')!;
     const type = async (value: string) => act(async () => {
       seconds.focus();
@@ -120,7 +122,7 @@ test("settings autosave with a revision, merge a 409 and cache confirmed values 
     store.put({ recapLength: "short" });
     sent.length = 0;
     statuses.length = 0;
-    await toggle("recap-suggest-next-prompt");
+    await toggle("settings.pages.suggestNextPrompt");
     assert.deepEqual(statuses, [409, 200]);
     assert.deepEqual(sent[1], whole({ showCallouts: true, idleSeconds: 45, recapLength: "short", suggestNextPrompt: false }, 3));
     assert.equal(store.get().recapLength, "short");
@@ -128,8 +130,8 @@ test("settings autosave with a revision, merge a 409 and cache confirmed values 
 
     // A refused change is put back and never reaches the cache.
     refuse = true;
-    await toggle("recap-show-callouts");
-    assert.equal(container.querySelector('[aria-labelledby="recap-show-callouts"]')?.getAttribute("aria-checked"), "true");
+    await toggle("callouts.title");
+    assert.equal(container.querySelector('[aria-label="callouts.title"]')?.getAttribute("aria-checked"), "true");
     assert.equal(assistSettings()?.showCallouts, true);
   } finally {
     await act(async () => { root.unmount(); });

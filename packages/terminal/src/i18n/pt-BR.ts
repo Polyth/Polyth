@@ -100,7 +100,6 @@ export const ptBR: TerminalMessages = {
   "terminalview.zoomReset": "Redefinir tamanho do texto",
   "terminalsettings.title": "Terminal",
   "terminalsettings.blurb": "Escolha qual shell os novos terminais usarão.",
-  "terminalsettings.shellSection": "Shell",
   "terminalsettings.shell": "Shell",
   "terminalsettings.shellHint": "Automático usa seu shell de login. Vale para novos terminais locais; terminais abertos mantêm o shell e projetos SSH usam o shell da conta remota.",
   "terminalsettings.auto": "Automático",

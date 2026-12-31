@@ -25,8 +25,6 @@ export const de: CommandsMessages = {
   "settings.skills.library.ownHint": "Ein Harness bringt diese selbst mit. Verwenden Sie einen in allen Harnesses und Polyth behält eine Kopie, die alle erreicht.",
   "settings.skills.library.builtInTitle": "In Ihren Harnesses integriert",
   "settings.skills.library.builtInHint": "{count} Skills, die mit dem Harness selbst geliefert werden.",
-  "settings.skills.library.show": "Anzeigen",
-  "settings.skills.library.hide": "Ausblenden",
   "settings.skills.library.useEverywhere": "In allen Harnesses verwenden",
   "settings.skills.library.scopeProject": "Dieses Projekt",
   "settings.skills.library.scopeSpace": "Ganzer Space",

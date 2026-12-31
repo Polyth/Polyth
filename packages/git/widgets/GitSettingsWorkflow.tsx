@@ -2,7 +2,7 @@
 // it creates and how it hands merge conflicts to an agent. Account settings
 // that sync with the person's other clients; they apply to every project.
 import { Textarea, TextInput } from "../../../apps/web/src/components/ui/index.ts";
-import { ResetLink, Row, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import { AdvancedSettings, ResetLink, Row, Section, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
 import { DEFAULT_SETTINGS } from "../../../apps/web/src/settings.ts";
 import { updateSettings, useStore } from "../../../apps/web/src/store.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -22,7 +22,10 @@ export default function GitSettingsWorkflow() {
   const promptIsDefault = settings.conflictAgentPrompt === DEFAULT_SETTINGS.conflictAgentPrompt
     && settings.conflictAgentTarget === DEFAULT_SETTINGS.conflictAgentTarget;
   return (
-    <>
+    <AdvancedSettings
+      labels={[tr("gitsettings.branchesTitle"), tr("gitsettings.conflictsTitle")]}
+      items={["git.branchTemplate", "git.conflictAgentTarget", "git.conflictAgentPrompt"]}
+    >
       <Section
         title={tr("gitsettings.branchesTitle")}
         hint={tr("gitsettings.branchesHint")}
@@ -80,6 +83,6 @@ export default function GitSettingsWorkflow() {
           />
         </Row>
       </Section>
-    </>
+    </AdvancedSettings>
   );
 }

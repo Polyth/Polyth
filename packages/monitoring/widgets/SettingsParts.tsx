@@ -1,10 +1,10 @@
-// Settings → Monitoring: the list of machines, the collapsible rule groups and the overview's look.
+// Settings → Monitoring: the list of machines, the folded rule groups and the overview's look.
 import { useState, type ReactNode } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import type { MonitoringHost } from "../src/contracts.ts";
 import type { Words } from "./strings.ts";
 import { setOverviewPrefs, useOverviewPrefs } from "./overviewPrefs.ts";
-import { Row, Section, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
+import { DisclosureRow, Row, Section, Toggle } from "../../../apps/web/src/components/settings/parts.tsx";
 
 const SEARCH_FROM = 9;
 
@@ -44,17 +44,10 @@ export function MachineList({ host, hosts, value, onChange, projectNameOf, t }: 
 }
 
 /** One group of rules: closed, it still says what it is set to. */
-export function RuleGroup({ id, itemId, title, summary, open, onToggle, host, children }: {
-  id: string; itemId?: string; title: string; summary: ReactNode; open: boolean; onToggle: (id: string, open: boolean) => void; host: WebPackageHost; children: ReactNode;
+export function RuleGroup({ id, title, summary, open, onToggle, children }: {
+  id: string; title: string; summary: ReactNode; open: boolean; onToggle: (id: string, open: boolean) => void; children: ReactNode;
 }) {
-  return <details className="pkg-monitoring-group" open={open} onToggle={(event) => onToggle(id, event.currentTarget.open)} {...(itemId ? { "data-settings-item": itemId } : {})}>
-    <summary>
-      <span className="pkg-monitoring-group-title">{title}</span>
-      <span className="pkg-monitoring-group-summary">{summary}</span>
-      <span className="pkg-monitoring-chevron" aria-hidden="true">{host.ui.icons.chevronDown?.()}</span>
-    </summary>
-    <div className="pkg-monitoring-group-body">{children}</div>
-  </details>;
+  return <DisclosureRow rowId={id} label={title} value={summary} open={open} onToggle={() => onToggle(id, !open)}>{children}</DisclosureRow>;
 }
 
 /** How the all-servers overview looks on this device. */

@@ -778,24 +778,10 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 
 /* What Auto-Approve leaves for a person, folded away until asked for. */
 .approval-still-asks {
-  margin-top: var(--space-3);
   color: var(--text-dim);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
-
-.approval-still-asks > summary {
-  width: fit-content;
-  min-height: var(--hit-min);
-  padding-block: var(--space-1);
-  border-radius: var(--radius-control);
-  color: var(--text-dim);
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.approval-still-asks > summary:hover { color: var(--text); }
-.approval-still-asks > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .approval-still-asks > p {
   max-width: 68ch;
@@ -848,7 +834,8 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 
   .approval-projects .settings-list-trailing {
     justify-content: flex-start;
-    margin-top: var(--space-2);
+    margin-block-start: var(--space-2);
+    margin-inline-end: 0;
   }
 
   .approval-projects .approval-project-level { inline-size: 100%; }
@@ -858,11 +845,6 @@ body[data-glass="off"] .perm-banner .permission-scroll-edge[data-edge="end"] { m
 .approval-choices.is-static .approval-choice { cursor: default; }
 .approval-choices.is-static .approval-choice[data-level="routine"] .approval-choice-mark { color: var(--green); }
 .approval-choices.is-static .approval-choice[data-level="off"] .approval-choice-mark { color: var(--text); }
-
-.approval-project-value {
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-}
 
 .approval-project-page {
   display: grid;

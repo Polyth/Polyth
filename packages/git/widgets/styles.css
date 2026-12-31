@@ -333,10 +333,6 @@ line-height: var(--font-meta-lh, 1.4);
   color: var(--text-dim);
 }
 
-.git-project-account { display: grid; gap: var(--space-1); width: min(100%, 22rem); }
-.git-project-account .git-project-account-picker { display: flex; width: 100%; }
-.git-project-account .git-project-account-picker .picker-chip { width: 100%; justify-content: space-between; }
-
 @container (max-width: 560px) {
   .git-clone-access { padding: var(--space-3); }
   .git-clone-access-grid { grid-template-columns: minmax(0, 1fr); }
@@ -953,17 +949,6 @@ line-height: var(--font-meta-lh, 1.4);
 
 /* Authentication setup is a companion guide, not a credential editor. Keep
    the private-key boundary and the external setup actions explicit. */
-.source-control-auth-guide {
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-  margin-block: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--hair);
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-
 .source-control-auth-foot span {
   color: var(--muted);
   font-size: var(--font-meta);
@@ -971,15 +956,12 @@ line-height: var(--font-meta-lh, 1.4);
   overflow-wrap: anywhere;
 }
 
-.source-control-auth-guide .ui-notice {
-  margin: 0;
-}
-
 .source-control-auth-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   min-width: 0;
+  margin-block: var(--space-3);
 }
 
 .source-control-auth-card {

@@ -20,7 +20,7 @@ const { createRoot } = await import("react-dom/client");
 const { chatMemoryOverrideFor, chatMemoryReminderDue, chatMemoryState, modelSwitchOverflow } = await import("../src/chatMemory.ts");
 const { default: ChatMemoryCard } = await import("../src/components/ChatMemoryCard.tsx");
 const { default: ChatMemoryReminder } = await import("../src/components/ChatMemoryReminder.tsx");
-const { default: ChatMemorySection } = await import("../src/components/settings/ChatMemorySection.tsx");
+const { default: ChatMemorySection, ChatMemoryOwnLevel } = await import("../src/components/settings/ChatMemorySection.tsx");
 const { buildModel } = await import("../src/reduce.ts");
 const { normalizeSettings } = await import("../src/settings.ts");
 const { getState, updateSettings } = await import("../src/store.ts");
@@ -259,12 +259,36 @@ test("the default is chosen in Settings, where it can also be found by search", 
     assert.equal(radios.length, 3);
     await act(async () => { (radios[0] as unknown as { click(): void }).click(); });
     assert.deepEqual(getState().settings.compactionDefault, { mode: "earlier" });
-    assert.ok(section.text().includes("88%"), "the reserve's effect on a small model");
-    assert.ok(section.text().includes("95%"), "and on a large one");
     assert.ok(searchSettingsItems("compact", { sessions: "Sessions" }).some((hit) => hit.item.id === "sessions.chatMemory"));
   } finally {
     updateSettings({ compactionDefault: { mode: "auto" } });
     await section.unmount();
+  }
+});
+
+test("a level of one's own is set among the advanced settings, and then listed as the choice it is", async () => {
+  updateSettings({ compactionDefault: { mode: "auto" } });
+  const own = await mount(createElement(ChatMemoryOwnLevel));
+  const section = await mount(createElement(ChatMemorySection));
+  const radios = () => [...section.host.querySelectorAll("input[type=radio]")] as unknown as HTMLInputElement[];
+  try {
+    assert.ok(own.text().includes("88%"), "the reserve's effect on a small model");
+    assert.ok(own.text().includes("95%"), "and on a large one");
+    assert.equal(radios().length, 3);
+    const nudge = own.host.querySelectorAll(".size-stepper-nudge")[1] as unknown as { click(): void };
+    await act(async () => { nudge.click(); });
+    const { compactionDefault } = getState().settings;
+    assert.equal(compactionDefault.mode, "custom", "setting a level chooses it");
+    assert.equal(radios().length, 4);
+    assert.equal(radios()[3]!.checked, true);
+    assert.ok(section.text().includes(tr("chatmemory.settingsCustom", { percent: `${compactionDefault.percent}%` })));
+    await act(async () => { radios()[1]!.click(); });
+    assert.deepEqual(getState().settings.compactionDefault, { mode: "auto" });
+    assert.equal(radios().length, 3);
+  } finally {
+    updateSettings({ compactionDefault: { mode: "auto" } });
+    await section.unmount();
+    await own.unmount();
   }
 });
 

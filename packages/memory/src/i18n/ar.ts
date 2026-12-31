@@ -212,7 +212,6 @@ export const ar: MemoryMessages = {
   "memory.upkeep.followsHint": "تنطبق القواعد العامة من الإعدادات → الذاكرة.",
   "memory.upkeep.ownHint": "لا تنطبق هنا القواعد العامة من الإعدادات → الذاكرة.",
   "memory.upkeep.openRules": "فتح القواعد العامة",
-  "memory.upkeep.personalInclude": "رتّبها بهذه القواعد",
   "memory.overview.rules": "الترتيب",
   "memory.overview.rulesCopy": "يحافظ Polyth على ترتيب ذاكرة المشاريع تلقائيًا: يدمج التكرارات وينقل الملاحظات القديمة إلى الأرشيف. الملاحظات التي كتبتها أو ثبّتها تبقى كما هي. تنطبق هذه القواعد في كل مشروع ليس له قواعد خاصة.",
   "memory.overview.ownRules": "قواعد خاصة",

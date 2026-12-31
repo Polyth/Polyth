@@ -2,7 +2,7 @@
 // their files and marks them changed so an update asks before replacing the edit.
 import { useEffect, useRef, useState } from "react";
 import type { CapabilityInstallationScope, SkillInstallationDto } from "@polyth/contracts/capability-installations";
-import { FormField, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
+import { Fold, FormField, Seg } from "../../../apps/web/src/components/settings/parts.tsx";
 import { Button, Textarea, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { skillsApi } from "./skillsApi.ts";
@@ -28,6 +28,7 @@ export function SkillEditor({ seed, projectId, projectName, onClose, onSaved }: 
   const [description, setDescription] = useState(existing?.description ?? "");
   const [instructions, setInstructions] = useState(existing?.instructions ?? "");
   const [disallowedTools, setDisallowedTools] = useState(existing?.disallowedTools?.join(", ") ?? "");
+  const startsWithBlockedTools = Boolean(existing?.disallowedTools?.length);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const formRef = useRef<HTMLDivElement>(null);
@@ -90,12 +91,11 @@ export function SkillEditor({ seed, projectId, projectName, onClose, onSaved }: 
       <FormField label={tr("settings.skillspage.instructionsLabel")} hint={tr("settings.skillspage.instructionsHint")}>
         <Textarea rows={existing?.origin ? 14 : 7} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
       </FormField>
-      <details className="settings-advanced" open={disallowedTools ? true : undefined}>
-        <summary>{tr("settings.skillspage.advanced")}</summary>
+      <Fold title={tr("settings.skillspage.advanced")} labels={[tr("settings.skillspage.blockedToolsLabel")]} defaultOpen={startsWithBlockedTools}>
         <FormField label={tr("settings.skillspage.blockedToolsLabel")} optional hint={tr("settings.skillspage.blockedToolsHint")}>
           <TextInput uiSize="sm" className="inp-mono" value={disallowedTools} spellCheck={false} onChange={(event) => setDisallowedTools(event.target.value)} />
         </FormField>
-      </details>
+      </Fold>
       {failure && <div className="form-error" role="alert">{failure}</div>}
       <div className="commands-editor-actions">
         <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>{tr("settings.skillspage.cancel")}</Button>

@@ -164,7 +164,7 @@ export default defineWebPackage((host) => () => {
           api: entry.api,
           client: entry.client,
           ui,
-          Dialog: host.ui.Dialog,
+          confirm: host.ui.confirm,
           friendlyError: errorText,
         }),
       }),

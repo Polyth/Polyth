@@ -6,8 +6,8 @@ import {
   VISIBLE_SESSION_WARNING_THRESHOLD,
 } from "../../settings.ts";
 import { setGlobalDefaultModel, setSessionDefaults, useSessionDefaults } from "../../sessionDefaults.ts";
-import { PageHead, Row, Section, Seg, Toggle } from "./parts.tsx";
-import ChatMemorySection from "./ChatMemorySection.tsx";
+import { AdvancedSettings, PageHead, Row, Section, Seg, Toggle } from "./parts.tsx";
+import ChatMemorySection, { ChatMemoryOwnLevel, ownLevelLabel } from "./ChatMemorySection.tsx";
 import { type CatalogState, harnessModelCatalog, modelSupportsTextWorkflow } from "../../composer/discovery.ts";
 import { roleKind, useRolePrefs } from "../../rolePrefs.ts";
 import ModelPicker from "@polyth/models/model-picker";
@@ -215,7 +215,7 @@ export default function SessionsPage() {
 
   return (
     <>
-      <PageHead title={tr("settings.sessionspage.sessions")} blurb={tr("settings.sessionspage.sessionDefaultsBlurb")} />
+      <PageHead blurb={tr("settings.sessionspage.sessionDefaultsBlurb")} />
       <Section
         title={tr("settings.sessionspage.sessionDefaults")}
         hint={<>
@@ -246,6 +246,49 @@ export default function SessionsPage() {
             onChange={(value) => setSessionDefaults({ defaultThinking: value || undefined })}
           />
         </Row>
+      </Section>
+
+      <ChatMemorySection />
+
+      <Section title={tr("settings.sessionspage.sessionBehavior")}>
+        <Row
+          label={tr("settings.sessionspage.defaultVisibleSessions")}
+          hint={tr("settings.sessionspage.defaultVisibleSessionsHint")}
+          itemId="sessions.defaultVisibleSessionCount"
+        >
+          <span className="settings-number settings-number--sm">
+            <TextInput
+              uiSize="sm"
+              className="settings-number-input"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={MAX_VISIBLE_SESSION_COUNT}
+              step={1}
+              value={visibleSessionCountInput}
+              aria-label={tr("settings.sessionspage.defaultVisibleSessions")}
+              onChange={(event) => previewVisibleSessionCount(event.target.value)}
+              onBlur={(event) => commitVisibleSessionCount(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                commitVisibleSessionCount(event.currentTarget.value);
+              }}
+            />
+            <span className="settings-number-unit ui-meta" aria-hidden="true">{tr("settings.sessionspage.sessionCountUnit")}</span>
+          </span>
+        </Row>
+      </Section>
+
+      <AdvancedSettings
+        labels={[
+          tr("settings.sessionspage.defaultAgent"), tr("settings.sessionspage.smallModel"),
+          tr("settings.sessionspage.compactionModel"), tr("settings.sessionspage.changesWalkthroughModel"),
+          ownLevelLabel(settings.compactionDefault), tr("settings.sessionspage.autoDeleteFailedStartupSessions"),
+        ]}
+        items={["sessions.small-model", "sessions.compaction-model", "sessions.autoDeleteFailedStartupSessions"]}
+      >
         <Row label={tr("settings.sessionspage.defaultAgent")} hint={tr("settings.sessionspage.opencodeRoleUsedWhenNoProjectOr")}>
           <Select
             label={defaultAgent || tr("settings.sessionspage.opencodeAgentDefault")}
@@ -283,39 +326,7 @@ export default function SessionsPage() {
             onPick={(walkthroughModel) => setSessionDefaults({ walkthroughModel })}
           />
         </Row>
-      </Section>
-
-      <ChatMemorySection />
-
-      <Section title={tr("settings.sessionspage.sessionBehavior")}>
-        <Row
-          label={tr("settings.sessionspage.defaultVisibleSessions")}
-          hint={tr("settings.sessionspage.defaultVisibleSessionsHint")}
-          itemId="sessions.defaultVisibleSessionCount"
-        >
-          <span className="settings-number settings-number--sm">
-            <TextInput
-              uiSize="sm"
-              className="settings-number-input"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={MAX_VISIBLE_SESSION_COUNT}
-              step={1}
-              value={visibleSessionCountInput}
-              aria-label={tr("settings.sessionspage.defaultVisibleSessions")}
-              onChange={(event) => previewVisibleSessionCount(event.target.value)}
-              onBlur={(event) => commitVisibleSessionCount(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (isImeComposing(event)) return;
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                commitVisibleSessionCount(event.currentTarget.value);
-              }}
-            />
-            <span className="settings-number-unit ui-meta" aria-hidden="true">{tr("settings.sessionspage.sessionCountUnit")}</span>
-          </span>
-        </Row>
+        <ChatMemoryOwnLevel />
         <Row
           label={tr("settings.sessionspage.autoDeleteFailedStartupSessions")}
           hint={tr("settings.sessionspage.autoDeleteFailedStartupSessionsHint")}
@@ -327,7 +338,7 @@ export default function SessionsPage() {
             label={tr("settings.sessionspage.autoDeleteFailedStartupSessions")}
           />
         </Row>
-      </Section>
+      </AdvancedSettings>
 
       {pendingVisibleSessionCount !== null && (
         <Dialog

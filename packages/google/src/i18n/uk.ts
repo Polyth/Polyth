@@ -79,10 +79,6 @@ export const uk: GoogleMessages = {
   "google.service.allowed": "Дозволено",
   "google.service.notAllowed": "Не дозволено",
 
-  "google.advanced.title": "Додатково",
-  "google.advanced.hint": "Застосунок Google, яким користується цей простір, і спільні облікові записи простору.",
-  "google.advanced.show": "Показати",
-  "google.advanced.hide": "Сховати",
   "google.advanced.hintBundled": "Застосунок Polyth охоплює ваш календар, надсилання пошти та файли Диска, які створюють агенти. Щоб агенти могли читати пошту або весь Диск, використайте власний застосунок Google.",
   "google.advanced.useOwn": "Використати власний застосунок Google",
   "google.advanced.change": "Змінити",

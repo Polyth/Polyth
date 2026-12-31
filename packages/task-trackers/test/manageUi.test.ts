@@ -106,6 +106,10 @@ const managementState = (overrides: Partial<TaskTrackerManagementDto> = {}): Tas
   ...overrides,
 });
 
+const openAdvanced = (container: HTMLElement) => act(async () => {
+  container.querySelector<HTMLButtonElement>(".settings-fold-toggle")!.click();
+});
+
 async function mount(element: ReturnType<typeof createElement>) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -208,8 +212,9 @@ test("management page toggles services, features, and widgets through the settin
     assert.deepEqual(patches[0], { ...trelloOff, expectedRevision: 0 }, "the whole value, against the revision shown");
     assert.equal(view.container.querySelector(".tt-service-card.trello .tt-collapse")?.getAttribute("data-open"), "false");
 
+    await openAdvanced(view.container);
     const switches = [...view.container.querySelectorAll<HTMLButtonElement>('.set-row [role="switch"]')];
-    assert.equal(switches.length, 7, "three features, agent automation and three widgets");
+    assert.equal(switches.length, 7, "three features, three widgets and agent automation");
     await act(async () => { switches[0]!.click(); });
     await saved();
     const handoffOff = mergePreferences(trelloOff, { agentHandoff: false });
@@ -218,7 +223,7 @@ test("management page toggles services, features, and widgets through the settin
     // Agent automation is off by default: its column and stop kinds stay out of
     // the way until a Space turns it on.
     assert.equal(view.container.querySelector(".tt-automation"), null, "automation settings hide while off");
-    await act(async () => { switches[3]!.click(); });
+    await act(async () => { switches[6]!.click(); });
     await saved();
     assert.deepEqual(patches[2], { ...mergePreferences(handoffOff, { automation: { enabled: true } }), expectedRevision: 2 });
     assert.ok(view.container.querySelector(".tt-automation"), "turning it on reveals the column and stop kinds");
@@ -294,6 +299,7 @@ test("the automation column is sent on blur, and a blank one is kept on the devi
   };
   const view = await mount(createElement(TaskTrackerManagement));
   try {
+    await openAdvanced(view.container);
     const input = view.container.querySelector<HTMLInputElement>(".tt-automation-column input")!;
     await act(async () => { input.focus(); });
     await act(async () => { setControlValue(input, "Ready for"); });

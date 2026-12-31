@@ -21,7 +21,7 @@ function QrCode({ text }: { text: string }) {
 
 /** Settings: the phones with REMATCH that share workouts with this coach. */
 export function RematchConnect({ api, ui, friendlyError }: { api: CoachApi; ui: CoachUi; friendlyError(action: string, cause: unknown): string }) {
-  const { Button } = ui;
+  const { Button, SettingsRow: Row, SettingsSection: Section } = ui as Required<CoachUi>;
   const [state, setState] = useState<CoachRematchDto | null>(null);
   const [offer, setOffer] = useState<{ link: string; expiresAt: number; known: string[] } | null>(null);
   const [expired, setExpired] = useState(false);
@@ -59,21 +59,19 @@ export function RematchConnect({ api, ui, friendlyError }: { api: CoachApi; ui: 
   const when = (at: number) => new Date(at).toLocaleString(currentLocale(), { dateStyle: "medium", timeStyle: "short" });
 
   return (
-    <div className="coach-rematch" data-settings-item="personal-coach-rematch">
-      <div className="coach-rematch-row">
-        <div className="set-row-text">
-          <div className="set-row-label">{t("coach.rematch.title")}</div>
-          <div className="set-row-hint">{t("coach.rematch.hint")}</div>
-        </div>
-        <Button variant="ghost" busy={busy} onClick={() => void (offer ? setOffer(null) : connect())}>{offer ? t("coach.rematch.close") : t("coach.rematch.connect")}</Button>
-      </div>
+    <Section
+      title={t("coach.rematch.title")}
+      hint={t("coach.rematch.hint")}
+      itemId="personal-coach-rematch"
+      action={<Button variant="ghost" busy={busy} onClick={() => void (offer ? setOffer(null) : connect())}>{offer ? t("coach.rematch.close") : t("coach.rematch.connect")}</Button>}
+    >
       {error && <div className="form-error" role="alert">{error}</div>}
-      {expired && <p className="set-row-hint" role="status">{t("coach.rematch.expired")}</p>}
+      {expired && <p className="ui-meta coach-settings-note" role="status">{t("coach.rematch.expired")}</p>}
       {offer && (
         <div className="coach-rematch-offer">
           <QrCode text={offer.link} />
           <div className="coach-rematch-ways">
-            <p className="set-row-hint">{t("coach.rematch.scan")}</p>
+            <p className="ui-meta">{t("coach.rematch.scan")}</p>
             <code>{offer.link}</code>
             <div className="coach-rematch-actions">
               <Button variant="ghost" onClick={() => void act(async () => { await navigator.clipboard.writeText(offer.link); setCopied(true); })}>{copied ? t("coach.rematch.copied") : t("coach.rematch.copy")}</Button>
@@ -83,18 +81,14 @@ export function RematchConnect({ api, ui, friendlyError }: { api: CoachApi; ui: 
         </div>
       )}
       {state?.devices.map((device) => (
-        <div className="coach-rematch-row" key={device.id}>
-          <div className="set-row-text">
-            <div>{device.name}</div>
-            <div className="set-row-hint">{t("coach.rematch.seen", { when: when(device.lastSeenAt) })}</div>
-          </div>
+        <Row key={device.id} label={device.name} hint={t("coach.rematch.seen", { when: when(device.lastSeenAt) })}>
           <Button variant="ghost" disabled={busy} onClick={() => void act(async () => {
             const { devices } = await api.rematchDisconnect(device.id);
             setState((current) => (current ? { ...current, devices } : current));
           })}>{t("coach.rematch.disconnect")}</Button>
-        </div>
+        </Row>
       ))}
-      {!!state?.devices.length && <p className="set-row-hint">{t("coach.rematch.kept")}</p>}
-    </div>
+      {!!state?.devices.length && <p className="ui-meta coach-settings-note">{t("coach.rematch.kept")}</p>}
+    </Section>
   );
 }

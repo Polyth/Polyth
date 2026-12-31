@@ -212,7 +212,6 @@ export const uk: MemoryMessages = {
   "memory.upkeep.followsHint": "Діють загальні правила з Налаштувань → Пам’ять.",
   "memory.upkeep.ownHint": "Загальні правила з Налаштувань → Пам’ять тут не діють.",
   "memory.upkeep.openRules": "Відкрити загальні правила",
-  "memory.upkeep.personalInclude": "Прибирати за цими правилами",
   "memory.overview.rules": "Прибирання",
   "memory.overview.rulesCopy": "Polyth сам наводить лад у пам’яті проєктів: об’єднує дублікати й переносить застарілі нотатки в архів. Нотатки, які ви написали чи закріпили, не змінюються. Ці правила діють у кожному проєкті, де не задано своїх.",
   "memory.overview.ownRules": "свої правила",

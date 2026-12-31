@@ -4879,7 +4879,6 @@ input.notification-preview { font-family: var(--mono); font-size: var(--font-met
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .notification-template-sample > span { color: var(--faint); }
-.settings-inline-controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 @media (max-width: 700px) {
   .notification-template { width: 100%; }
 }
@@ -6244,29 +6243,7 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
   animation: fade var(--motion-normal) var(--motion-ease);
 }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-.modal {
-  width: min(960px, 94vw); height: min(640px, 88vh); display: flex; overflow: hidden;
-  background: var(--material-glass-strong); border: 1px solid var(--material-glass-border); border-radius: var(--radius-sheet);
-  box-shadow: var(--material-glass-highlight), var(--material-glass-shadow); outline: none;
-  animation: rise var(--motion-surface) var(--motion-ease);
-}
 @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
-
-.modal-nav {
-  width: 208px; flex: none; background: var(--sunken); border-right: 1px solid var(--hair);
-  display: flex; flex-direction: column; padding: 16px 10px 10px;
-}
-.modal-nav h3 { margin: 0 0 14px; padding: 0 8px; font-size: var(--font-label); font-weight: 650; letter-spacing: -0.02em; }
-.nav-foot { margin-top: auto; padding: 10px 9px 4px; border-top: 1px solid var(--hair); font-size: var(--font-meta); color: var(--faint); line-height: 1.5; }
-.nav-foot .mono { color: var(--muted); font-size: var(--font-meta); }
-
-.modal-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.modal-head {
-  height: 56px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 24px;
-  border-bottom: 1px solid var(--hair);
-}
-.modal-title { font-size: var(--font-heading); font-weight: 650; line-height: 1.25; letter-spacing: -.015em; }
-.modal-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 26px; }
 
 /* palette result details */
 .palette-group {
@@ -6330,12 +6307,6 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
 .palette-item .palette-label.mono { font-size: calc(var(--font-label) * .92); letter-spacing: 0; }
 .palette-item .palette-sub.mono { font-size: var(--font-meta); }
 .palette-session .palette-label { font-weight: 500; }
-/* settings primitives */
-.set-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 13px 0; border-bottom: 1px solid var(--hair); }
-.set-row:last-child { border-bottom: 0; }
-.set-row.top { align-items: flex-start; }
-.set-row-text { min-width: 0; flex: 1; }
-
 /* switch — the visual track never grows for touch; a transparent centered
    hit box extends the target to --hit-min on coarse pointers. */
 .switch {
@@ -6460,9 +6431,10 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
 /* segmented — geometry mirrors the .ui-tabs primitive. A segment is a button
    (Settings' Seg, aria-pressed, chosen `.on`/`.active`) or a label around a
    native radio (a radiogroup, so arrows move the choice; chosen `.on`). The
-   themes paint both forms alike. */
+   themes paint both forms alike. It is as wide as its options in any parent;
+   a surface where it fills the row says so (`.seg--fill`, a narrow pane). */
 .seg {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; max-width: 100%; padding: 3px;
+  display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 3px;
   background: var(--sunken); border: 1px solid var(--hair); border-radius: var(--radius-control);
 }
 .seg :is(button, label) {
@@ -6482,11 +6454,8 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
    share the spare width evenly, so a longer word gets its room instead of
    every segment cutting at one width; the tight insets matter only when a
    locale's words need that room. */
-.seg.seg--fill { display: grid; grid-auto-columns: auto; grid-auto-flow: column; justify-content: stretch; }
+.seg.seg--fill { display: grid; grid-auto-columns: auto; grid-auto-flow: column; justify-content: stretch; width: auto; }
 .seg.seg--fill > :is(button, label) { min-height: max(26px, var(--hit-min)); padding: 0 calc(var(--space-1) * 1.5); }
-/* Settings keep their compact segmented-control padding, while the options
-   on the right remain legible at the default (Medium) interface scale. */
-.settings-pane-body .set-row-control > .seg button { font-size: 13px; }
 @media (hover: hover) {
   .seg :is(button, label):hover:where(:not(:disabled)) { color: var(--text); background: transparent; border-color: transparent; }
 }
@@ -6494,55 +6463,6 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
   background: var(--raised); color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-/* size stepper — one control for every numeric size preference. The track is
-   the drag surface, the nudges are exact one-step actions, the readout is
-   tabular so the number never jitters, and the specimen renders at the size
-   it describes instead of asking the reader to remember what 17px looks like. */
-.size-stepper { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.size-stepper-nudge { color: var(--text-dim); }
-@media (hover: hover) {
-  .size-stepper-nudge:not(:disabled):hover { color: var(--text); background: var(--surface-overlay-hover); }
-}
-.size-stepper-track {
-  -webkit-appearance: none; appearance: none; flex: 1 1 auto; min-width: 64px; max-width: 168px;
-  height: 4px; padding: 0; border: none; border-radius: calc(3px * var(--corner-radius-scale));
-  background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--border) var(--p, 50%));
-  cursor: pointer;
-}
-.size-stepper-track::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
-  background: var(--elevated); border: 1px solid var(--text-dim);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
-}
-.size-stepper-track::-moz-range-thumb {
-  width: 15px; height: 15px; border-radius: 50%; background: var(--elevated); border: 1px solid var(--text-dim);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
-}
-.size-stepper-track:hover::-webkit-slider-thumb { border-color: var(--accent); transform: scale(1.12); }
-.size-stepper-track:hover::-moz-range-thumb { border-color: var(--accent); transform: scale(1.12); }
-/* A 4px track cannot carry a usable focus outline, so focus reads on the
-   thumb instead. */
-.size-stepper-track:focus-visible { outline: none; box-shadow: none; }
-/* Split per engine: Chromium drops a whole selector list that contains a
-   pseudo-element it does not know, which left the focused thumb invisible. */
-.size-stepper-track:focus-visible::-webkit-slider-thumb { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-wash); }
-.size-stepper-track:focus-visible::-moz-range-thumb { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-wash); }
-.size-stepper-specimen {
-  display: grid; place-items: center; flex: none; min-width: var(--space-5);
-  /* The sample is honest about its size, so the cell grows with it instead of
-     clipping a 48px heading into a 15px box. */
-  line-height: 1.1; color: var(--text);
-}
-.size-stepper-specimen.is-mono { font-family: var(--mono); }
-.size-stepper-value {
-  display: inline-flex; align-items: baseline; gap: 1px; flex: none;
-  min-width: 42px; justify-content: flex-end;
-  font-family: var(--mono); font-size: var(--font-meta); font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
-.size-stepper-value i { font-style: normal; color: var(--faint); }
 /* Appearance → Color → Your own scheme: the saved schemes as plain lines,
    then the JSON import, behind the row's own fold. */
 .theme-custom-list { display: flex; flex-direction: column; max-width: 560px; }
@@ -6624,9 +6544,6 @@ html[data-density="compact"] .timeline { gap: 6px; }
 html[data-density="comfortable"] .stat-row { padding: 3px 0; }
 html[data-density="balanced"] .stat-row { padding: 2px 0; }
 html[data-density="compact"] .stat-row { padding: 1px 0; }
-html[data-density="comfortable"] .set-row { padding: 10px 0; }
-html[data-density="balanced"] .set-row { padding: 7px 0; }
-html[data-density="compact"] .set-row { padding: 6px 0; }
 @media (max-width: 1100px) {
 /* workspace panes keep their measured JS-decided width (--rail-w) */
   .rail:not(.rail-workspace) { width: 300px; min-width: 300px; }
@@ -6875,80 +6792,6 @@ html[data-density="compact"] .set-row { padding: 6px 0; }
 .editor-empty p { margin: 4px 0; }
 .editor-empty-hint { font-size: var(--font-meta); line-height: var(--font-meta-lh); }
 
-/* ---------- settings shell (two-pane, OC-style) ---------- */
-.settings-shell { display: flex; padding: 0; overflow: hidden; }
-.settings-nav {
-  width: 212px; min-width: 212px; display: flex; flex-direction: column;
-  background: var(--sunken); border-right: 1px solid var(--border-soft);
-}
-.settings-nav-search { margin: 0 10px 8px; font-size: var(--font-input); padding: 5px 8px; }
-.ui-input.settings-nav-search { width: auto; }
-.settings-nav-list { flex: 1; overflow-y: auto; padding: 0 6px 10px; display: flex; flex-direction: column; gap: 1px; }
-.settings-nav-item { text-align: left; border: none; border-radius: calc(var(--radius-control) - 2px); padding: 6px 10px; font-size: var(--font-body); color: var(--muted); }
-@media (hover: hover) {
-  .settings-nav-item:hover:where(:not(:disabled)) { color: var(--text); background: var(--elevated); }
-}
-.settings-nav-item.active { background: var(--accent-wash); color: var(--text); }
-.settings-pane {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  /* Keep the focused page on the active theme surface instead of letting the
-     shell's neutral glass material wash the whole right side into gray. */
-  background: var(--bg);
-}
-.settings-pane-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 18px 10px; border-bottom: 1px solid var(--border-soft);
-}
-.settings-pane-title { margin: 0; font-weight: 650; font-size: var(--font-heading); }
-.dialog-hint { margin-left: auto; padding: 0 8px; }
-.settings-pane-body { flex: 1; overflow-x: hidden; overflow-y: auto; padding: 6px 18px 18px; }
-.settings-pane-body::-webkit-scrollbar { width: 10px; }
-.settings-pane-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: calc(var(--radius-control) - 3px); }
-.set-page-head h3 { margin: 12px 0 2px; }
-.set-page-head p { margin: 2px 0 6px; font-size: 12.5px; }
-
-/* settings rows + controls */
-.set-row-label { font-size: var(--font-label); color: var(--text); }
-.set-row-hint { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); margin-top: 3px; }
-.set-row-control { display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 56%; flex-shrink: 1; }
-/* C3: a dependent option list indented under its master toggle row. */
-.settings-subrow { padding: 0 0 var(--space-3) var(--space-4); border-bottom: 1px solid var(--hair); }
-.settings-subrow .settings-check-group { justify-content: start; }
-.set-row:has(+ .settings-subrow) { border-bottom: 0; padding-bottom: var(--space-2); }
-/* A family of sizes leads with one control; its per-part rows open under it
-   (Appearance → Text and → Layout). The toggle stays quiet: accent is for the
-   active choice, and the chevron already says it opens. */
-.settings-size-details { padding-bottom: var(--space-2); }
-.settings-disclosure-toggle.ui-btn--ghost { color: var(--text-dim); padding-inline: var(--space-2); }
-/* A quiet toggle that starts a column puts its text, not its padding, on the
-   column's edge. */
-.settings-size-details > .settings-disclosure-toggle,
-.scheme-picker > .settings-disclosure-toggle { margin-inline-start: calc(-1 * var(--space-2)); }
-.settings-size-details-body > .set-row:last-child,
-.settings-text-parts > .set-row:last-child { border-bottom: 0; }
-/* While closed, a faint line names the parts inside (Appearance → Text), on
-   the toggle's text edge. */
-.settings-size-details-summary {
-  margin: 0;
-  color: var(--faint);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-/* Each name keeps its separator on its own line end: a wrap never starts a
-   line with "·". */
-.settings-size-details-summary > span { white-space: nowrap; }
-.settings-size-details-summary > span:not(:last-child)::after { content: "\00a0·"; }
-/* Appearance → Text: the preview sits between the Text size row and its
-   per-size rows, so the row above gives up its rule. */
-.set-row:has(+ .settings-text-preview) { border-bottom: 0; padding-bottom: var(--space-2); }
-/* Rows that exist under one value of the row above them (Appearance → Window
-   → Top bar): indented under it, and gone with it. */
-.settings-dependent-rows { padding-bottom: 0; }
-.settings-dependent-rows > .set-row:last-of-type { border-bottom: 0; }
-
 /* Users settings (Settings → Users): your own account card on top, then the
    people list on one grouped surface; each opens its own detail view. Rows
    inside the surface are hairline-separated. */
@@ -7039,7 +6882,6 @@ line-height: var(--font-meta-lh);}
 .user-detail-inline.user-detail-link > .ui-input { flex: 1 1 auto; width: auto; }
 .user-detail-choices { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-2) 0 var(--space-3); }
 .set-row .user-detail-choices { padding: 0; }
-.user-detail-choices .settings-check-group { justify-content: start; }
 .user-model-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
 .user-detail-note { margin: 0; line-height: var(--font-meta-lh); }
 .user-choice-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
@@ -7066,9 +6908,6 @@ line-height: var(--font-meta-lh);}
 /* Protecting a password-less owner shows the setup recovery sheet in a dialog. */
 .secure-account-dialog { --lock-well: color-mix(in srgb, var(--sunken) 42%, var(--input-bg)); }
 .secure-account-dialog .setup-codes-actions { margin-top: calc(var(--space-2) - var(--space-4)); }
-.guardrails-advanced { display: flex; flex-direction: column; gap: var(--space-2); }
-.guardrails-advanced > summary { cursor: pointer; font-size: var(--font-label); color: var(--text); }
-.guardrails-advanced[open] > summary { margin-bottom: var(--space-2); }
 
 @media (max-width: 700px) {
   .users-page-filter { width: 100%; }
@@ -7078,8 +6917,6 @@ line-height: var(--font-meta-lh);}
   .users-passphrase > .ui-input { flex-basis: 100%; }
 }
 
-.set-add-form { display: flex; gap: 6px; align-items: center; margin: 10px 0 4px; }
-.set-add-form input { flex: 1; min-width: 0; font-size: var(--font-input); padding: 5px 8px; }
 .switch:disabled { opacity: 0.45; cursor: not-allowed; }
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
@@ -9787,20 +9624,7 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
 }
 .dialog-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--hair); }
 
-/* ---- settings item search, behavior editor, MCP, managed plugins, About */
-.settings-results { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; padding: 4px; }
-.settings-result {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
-  background: none; border: 0; color: var(--text); cursor: pointer; text-align: left;
-  padding: 6px 8px; border-radius: calc(var(--radius-control) - 1px); font-size: 12.5px;
-}
-.settings-result.cursor { background: var(--elevated); }
-@media (hover: hover) {
-  .settings-result:hover:where(:not(:disabled)) { background: var(--elevated); }
-}
-.settings-result-label { font-weight: 600; }
-.settings-result-hint { color: var(--muted); font-size: var(--font-meta); }
-.settings-result-page { color: var(--accent-text); font-size: var(--font-meta); text-transform: uppercase; letter-spacing: 0.04em; }
+/* The setting a search or a link leads to. */
 .settings-row.flash,
 .settings-list-row.flash,
 .settings-section.flash { animation: settings-flash 1.6s ease-out; }
@@ -9809,33 +9633,6 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
   100% { background: transparent; }
 }
 
-.behavior-editor { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
-.behavior-editor textarea {
-  width: 100%; background: var(--elevated); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius-control); padding: 8px 10px; font-family: inherit; font-size: var(--font-input); line-height: 1.5; resize: vertical;
-}
-.behavior-editor .set-row { border-bottom: 0; }
-
-.mcp-page { display: grid; gap: var(--space-3); min-width: 0; }
-.mcp-page-intro { margin: 0; line-height: var(--font-meta-lh); }
-.mcp-list { display: flex; flex-direction: column; min-width: 0; }
-.mcp-server-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.mcp-server-transport { overflow-wrap: anywhere; }
-.mcp-server-row .set-row-control { flex-wrap: nowrap; }
-.mcp-page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-2); }
-.mcp-form { display: flex; flex-direction: column; gap: 7px; border: 1px dashed var(--border); border-radius: var(--radius-card); background: var(--sunken); padding: 12px; margin-top: 8px; }
-.mcp-form-row { display: flex; align-items: center; gap: 6px; }
-.mcp-form input {
-  background: var(--elevated); color: var(--text); border: 1px solid var(--border);
-  border-radius: calc(var(--radius-control) - 1px); padding: 6px 8px; font-size: var(--font-input); flex: 1;
-}
-.mcp-secrets { display: flex; flex-direction: column; gap: 4px; }
-.mcp-form textarea {
-  background: var(--elevated); color: var(--text); border: 1px solid var(--border);
-  border-radius: calc(var(--radius-control) - 1px); padding: 7px 9px; font-size: var(--font-input); resize: vertical;
-}
-.mcp-import-preview { display: flex; flex-direction: column; gap: 3px; padding: 4px 2px; }
-.secret-redacted { color: var(--muted); }
 
 /* Import surfaces live in @polyth/session-import and carry their own scoped CSS. */
 
@@ -10313,7 +10110,6 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
 /* Settings → Spaces, "In the navigator": a Space shown with chosen projects
    lists them under its row, on the row's text axis (glyph box + gap). */
 .space-show-projects { padding: 0 var(--space-3) var(--space-3) calc(var(--space-4) + 36px + var(--space-3)); }
-.space-show-projects .settings-check-group { justify-content: start; }
 .space-glyph.is-row .space-mark { --space-mark-stroke: 1.8px; width: 24px; height: 24px; border-radius: calc(7px * var(--corner-radius-scale)); font-size: 12px; }
 /* A Space's own icon stands where its monogram would, at the monogram's
    size and with no outline: the art is the glyph. Its ink is the glyph's
@@ -10547,18 +10343,12 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
   letter-spacing: 0.06em; text-transform: uppercase;
 }
 
-/* grouped settings navigation */
-.settings-nav-group {
-  padding: 10px 9px 3px; color: var(--faint);
-  font-size: var(--font-meta); font-weight: 750; letter-spacing: .09em; text-transform: uppercase;
-}
-.settings-nav-item { flex: none; }
-
 /* Appearance → Color → Scheme: a row of the schemes checked in every theme,
    each tile drawn in its own colours, and the whole list one press away. A
    tile is a quiet step of the page until it is chosen; the ring is the one
    the theme cards use. */
 .scheme-picker { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; margin-top: var(--space-2); }
+.scheme-all.ui-btn--ghost { margin-inline-start: calc(-1 * var(--space-2)); padding-inline: var(--space-2); color: var(--text-dim); }
 .scheme-row { align-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--space-2); }
 .scheme-tile {
   min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1);
@@ -10754,14 +10544,7 @@ button.theme-accent-swatch.is-scheme[aria-pressed="true"] { outline-color: color
   button.theme-accent-swatch::after, .theme-accent-swatch::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
 }
 
-/* Legacy widget workbench styles (no settings page; canvas uses WidgetCanvas). */
-.widget-settings-toolbar { display: flex; align-items: flex-end; gap: 7px; flex-wrap: wrap; margin: 10px 0; }
-.widget-settings-toolbar label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: var(--font-meta); text-transform: uppercase; }
-.widget-settings-toolbar select { min-width: 120px; height: 29px; }
-.widget-settings-toolbar button { height: 29px; }
-
 html[data-density="balanced"] .timeline, body[data-density="balanced"] .timeline { gap: 10px; }
-html[data-density="balanced"] .set-row, body[data-density="balanced"] .set-row { padding-block: 11px; }
 body[data-density="balanced"] .composer { padding-block: 10px; }
 
 @media (max-width: 700px) {
@@ -10869,11 +10652,6 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
   flex: none; width: min(var(--chat-measure), calc(100% - 72px)); margin: 8px auto 0;
   border: 1px solid var(--border-soft); border-radius: var(--radius-surface); background: var(--sunken);
 }
-.widget-placement-toolbar {
-  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-  margin: 6px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border-soft);
-}
-.widget-placement-toolbar .widget-save-state { margin: 0 auto 0 0; }
 .header-user-menu { position: relative; flex: none; }
 /* User menu content renders through ui/Menu (portal .ui-menu). */
 .header-profile { display: flex; align-items: center; gap: 6px; padding: 0 4px; border: 0; background: transparent; }
@@ -11330,18 +11108,8 @@ html[dir="rtl"] .panel-sheet {
 .rail:dir(rtl) .module-view-dock-action svg {
   transform: scaleX(-1);
 }
-html[dir="rtl"] .settings-nav {
-  border-right: 0;
-  border-left: 1px solid var(--border-soft);
-}
 html[dir="rtl"] .menu-popup button {
   text-align: right;
-}
-html[dir="rtl"] .settings-nav-item {
-  text-align: right;
-}
-html[dir="rtl"] .settings-nav-chevron {
-  transform: scaleX(-1);
 }
 html[dir="rtl"] .sidebar-search > svg {
   left: auto;
@@ -11354,9 +11122,6 @@ html[dir="rtl"] .sidebar-search .sidebar-search-clear {
 html[dir="rtl"] .sel svg {
   right: auto;
   left: 8px;
-}
-html[dir="rtl"] .settings-mobile-back > span {
-  transform: scaleX(-1);
 }
 html[dir="rtl"] .header-spacer,
 html[dir="rtl"] .composer-primary,
@@ -11441,52 +11206,6 @@ html[dir="rtl"] input[type="number"] {
 .widget-quick-actions button strong { font-size: var(--font-meta); }
 .widget-quick-actions button small { color: var(--muted); font-size: 8.5px; }
 
-/* Settings pages share the Usage workbench footprint on desktop. A page must
-   adapt inside this shell rather than widening the modal by itself. */
-.settings-scrim { padding: 3vh max(2vw, 12px); }
-.settings-shell {
-  width: min(96vw, 1180px); max-width: 1180px; height: 94vh; max-height: none;
-  border-radius: var(--radius-sheet);
-}
-.settings-nav { width: 232px; min-width: 232px; padding-bottom: 0; background: var(--panel); }
-.settings-nav-search { margin: 12px 12px 8px; }
-.settings-nav-list { padding: 0 8px 10px; }
-.settings-nav-group { padding: 12px 10px 4px; font-size: var(--font-meta); }
-/* Main / Packages: one strip the width of the list, both halves equal. The
-   tab names the first group under it, so that group has no caption. */
-.settings-nav-tabs { display: flex; flex: none; margin: 0 var(--space-3) var(--space-2); }
-.settings-nav-tabs > .ui-tab { flex: 1; min-width: 0; }
-/* A combined row (Tools, Access) opens into sub-rows: same row, empty icon
-   column. Where rows show a chevron (phone), an open row turns it down. */
-.settings-nav-parent.open { color: var(--text); }
-.settings-nav-parent.open > .settings-nav-chevron { transform: rotate(90deg); }
-.settings-nav-item { min-height: var(--control-h-sm); display: flex; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-control); font-size: var(--font-body); }
-.settings-nav-item.active { color: var(--text); background: var(--accent-wash); font-weight: 650; }
-.settings-nav-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  margin-right: 7px;
-  font-size: 12px;
-  line-height: 1;
-}
-.settings-nav-icon svg { width: 15px; height: 15px; color: currentColor; }
-.settings-nav .nav-foot { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--border-soft); color: var(--faint); font-size: var(--font-meta); }
-.settings-nav .nav-foot button { height: var(--control-h-sm); border-color: var(--border-soft); background: var(--elevated); color: var(--text-dim); font-size: var(--font-meta); }
-.settings-pane-head {
-  height: auto;
-  min-height: var(--control-h-lg);
-  padding: var(--space-2) var(--space-5);
-  background: var(--elevated);
-}
-.settings-pane-head-copy { flex: 1; min-width: 0; }
-.settings-pane-head-actions { display: flex; align-items: center; gap: var(--space-1); }
-.settings-pane-title { font-size: var(--font-heading); }
-.settings-pane-body { padding: var(--space-3) var(--space-5) var(--space-6); }
-/* Providers & Models owns its own inner scroll (the provider list). Make the
-   pane a flex column so the page fills the shell's full height instead of
-   stopping at a vh cap that left the list clipped with dead space below. */
-.settings-page-models .settings-pane-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .theme-picker-pop { border-radius: var(--radius-surface); }
 @media (max-width: 1180px) {
   .workspace-customize-panel { flex-basis: 300px; }
@@ -11510,35 +11229,8 @@ html[dir="rtl"] input[type="number"] {
   .composer-chat { padding-inline: 16px; }
 }
 
-.widget-settings-toolbar {
-  position: sticky;
-  top: -1px;
-  z-index: 12;
-  min-height: 54px;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -22px 14px;
-  padding: 8px 22px;
-  border-bottom: 1px solid var(--border-soft);
-  background: var(--panel);
-}
-.widget-settings-toolbar > label { margin-right: 3px; }
-.widget-settings-toolbar select { min-width: 108px; background: var(--elevated); }
-
 .widget-choice-glyph { display: grid; place-items: center; width: var(--control-h); height: var(--control-h); flex: none; border: 1px solid var(--material-glass-border); border-radius: var(--radius-card); background: var(--material-glass); color: var(--accent-text); box-shadow: var(--material-glass-highlight), var(--shadow-sm); }
 .widget-choice-glyph svg { width: var(--icon-lg); height: var(--icon-lg); }
-
-.widget-library-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; background: var(--sunken); }
-.widget-library-preview > header { min-height: 64px; display: flex; align-items: center; gap: 8px; padding: 11px 16px; border-bottom: 1px solid var(--border-soft); background: color-mix(in srgb, var(--elevated) 72%, transparent); }
-.widget-library-preview > header > div { display: flex; flex-direction: column; }
-.widget-library-preview > header strong { font-size: var(--font-meta); }
-.widget-library-preview > header span { color: var(--muted); font-size: 8px; }
-.live-badge { margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 4px 7px; border: 1px solid color-mix(in srgb, var(--green) 45%, var(--border)); border-radius: var(--radius-round); color: var(--green-on-wash) !important; background: var(--green-wash); }
-.live-badge i { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
-
-/* Widget-areas (WA2): the Library's area inspector — a per-area picker, what
-   is currently placed there, and every area as a drop target. */
-.widget-library-preview .picker-select { margin: 10px 16px 0; }
 
 /* Widget-areas (WA3): a capability launcher placed into a rail area matches
    the built-in rail icons of whichever rail it lands in. */
@@ -11557,14 +11249,9 @@ html[dir="rtl"] input[type="number"] {
 .picker-group { color: var(--muted); font-size: var(--font-meta); letter-spacing: .06em; }
 .picker-item .palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-@media (max-width: 900px) {
-  .widget-library-preview { min-height: 620px; }
-}
-
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
 .sidebar { transform: translateX(calc(var(--stack-dir, 1) * -102%)); visibility: hidden; }
   .sidebar.open { transform: none; visibility: visible; }
-  .widget-settings-toolbar { position: static; margin-inline: -14px; }
 }
 
 /* Settings → Packages: one sticky find toolbar (search · status · category)
@@ -11597,7 +11284,7 @@ html[dir="rtl"] input[type="number"] {
 .packages-search .ui-input::-webkit-search-cancel-button { display: none; }
 .packages-search > .ui-icon-btn { position: absolute; inset-inline-end: 2px; }
 .packages-filters { display: flex; flex: none; align-items: center; gap: var(--space-2); min-width: 0; }
-.packages-filters > .seg { flex: none; justify-content: flex-start; }
+.packages-filters > .seg { flex: none; }
 .seg-count {
   margin-inline-start: 6px; color: var(--faint); font-style: normal; font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -11678,92 +11365,6 @@ font-variant-numeric: tabular-nums; white-space: nowrap;
   margin: 0;
   line-height: var(--font-meta-lh);
   text-wrap: pretty;
-}
-
-/* Keep desktop nav tuning before mobile overrides so the mobile list wins. */
-.settings-nav-group {
-  padding: 13px 10px 5px;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  font-weight: 800;
-  letter-spacing: .1em;
-}
-.settings-nav-item {
-  min-height: 35px;
-  padding: 7px 10px;
-  color: var(--text-dim);
-  font-size: var(--font-body);
-}
-@media (hover: hover) {
-  .settings-nav-item:hover:where(:not(:disabled)) { color: var(--text); background: var(--elevated); }
-}
-@media (max-width: 700px) {
-.settings-scrim { padding: 4vh 2vw; }
-  .settings-shell {
-    flex-direction: column; width: min(96vw, 100%); max-width: none; height: 92dvh;
-  }
-  .settings-nav {
-    width: 100%; min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; padding-bottom: 0;
-    border-right: none;
-  }
-  .settings-mobile-nav.settings-shell .settings-nav { height: 100%; }
-  .settings-nav > .nav-foot { display: none; }
-  .settings-nav-search { flex: none; margin: 12px 12px 8px; }
-  .settings-nav-list {
-    padding: 0 10px 14px;
-    flex-direction: column; align-items: stretch; gap: 2px;
-  }
-  .settings-nav-group { display: block; }
-  .settings-nav-item { flex: none; width: 100%; min-height: 42px; padding-inline: 12px; white-space: normal; }
-  .settings-results { flex: 1; min-height: 0; overflow-y: auto; }
-  /* The two stages are layers of one stack sharing the shell's single grid
-     cell: the list stays mounted (retreated, then unpainted) under a page, so
-     Back reveals it already rendered and a swipe can show it peeking in. Stage
-     motion lives in surfaceMotion.css. */
-  .settings-shell { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-  .settings-shell > :is(.settings-nav, .settings-pane) {
-    position: relative;
-    grid-area: 1 / 1;
-    min-width: 0;
-    min-height: 0;
-  }
-  .settings-mobile-nav .settings-pane { display: none; }
-  .settings-mobile-page .settings-nav { visibility: hidden; }
-  .settings-mobile-page .settings-pane {
-    width: 100%; min-height: 0; display: flex; flex-direction: column;
-  }
-  .settings-mobile-page .settings-pane-head {
-    display: block;
-    min-height: 0; padding: 8px 12px;
-  }
-  .settings-pane-head-bar {
-    width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: space-between;
-  }
-  .settings-mobile-page .settings-pane-head .dialog-hint { display: none; }
-  .settings-mobile-back {
-    display: inline-flex; align-items: center; gap: 7px;
-    height: 30px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font-size: var(--font-meta); font-weight: 650;
-  }
-  @media (hover: hover) {
-    .settings-mobile-back:hover:where(:not(:disabled)) { background: transparent; color: var(--text); }
-  }
-  .settings-pane-body { padding-inline: 20px; }
-  .settings-mobile-page .widget-settings-toolbar,
-  .settings-mobile-page .widget-placement-toolbar {
-    position: static;
-    margin-inline: -20px;
-    flex-wrap: wrap;
-  }
-  .settings-mobile-page .set-page-head { padding-top: 0; }
-  .settings-pane-body .set-row {
-    align-items: stretch; flex-direction: column; gap: 10px;
-  }
-  .settings-pane-body .set-row-control {
-    width: 100%; min-width: 0; max-width: 100%; flex-shrink: 1; justify-content: flex-start;
-  }
-  .settings-pane-body .set-row-control > input,
-  .settings-pane-body .set-row-control > select,
-  .settings-pane-body .set-row-control > textarea { width: 100%; max-width: 100%; }
 }
 
 /* Focus/canvas workspace overhaul. */
@@ -11909,55 +11510,6 @@ font-variant-numeric: tabular-nums; white-space: nowrap;
     min-height: var(--tap);
   }
   .widget-menu-trigger { min-height: var(--tap); }
-}
-
-/* Usage settings — Polyth-native analytics workbench. The data-rich page keeps
-   the shared Settings shell, theme roles, control geometry, and warm surfaces.
-   It never re-sizes the scrim or the shell itself: on phones every Settings
-   page is the same full-screen layer. */
-.settings-page-usage {
-  --usage-bg: var(--bg);
-  --usage-sidebar: var(--panel);
-  --usage-card: var(--elevated);
-  --usage-card-raised: var(--raised);
-  --usage-border: var(--border-soft);
-  --usage-border-strong: var(--border);
-  --usage-text: var(--text);
-  --usage-muted: var(--muted);
-  --usage-faint: var(--faint);
-  width: min(96vw, 1180px);
-  max-width: 1180px;
-  height: 94vh;
-  height: 94dvh;
-  border-color: var(--border);
-  border-radius: var(--radius-sheet);
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: var(--shadow-lg);
-}
-.settings-page-usage .settings-pane { min-width: 0; background: var(--bg); }
-.settings-page-usage .settings-pane-head { display: flex; }
-.settings-page-usage .settings-pane-body {
-  height: auto;
-  padding: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-.settings-page-usage button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-@keyframes usage-spin { to { transform: rotate(360deg); } }
-@media (max-width: 700px) {
-  .settings-page-usage .settings-mobile-back {
-    min-height: var(--tap);
-  }
-}
-
-@media (pointer: coarse) {
-.settings-page-usage .settings-mobile-back {
-min-height: var(--tap);
-}
 }
 
 /* ==================== NTF-01 notification centre =========================== */
@@ -12433,12 +11985,6 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
   .projects-settings-path { order: 0; }
   .projects-settings-picker > .ui-btn { width: 100%; min-height: var(--tap); }
   .project-default-model-picker { width: 100%; max-width: none; }
-  /* A narrow split pane stacks rows by its own width, not the viewport;
-     switch-only rows stay inline like the phone rule (C7). */
-  .projects-settings-page .set-row:not(:has(> .set-row-control > .switch:only-child)) { flex-direction: column; align-items: stretch; }
-  .projects-settings-page .set-row:not(:has(> .set-row-control > .switch:only-child)) > .set-row-control {
-    width: 100%; max-width: none; flex-wrap: wrap; justify-content: flex-start;
-  }
 }
 
 /* ================== Mobile session mock overlay ==========================
@@ -12931,29 +12477,6 @@ width: 20px; height: 20px;
 .composer-goals > svg,
 .composer-auto-approve > svg { transform: none; }
 
-.widget-order-chip {
-  min-height: var(--tap);
-  cursor: grab;
-}
-.widget-order-chip.hidden { opacity: .55; cursor: default; }
-.widget-order-chip.dragging { border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus-wash); }
-.widget-order-chip.drag-over { background: var(--accent-wash); }
-.widget-drag-handle,
-.widget-order-controls > button {
-  width: var(--tap); min-width: var(--tap); height: var(--tap); min-height: var(--tap);
-  display: inline-grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--faint);
-}
-.widget-drag-handle { touch-action: none; cursor: grab; }
-.widget-order-chip input[type="checkbox"] {
-  width: var(--tap); min-width: var(--tap); height: var(--tap); min-height: var(--tap);
-  display: grid; place-content: center; margin: 0; appearance: none; border: 0; background: transparent; cursor: pointer;
-}
-.widget-order-chip input[type="checkbox"]::before {
-  content: ""; width: 16px; height: 16px; border: 1px solid var(--border); border-radius: calc(4px * var(--corner-radius-scale)); background: var(--sunken);
-}
-.widget-order-chip input[type="checkbox"]:checked::before {
-  border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 3px var(--elevated);
-}
 .project-icon-input { width: 74px; text-align: center; font-size: 18px; }
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
 .timeline { padding-inline: 12px; }
@@ -14901,22 +14424,10 @@ body[data-density="compact"] { --density-scale: .75; --density-pad: var(--space-
    the earlier per-density gaps never applied. */
 body[data-density] .timeline { gap: var(--timeline-gap); }
 body[data-density] .bubble { padding: var(--density-pad) calc(var(--density-pad) + 2px); }
-body[data-density] .set-row { padding-block: calc(var(--density-pad) - 1px); }
 body[data-density="compact"] .header { min-height: 44px; }
 body[data-density="comfortable"] .header { min-height: 60px; }
 
 .widget-card.editing.selected { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-wash); }
-.widget-placement-toolbar {
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-.widget-placement-toolbar .widget-save-state { margin: 0; min-width: 150px; }
 
 @keyframes widget-surface-flash { 0%, 100% { box-shadow: none; } 35% { box-shadow: 0 0 0 3px var(--accent-line); } }
 
@@ -14943,9 +14454,6 @@ body[data-density="comfortable"] .header { min-height: 60px; }
   bottom: 6px;
   z-index: 12;
 }
-@media (max-width: 700px) {
-  .widget-placement-toolbar { align-items: stretch; }
-}
 
 /* ---------- responsive settings, dialogs, drawers, and config surfaces ----
    Modal surfaces own their scroll; the document behind them never moves.
@@ -14957,22 +14465,10 @@ html[data-modal-surface="open"] body {
   overscroll-behavior: none;
 }
 
-.settings-nav-scroll,
-.settings-mobile-nav-head { display: contents; }
-/* In another server's Space: why most settings are not listed. */
-.settings-joined-note {
-  margin: 0 var(--space-2) var(--space-2); padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control); background: var(--sunken); line-height: var(--font-meta-lh);
-}
 .dialog-panel,
-.settings-pane,
-.settings-pane-body,
 .panel-sheet,
 .panel-sheet .rail-body,
-.sidebar,
-.widget-library-overlay,
-.widget-library-browser,
-.widget-library-preview { min-width: 0; }
+.sidebar { min-width: 0; }
 
 .settings-pane-body table,
 .dialog-panel table,
@@ -14989,9 +14485,6 @@ html[data-modal-surface="open"] body {
 @media (pointer: coarse) {
 :is(.settings-shell, .dialog-panel, .panel-sheet, .sidebar) select {
     min-height: var(--tap);
-    touch-action: manipulation;
-  }
-  :is(.settings-shell, .dialog-panel, .panel-sheet, .sidebar) button:not(.widget-drag-handle) {
     touch-action: manipulation;
   }
 }
@@ -15046,148 +14539,11 @@ min-height: var(--tap);
 
   .worktree-session-dialog .ui-dialog-foot > .muted { width: 100%; flex-basis: 100%; }
 
-  /* Full-screen settings navigation and page stages. The layer fills the
-     `inset: 0` scrim, so it reaches the physical screen edge on every engine;
-     a `--visual-vh` height could stop short and leave a band of workspace at
-     the bottom. The keyboard case is the band contract in mobileViewport.css. */
-  .settings-scrim {
-    align-items: stretch;
-    padding: 0;
-    overflow: hidden;
-  }
-  .scrim.settings-scrim > .settings-shell {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: 100%;
-    border: 0;
-    border-radius: 0;
-  }
-  .settings-mobile-back {
-    min-width: var(--tap);
-    min-height: var(--tap);
-  }
-  .settings-nav-search {
-    min-height: var(--tap);
-    margin: var(--space-1) var(--space-2) var(--space-1);
-    font-size: max(var(--font-input), 18px);
-  }
-  .settings-nav-list {
-    gap: 0;
-    padding-inline: var(--space-2);
-    padding-bottom: max(16px, var(--safe-bottom));
-  }
-  .settings-nav-group {
-    padding: var(--space-2) var(--space-2) var(--space-1);
-    font-size: max(var(--font-label), 15px);
-  }
-  .settings-nav-item {
-    min-height: var(--tap);
-    gap: 0;
-    padding-inline: var(--space-2);
-    font-size: max(var(--font-label), 18px);
-  }
-  .settings-nav-icon { width: var(--icon-xl); margin-inline-end: var(--space-1); }
-  .settings-nav-icon svg { width: var(--icon-xl); height: var(--icon-xl); }
-  .settings-mobile-page .settings-pane-head {
-    padding: var(--safe-top) 10px 6px;
-    background: var(--elevated);
-  }
-  .settings-pane-head-bar { min-width: 0; min-height: 50px; gap: 8px; }
-  .settings-mobile-title {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    font-size: 15px;
-    font-weight: 680;
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .settings-mobile-back {
-    justify-content: flex-start;
-    padding-inline: 5px;
-    font-size: 13px;
-  }
-  /* A 320–390px phone cannot fit "Назад", a long page title and two icon
-     buttons: the title truncated to "Голосовий реж…". The arrow alone reads
-     as Back (the button keeps its accessible name), so the title gets the
-     room. */
-  @media (max-width: 399px) {
-    .settings-mobile-back .ui-btn-label { display: none; }
-    .settings-mobile-back { min-width: var(--tap); justify-content: center; }
-  }
-  .settings-mobile-page .settings-pane-body {
-    padding: 10px 16px max(24px, var(--safe-bottom));
-    /* A phone page scrolls vertically only. A decorative bleed (a sticky
-       toolbar's backdrop) or one over-wide row must not let the whole page
-       pan sideways under the thumb. */
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-  .settings-pane-body .set-row {
-    align-items: stretch;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding-block: var(--space-4);
-  }
-  .settings-pane-body .set-row-control {
-    width: 100%;
-    max-width: none;
-    justify-content: flex-start;
-  }
-  .settings-pane-body .set-row-control > :is(.ui-input, .picker, .seg),
-  .settings-pane-body .set-add-form > .ui-btn {
-    width: 100%;
-    max-width: none;
-  }
-  .settings-pane-body .set-row-control > .ui-btn {
-    min-height: var(--tap);
-  }
-  /* Stacked under its label, a quiet toggle lines its text up with the label. */
-  .settings-pane-body .set-row-control > .settings-disclosure-toggle:only-child { margin-inline-start: calc(-1 * var(--space-2)); }
-  .settings-results { padding-inline: 10px; }
-  .settings-result { min-height: 48px; justify-content: center; padding-inline: 12px; }
-
-  /* Mobile forms are one readable column. */
-  .settings-pane-body .set-row { gap: 9px; padding-block: 15px; }
-  .settings-pane-body .set-row-control {
-    flex-wrap: wrap;
-    align-items: stretch;
-  }
-.settings-pane-body .set-add-form > :is(input, select, textarea),
-.dialog-panel :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) {
-width: 100%;
-    min-width: 0;
-    max-width: 100%;
-}
-
-  .settings-pane-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea),
+  :is(.settings-pane-body, .dialog-panel) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) { font-size: 16px; }
   .dialog-panel :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) {
-    font-size: 16px;
+    width: 100%; min-width: 0; max-width: 100%;
   }
-  .settings-pane-body select,
   .dialog-panel select { min-height: var(--tap); }
-  .settings-pane-body .set-row-control > .seg {
-    width: 100%;
-    justify-content: stretch;
-  }
-  .settings-pane-body .set-row-control > .seg button { min-height: 38px; flex: 1 1 auto; }
-  .settings-pane-body .size-stepper { width: 100%; }
-  /* A phone pane gives the track the room; the specimen is the first thing to
-     go, because the number and the nudges still describe the choice. */
-  .settings-pane-body .size-stepper-track { max-width: none; }
-  .settings-pane-body .size-stepper-specimen { display: none; }
-.mcp-form-row,
-.behavior-editor-foot {
-align-items: stretch;
-    flex-direction: column;
-}
-
-.mcp-form-row > button {
-width: 100%; min-height: var(--tap);
-}
 
   .theme-import-actions { flex-wrap: wrap; }
   .theme-import-actions button { min-height: var(--tap); flex: 1 1 150px; }
@@ -15341,14 +14697,6 @@ width: 100%; min-height: var(--tap);
     min-width: 0;
     max-width: none;
     margin-left: 0;
-  }
-  .widget-settings-toolbar { align-items: stretch; flex-direction: column; }
-  .widget-settings-toolbar > :is(label, select, button),
-  .widget-settings-toolbar label select { width: 100%; }
-  .widget-library-preview {
-    min-height: 0;
-    max-height: min(360px, 42dvh);
-    flex: 0 1 min(360px, 42dvh);
   }
   .workspace-customize-panel { width: 100%; min-width: 0; }
   .widget-workspace > .widget-add-panel,
@@ -15599,10 +14947,6 @@ font-size: var(--font-meta);
 transform: none;
 }
 
-/* Inline fixed widths from feature JSX now resolve through responsive classes. */
-.mcp-server-name { max-width: 100%; flex: 1 1 140px; }
-.mcp-command { max-width: 100%; flex: 1 1 200px; }
-.mcp-secret-key { max-width: 100%; flex: 1 1 160px; }
 .about-capabilities { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .about-downloads { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .about-downloads .tag { text-decoration: none; }
@@ -15805,14 +15149,6 @@ button[aria-busy="true"] { position: relative; }
 .sidebar-backdrop,
 .panel-sheet-backdrop,
 .sheet-backdrop { animation: fade var(--motion-normal) var(--motion-ease); }
-@media (max-width: 700px) {
-  /* Phone Settings stages move with the stack grammar (surfaceMotion.css);
-     a page only scrolls vertically, horizontal drags are the stack's. */
-  .settings-mobile-page .settings-pane {
-    display: flex;
-    touch-action: pan-y;
-  }
-}
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
 /* The project/session destination is a true full-screen mobile picker with
@@ -16511,7 +15847,6 @@ min-width: 0;
   .event-list,
   .gh-list,
   .knowledge-panel,
-  .mcp-list,
   .ntc-list,
   .provider-list,
   .track-steps
@@ -16532,20 +15867,7 @@ min-width: 0;
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
 }
-.settings-pane-body :is(
-  .set-row,
-  .set-row-text,
-  .set-row-control,
-  .set-add-form,
-  .mcp-form,
-  .mcp-form-row,
-  .plugin-library,
-  .provider-card,
-  .credential-vault-form,
-  .ha-settings
-) {
-  min-width: 0;
-}
+.settings-pane-body :is(.provider-card, .credential-vault-form) { min-width: 0; }
 .settings-pane-body :is(.provider-list, .plugin-log) {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -16571,11 +15893,6 @@ min-width: 0;
   overflow-wrap: anywhere;
 }
 .empty-state-action { min-height: var(--tap); }
-.settings-pane-body .set-row-text { overflow-wrap: anywhere; }
-.settings-pane-body .set-row-hint.mono,
-.settings-pane-body .mcp-import-preview {
-overflow-wrap: anywhere;
-}
 
 .ntc-list {
   margin: 0;
@@ -16596,37 +15913,6 @@ min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@container feature-panel (max-width: 700px) {
-  /* Settings pages */
-  .settings-pane-body .set-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .settings-pane-body .set-row-control {
-    width: 100%;
-    max-width: none;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-  .settings-pane-body .set-row-control > :is(input, select, textarea, .seg, .picker) {
-    width: 100%;
-    max-width: none;
-  }
-.settings-pane-body .mcp-form-row {
-align-items: stretch;
-    flex-direction: column;
-}
-
-.settings-pane-body .set-add-form > :is(input, select, textarea, button),
-.settings-pane-body .mcp-form-row > :is(input, select, textarea, button, .seg) {
-width: 100%;
-    max-width: none;
-}
-
-  /* The switch keeps its compact track; its transparent ::after hit box
-     already reaches --hit-min/--tap on coarse pointers. */
-}
-
 /* Shared rules recovered while splitting package CSS. Only cross-package
    controls, the .view-* page scaffold, and its single responsive block live
    here; feature-specific rules belong to their package stylesheets. */
@@ -17411,10 +16697,9 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
    surrounding lines. */
 @container feature-panel (max-width: 700px) {
   :is(.module-view-content, .settings-pane-body, .widget-card-body)
-    button:not(.switch):not(.package-toggle):not(.widget-drag-handle):not(.resource-link):not([class^="ui-"]):not([class*=" ui-"]) {
+    button:not(.switch):not(.resource-link):not([class^="ui-"]):not([class*=" ui-"]) {
     min-width: var(--tap);
     min-height: var(--tap);
-    touch-action: manipulation;
   }
   :is(.module-view-content, .settings-pane-body, .widget-card-body) :is(
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
@@ -17437,8 +16722,6 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
   .view-sub { max-width: 60ch; overflow-wrap: anywhere; }
   .view-toolbar > .view-toolbar-row { align-items: stretch; flex-direction: column; }
   .view-toolbar > .view-toolbar-row > :is(select, button) { width: 100%; max-width: none; }
-  .settings-pane-body .set-add-form:not(.set-add-col) { align-items: stretch; flex-direction: column; }
-  .settings-pane-body .set-add-form:not(.set-add-col) > button { width: 100%; }
 }
 
 /* Shared source-control primitives used by both the git and github surfaces. */
@@ -22209,257 +21492,320 @@ body.desktop-app[data-desktop-platform="win32"][data-desktop-controls-position] 
 
 .project-repository-count { flex: 0 0 auto; font-weight: 400; }
 
-/* Mobile Settings navigation: one calm, card-based surface per group. The
-   existing two-stage model, search, focus trap, and shared icon primitives stay
-   intact; only the phone presentation is regrouped. */
-.settings-nav-search-shell,
+/* ---- Settings window (canonical; contract: docs/dev/ui.md §4.5) ----------
+   The window, its menu with the search, the page header and the pane, in one
+   block: desktop first, the phone's full-screen layers at the end. What a page
+   is built from follows in the next block. */
+.settings-scrim { padding: 3vh max(2vw, 12px); }
+/* A page adapts inside this footprint; none widens the window by itself. */
+.settings-shell {
+  width: min(96vw, 1180px); height: 94vh; display: flex; overflow: hidden; outline: none;
+  border: 1px solid var(--material-glass-border); border-radius: var(--radius-sheet);
+  background: var(--material-glass-strong);
+  box-shadow: var(--material-glass-highlight), var(--material-glass-shadow);
+  animation: rise var(--motion-surface) var(--motion-ease);
+}
+
+/* Menu: its search stands on the page header's line. The wrappers only draw
+   something on a phone. */
+.settings-nav {
+  flex: none; width: 232px; display: flex; flex-direction: column; padding: var(--space-2) 10px 0;
+  border-inline-end: 1px solid var(--border-soft); background: var(--panel);
+}
+.settings-nav-scroll,
+.settings-mobile-nav-head,
 .settings-nav-section,
 .settings-nav-group-list { display: contents; }
-.settings-nav-search-icon,
+/* In another server's Space: why most settings are not listed. */
+.settings-joined-note {
+  margin: 0 var(--space-2) var(--space-2); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control); background: var(--sunken); line-height: var(--font-meta-lh);
+}
+/* Main / Packages: one strip the width of the list, both halves equal. The
+   tab names the first group under it, so that group has no caption. */
+.settings-nav-tabs { flex: none; margin: 0 var(--space-3) var(--space-2); }
+.settings-nav-tabs > .ui-tab { flex: 1; min-width: 0; }
+.settings-nav-list {
+  flex: 1; display: flex; flex-direction: column; gap: 1px;
+  overflow-y: auto; padding: 0 var(--space-2) var(--space-2);
+}
+.settings-nav-group {
+  padding: var(--space-4) var(--space-2) var(--space-1);
+  color: var(--muted); font-size: var(--font-meta); font-weight: 650;
+  letter-spacing: .06em; text-transform: uppercase;
+}
+/* Hover is a neutral overlay; the current page is an accent wash with a bar at
+   its start. Its label stays body ink (an accent on its own wash reached only
+   2.2-4.2:1 across the palettes) and keeps its weight, so labels never
+   reflow. */
+.settings-nav-item {
+  position: relative; flex: none; display: flex; align-items: center;
+  min-height: var(--control-h-sm); padding: var(--space-1) var(--space-2);
+  border: 0; border-radius: var(--radius-control);
+  color: var(--text-dim); font-size: var(--font-body); font-weight: 500; line-height: 1.25; text-align: start;
+}
+.settings-nav-item.active { background: var(--accent-wash); color: var(--text); }
+@media (hover: hover) {
+  .settings-nav-item:hover:where(:not(:disabled, .active)) { background: var(--surface-overlay-hover); color: var(--text); }
+  .settings-nav-item.active:hover:where(:not(:disabled)) { background: var(--accent-wash); color: var(--text); }
+}
+.settings-nav-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.settings-nav-icon { flex: none; display: grid; place-items: center; width: 18px; margin-inline-end: 7px; }
+.settings-nav-icon svg { width: 15px; height: 15px; }
+.settings-nav-label { flex: 1; min-width: 0; }
+/* A combined row (Tools, Access) opens into sub-rows: same row, empty icon
+   column. Where rows show a chevron (phone), an open row turns it down. */
+.settings-nav-parent.open { color: var(--text); }
 .settings-nav-chevron { display: none; }
-.settings-nav-label { min-width: 0; flex: 1; }
+.settings-nav-parent.open > .settings-nav-chevron { transform: rotate(90deg); }
+html[dir="rtl"] .settings-nav-chevron { transform: scaleX(-1); }
+/* The Advanced switch and what packages add, pinned under the list: the label
+   on the captions' edge, the switch on the search field's. */
+.settings-nav .nav-foot {
+  flex: none; padding-block-end: var(--space-1); padding-inline: var(--space-4) var(--space-3);
+  border-top: 1px solid var(--border-soft);
+}
+.settings-nav .nav-foot > .set-row { min-height: max(var(--hit-min), var(--control-h-sm)); padding-block: 0; }
+.settings-nav .nav-foot .set-row-label { color: var(--text-dim); font-size: var(--font-body); }
+
+/* Search: the field with its magnifier, shortcut hint and clear button. The
+   shell draws its own clear button; WebKit's would be a second one. */
+.settings-nav-search-shell { position: relative; display: flex; align-items: center; }
+.settings-nav-search { flex: 1; min-width: 0; }
+.settings-nav-search::-webkit-search-cancel-button { display: none; }
+.settings-nav-search-icon { display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.settings-nav-search-clear.ui-icon-btn { color: var(--muted); }
+@media (min-width: 701px) {
+  /* A list taller than the window fades out above the foot. */
+  .settings-nav-list {
+    scroll-padding-block: var(--space-2);
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 var(--space-2));
+    mask-image: linear-gradient(to top, transparent, #000 var(--space-2));
+  }
+  .settings-nav-section:first-child .settings-nav-group { padding-top: var(--space-2); }
+  .settings-nav-item.active::before {
+    content: ""; position: absolute; inset-block: 7px; inset-inline-start: 0;
+    width: 2px; border-radius: calc(2px * var(--corner-radius-scale)); background: var(--accent);
+  }
+  .settings-nav-search-shell { flex: none; margin: 0 var(--space-3) var(--space-2); }
+  .settings-nav-search-shell .settings-nav-search { padding-inline: calc(var(--space-2) + var(--icon-sm) + 6px) 44px; }
+  .settings-nav-search-shell:focus-within:not(.has-query) .settings-nav-search { padding-inline-end: var(--space-2); }
+  .settings-nav-search-shell.has-query .settings-nav-search { padding-inline-end: calc(var(--control-h-sm) + var(--space-1)); }
+  :is(.settings-nav-search-icon, .settings-nav-search-kbd, .settings-nav-search-clear) {
+    position: absolute; top: 50%; transform: translateY(-50%);
+  }
+  .settings-nav-search-icon { inset-inline-start: var(--space-2); }
+  .settings-nav-search-clear { inset-inline-end: var(--space-1); }
+  .settings-nav-search-kbd {
+    inset-inline-end: 6px;
+    padding: 0 4px; border: 1px solid var(--hair); border-radius: calc(4px * var(--corner-radius-scale));
+    color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 500; line-height: 1.4; pointer-events: none;
+  }
+  .settings-nav-search-shell:focus-within .settings-nav-search-kbd { opacity: 0; }
+}
+
+/* Search results: a page row, then the rows it holds. The Enter target and the
+   hover are one quiet wash. */
+.settings-results { display: flex; flex-direction: column; overflow-y: auto; padding: var(--space-1); }
+.settings-result {
+  /* The column scrolls; it must not squeeze a row until its text runs over
+     the next one. */
+  --result-inset: var(--space-2);
+  flex: none; display: grid; align-content: center; gap: 1px var(--space-2); padding: 6px var(--result-inset);
+  border: 0; border-radius: calc(var(--radius-control) - 1px); background: none;
+  color: var(--text); font-size: 12.5px; text-align: start; cursor: pointer;
+}
+.settings-result.cursor { background: var(--surface-overlay-hover); }
+@media (hover: hover) {
+  .settings-result:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
+}
+.settings-result-pagehead { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; margin-top: var(--space-2); }
+.settings-result-pagehead:first-child { margin-top: 0; }
+.settings-result-item { padding-inline-start: calc(var(--result-inset) + 15px + 2 * var(--space-2)); }
+.settings-result-label { font-weight: 500; }
+.settings-result-pagehead .settings-result-label { font-weight: 600; }
+.settings-result-hint { color: var(--muted); font-size: var(--font-meta); }
+.settings-result-icon { display: grid; place-items: center; color: var(--muted); }
+.settings-result-icon svg { width: 15px; height: 15px; }
+.settings-result-page { color: var(--faint); font-size: var(--font-meta); font-weight: 500; }
+.settings-result.cursor :is(.settings-result-icon, .settings-result-page) { color: var(--accent-text); }
+.settings-results-empty {
+  display: grid; justify-items: start; gap: var(--space-1);
+  padding: var(--space-4) var(--space-3); line-height: var(--font-meta-lh);
+}
+.settings-results-empty strong { color: var(--text); font-size: var(--font-body); font-weight: 600; overflow-wrap: anywhere; }
+.settings-results-empty .ui-btn { margin-top: var(--space-1); margin-inline-start: calc(var(--space-2) * -1); }
+
+/* Stable menu skeleton while package pages register (no pop-in reflow). */
+.settings-nav-skeleton { display: grid; gap: var(--space-2); padding: var(--space-2); }
+.settings-nav-skeleton-row {
+  display: block; height: 12px; width: 72%; border-radius: var(--radius-control);
+  background: var(--surface-overlay-hover);
+  animation: settings-skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+.settings-nav-skeleton-row:nth-child(3n) { width: 58%; }
+.settings-nav-skeleton-row:nth-child(4n) { width: 66%; }
+.settings-nav-skeleton-row.is-group { width: 34%; height: 9px; margin-top: var(--space-3); opacity: .7; }
+.settings-nav-skeleton-row.is-group:first-child { margin-top: 0; }
+@keyframes settings-skeleton-pulse { from { opacity: .45; } to { opacity: 1; } }
+
+/* Page: the header has fixed action slots, so × never shifts between pages.
+   The pane sits on the theme's own surface, not on the shell's glass. */
+.settings-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.settings-pane-head {
+  flex: none; display: flex; align-items: center; gap: var(--space-3);
+  min-height: var(--control-h-lg); padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--border-soft); background: var(--elevated);
+}
+.settings-pane-title {
+  flex: 1; min-width: 0; margin: 0;
+  font-size: var(--font-heading); font-weight: 650; line-height: 1.25; letter-spacing: -.015em;
+}
+.settings-pane-head-actions { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
+.settings-pane-head-actions > .dialog-hint { padding-inline: var(--space-2); }
+/* A touch-only device (a phone in landscape gets the two-pane settings) has
+   no Esc key or ⌘K to press: the keyboard hints are noise there. */
+@media (hover: none) and (pointer: coarse) {
+  .settings-pane-head-actions > .dialog-hint,
+  .settings-nav-search-kbd { display: none; }
+}
+.settings-head-help-slot {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: var(--control-h-sm); min-height: var(--control-h-sm);
+}
+.settings-head-help-slot:empty { visibility: hidden; }
+/* The titles take focus only as a landing point for assistive tech. The global
+   :focus-visible wash would frame the title whenever Settings opens. */
+:is(.settings-pane-title, .settings-mobile-title):focus { outline: none; box-shadow: none; }
+.settings-pane-body {
+  flex: 1; min-height: 0; overflow: hidden auto;
+  padding: var(--space-3) var(--space-5) var(--space-6);
+}
+.settings-pane-body::-webkit-scrollbar { width: 10px; }
+.settings-pane-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: calc(var(--radius-control) - 3px); }
+/* Providers & Models owns its own inner scroll (the provider list): the pane
+   is a flex column, so the page fills the window instead of stopping at a vh
+   cap with the list clipped above dead space. */
+.settings-page-models .settings-pane-body { display: flex; flex-direction: column; overflow: hidden; }
 
 @media (max-width: 700px) {
-  .scrim.settings-scrim > .settings-shell {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: 100%;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+  /* Full screen. The layer fills the `inset: 0` scrim, so it reaches the
+     physical screen edge on every engine; a `--visual-vh` height could stop
+     short and leave a band of workspace at the bottom. The keyboard case is
+     the band contract in mobileViewport.css. */
+  .settings-scrim { align-items: stretch; padding: 0; overflow: hidden; }
+  .scrim.settings-scrim > .settings-shell { width: 100%; height: 100%; border: 0; border-radius: 0; }
+  /* The two stages are layers of one stack sharing the shell's single grid
+     cell: the list stays mounted (retreated, then unpainted) under a page, so
+     Back reveals it already rendered and a swipe can show it peeking in. Stage
+     motion lives in surfaceMotion.css; a page only scrolls vertically,
+     horizontal drags are the stack's. */
+  .settings-shell {
+    --nav-inset: calc(var(--space-4) * var(--density-scale));
+    --nav-gap: calc(var(--space-3) * var(--density-scale));
+    --nav-row-h: max(var(--tap), calc(var(--control-h-lg) * var(--density-scale)));
+    display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }
-  .settings-mobile-nav .settings-nav {
-    width: 100%;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-  /* The status bar stays clear: rows scroll under this edge, not under the
-     clock. On the layer itself, so the list keeps its place under a page. */
-  .settings-shell > .settings-nav { padding-block-start: var(--safe-top); }
+  .settings-shell > :is(.settings-nav, .settings-pane) { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  .settings-mobile-nav .settings-pane { display: none; }
+  .settings-mobile-page .settings-nav { visibility: hidden; }
+  .settings-mobile-page .settings-pane { touch-action: pan-y; }
+
   /* The list is one scroller from the status bar down: the search row sits at
-     its top and leaves with the first rows. The results below keep their own
-     scroll, so a query fits the screen and the field stays in reach. */
+     its top and leaves with the first rows. Rows scroll under the safe edge,
+     not under the clock. */
+  .settings-nav { width: 100%; padding: var(--safe-top) 0 0; border: 0; background: transparent; }
   .settings-nav-scroll {
-    min-height: 0;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+    overflow: hidden auto; overscroll-behavior: contain;
   }
   .settings-mobile-nav-head {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: none;
-    margin: var(--space-1) calc(var(--space-4) * var(--density-scale)) calc(var(--space-3) * var(--density-scale));
+    position: relative; flex: none; display: flex; align-items: center; gap: var(--space-2);
+    margin: var(--space-1) var(--nav-inset) var(--nav-gap);
   }
-  .settings-mobile-nav-head > .ui-icon-btn {
-    width: var(--tap);
-    min-width: var(--tap);
-    height: var(--tap);
-    min-height: var(--tap);
-  }
-  .settings-nav-search-shell {
-    min-height: var(--tap);
-    display: flex;
-    align-items: center;
-    gap: calc(var(--space-2) * var(--density-scale));
-    min-width: 0;
-    flex: 1;
-    margin: 0;
-    padding: 0 calc(var(--space-3) * var(--density-scale));
-    border: 1px solid var(--material-glass-border);
-    border-radius: var(--radius-surface);
-    background: var(--material-glass-strong);
-    box-shadow: var(--shadow-sm);
-  }
-  .settings-nav-search-shell:focus-within {
-    border-color: var(--accent-line);
-    box-shadow: var(--shadow-sm), 0 0 0 3px var(--focus-wash);
-  }
-  .settings-nav-search-icon {
-    width: var(--icon-xl);
-    height: var(--icon-xl);
-    display: grid;
-    place-items: center;
-    flex: none;
-    color: var(--muted);
-  }
-  /* The shell is the field; the input inside stays bare. `:not(#\#)` outranks
-     the theme-style field rules (liquid-glass capsule, macOS, Fluent) that
-     otherwise draw a second pill inside the card. */
-  .settings-nav-search-shell .settings-nav-search:not(#\#) {
-    width: auto;
-    min-width: 0;
-    min-height: var(--tap);
-    flex: 1;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text);
-    font-size: max(var(--font-input), 16px);
-  }
-  .settings-nav-search-shell .settings-nav-search:is(:focus, :focus-visible):not(#\#) {
-    outline: 0;
-    border-color: transparent;
-    box-shadow: none;
-  }
-  .settings-nav-search-shell .settings-nav-search::placeholder {
-    color: var(--muted);
-    opacity: 1;
-  }
+  .settings-mobile-nav-head > .ui-icon-btn { width: var(--tap); min-width: var(--tap); height: var(--tap); min-height: var(--tap); }
   .settings-nav-list {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    gap: calc(var(--space-5) * var(--density-scale));
-    overflow: visible;
-    padding: calc(var(--space-4) * var(--density-scale)) calc(var(--space-4) * var(--density-scale)) max(calc(var(--space-6) * var(--density-scale)), var(--safe-bottom));
+    flex: none; gap: calc(var(--space-5) * var(--density-scale)); overflow: visible;
+    padding: var(--nav-inset) var(--nav-inset) max(calc(var(--space-6) * var(--density-scale)), var(--safe-bottom));
   }
-  .settings-nav-section {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--space-3) * var(--density-scale));
-    flex: none;
+  .settings-nav-section { flex: none; display: flex; flex-direction: column; gap: var(--nav-gap); }
+  .settings-nav-group { padding: 0 calc(var(--space-2) * var(--density-scale)); line-height: 1.2; }
+  /* One calm card per group. */
+  :is(.settings-nav-search-shell, .settings-nav-group-list, .settings-results) {
+    border: 1px solid var(--material-glass-border); background: var(--material-glass-strong);
+    box-shadow: var(--material-glass-highlight), var(--shadow-sm);
   }
-  .settings-nav-group {
-    padding: 0 calc(var(--space-2) * var(--density-scale));
-    color: var(--muted);
-    font-size: var(--font-meta);
-    font-weight: 750;
-    letter-spacing: .1em;
-    line-height: 1.2;
+  body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(.settings-nav-search-shell, .settings-nav-group-list, .settings-results) {
+    background: radial-gradient(140% 140% at 50% 50%,
+      color-mix(in srgb, var(--material-glass-strong) var(--material-glass-readable-fill), transparent) 0%,
+      color-mix(in srgb, var(--material-glass-strong) var(--material-glass-readable-edge), transparent) 100%);
   }
-  .settings-nav-group-list {
-    display: block;
-    overflow: hidden;
-    border: 1px solid var(--material-glass-border);
-    border-radius: var(--radius-sheet);
-    background: var(--material-glass-strong);
-    box-shadow: var(--shadow-sm);
-  }
+  .settings-nav-group-list { display: block; overflow: hidden; border-radius: var(--radius-sheet); }
   .settings-nav-item {
-    width: 100%;
-    min-height: max(var(--tap), calc(var(--control-h-lg) * var(--density-scale)));
-    display: grid;
-    grid-template-columns: var(--icon-xl) minmax(0, 1fr) var(--icon-lg);
-    align-items: center;
-    gap: calc(var(--space-3) * var(--density-scale));
-    padding: 0 calc(var(--space-4) * var(--density-scale));
-    border: 0;
-    border-bottom: 1px solid var(--border-soft);
-    border-radius: 0;
-    background: transparent;
-    color: var(--text);
-    font-size: var(--font-label);
-    font-weight: 500;
-    line-height: 1.3;
-    text-align: start;
+    width: 100%; min-height: var(--nav-row-h);
+    display: grid; grid-template-columns: var(--icon-xl) minmax(0, 1fr) var(--icon-lg); gap: var(--nav-gap);
+    padding: 0 var(--nav-inset); border-bottom: 1px solid var(--border-soft); border-radius: 0;
+    color: var(--text); font-size: var(--font-label); line-height: 1.3;
   }
   .settings-nav-item:last-child { border-bottom: 0; }
   .settings-nav-item:active:where(:not(:disabled)) { transform: none; }
-  .settings-nav-item:focus-visible {
-    border-color: var(--border-soft);
-    background: var(--surface-overlay-hover);
-    color: var(--text);
+  .settings-nav-icon { width: var(--icon-xl); height: var(--icon-xl); margin: 0; }
+  .settings-nav-icon svg { width: var(--icon-lg); height: var(--icon-lg); }
+  .settings-nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-nav-chevron { display: block; width: var(--icon-lg); height: var(--icon-lg); color: var(--faint); }
+  .settings-nav-group-list > .set-row { min-height: var(--nav-row-h); padding-inline: var(--nav-inset); }
+
+  /* The search shell is the field; the input inside stays bare. `:not(#\#)`
+     outranks the theme-style field rules (liquid-glass capsule, macOS, Fluent)
+     that otherwise draw a second pill inside the card. */
+  .settings-nav-search-shell {
+    flex: 1; min-width: 0; min-height: var(--tap); gap: calc(var(--space-2) * var(--density-scale));
+    padding: 0 var(--nav-gap); border-radius: var(--radius-surface);
   }
-  @media (hover: hover) {
-    .settings-nav-item:hover:where(:not(:disabled)) {
-      border-color: var(--border-soft);
-      background: var(--surface-overlay-hover);
-      color: var(--text);
-    }
+  .settings-nav-search-shell:focus-within {
+    border-color: var(--accent-line);
+    box-shadow: var(--material-glass-highlight), var(--shadow-sm), 0 0 0 3px var(--focus-wash);
   }
-  .settings-nav-item.active {
-    background: var(--accent-wash);
-    color: var(--text);
-    font-weight: 650;
+  .settings-nav-search-icon { flex: none; width: var(--icon-xl); height: var(--icon-xl); }
+  .settings-nav-search-shell .settings-nav-search:not(#\#) {
+    width: auto; min-height: var(--tap); padding: 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none; color: var(--text); font-size: max(var(--font-input), 16px);
   }
-  .settings-nav-icon {
-    width: var(--icon-xl);
-    height: var(--icon-xl);
-    margin: 0;
-    color: var(--text);
-  }
-  .settings-nav-icon svg {
-    width: var(--icon-lg);
-    height: var(--icon-lg);
-  }
-  .settings-nav-label {
-    overflow: hidden;
-    color: inherit;
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .settings-nav-chevron {
-    width: var(--icon-lg);
-    height: var(--icon-lg);
-    display: block;
-    color: var(--faint);
-  }
-  .settings-results {
-    flex: 1;
-    min-height: 0;
-    margin: 0 calc(var(--space-4) * var(--density-scale)) max(var(--space-6), var(--safe-bottom));
-    padding: var(--space-1);
-    overflow-y: auto;
-    border: 1px solid var(--material-glass-border);
-    border-radius: var(--radius-surface);
-    background: var(--material-glass-strong);
-    box-shadow: var(--shadow-sm);
-  }
+  .settings-nav-search-shell .settings-nav-search:is(:focus, :focus-visible):not(#\#) { outline: 0; box-shadow: none; }
+  .settings-nav-search::placeholder { color: var(--muted); opacity: 1; }
+
+  /* The results keep their own scroll, so a query fits the screen and the
+     field stays in reach. */
+  .settings-results { flex: 1; min-height: 0; margin: 0 var(--nav-inset) max(var(--space-6), var(--safe-bottom)); border-radius: var(--radius-surface); }
   .settings-result {
-    min-height: max(var(--tap), calc(var(--control-h-lg) * var(--density-scale)));
-    padding: calc(var(--space-2) * var(--density-scale)) calc(var(--space-3) * var(--density-scale));
-    border: 0;
-    border-bottom: 1px solid var(--border-soft);
-    border-radius: 0;
+    --result-inset: var(--nav-gap);
+    min-height: var(--nav-row-h); padding-block: calc(var(--space-2) * var(--density-scale));
+    border-bottom: 1px solid var(--border-soft); border-radius: 0;
   }
   .settings-result:last-of-type { border-bottom: 0; }
-  /* The Enter target is a quiet wash, not a solid slab across the card. */
-  .settings-result.cursor { background: var(--surface-overlay-hover); }
 
-   body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) :is(
-     .settings-nav-search-shell,
-     .settings-nav-group-list,
-     .settings-results
-   ) {
-     border-color: var(--material-glass-border);
-     background: radial-gradient(140% 140% at 50% 50%,
-       color-mix(in srgb, var(--material-glass-strong) var(--material-glass-readable-fill), transparent) 0%,
-       color-mix(in srgb, var(--material-glass-strong) var(--material-glass-readable-edge), transparent) 100%);
-    box-shadow: var(--material-glass-highlight), var(--shadow-sm);
+  .settings-pane-head { display: block; min-height: 0; padding: var(--safe-top) 10px 6px; }
+  .settings-pane-head-bar { display: flex; align-items: center; gap: var(--space-2); min-height: 50px; }
+  .settings-mobile-title {
+    flex: 1; min-width: 0; margin: 0; overflow: hidden;
+    font-size: 15px; font-weight: 680; line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap;
   }
-  body[data-glass="off"] :is(
-    .settings-nav-search-shell,
-    .settings-nav-group-list,
-    .settings-results
-  ),
-  body[data-desktop-low-resource="true"]:not([data-glass="off"]) :is(
-    .settings-nav-search-shell,
-    .settings-nav-group-list,
-    .settings-results
-  ) {
-    border-color: var(--material-glass-border);
-    background: var(--material-glass-strong);
-    box-shadow: var(--material-glass-highlight), var(--shadow-sm);
+  .settings-mobile-back {
+    min-width: var(--tap); min-height: var(--tap); justify-content: flex-start;
+    color: var(--accent-text); font-weight: 650;
   }
-   body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .settings-nav-search-shell:focus-within,
-   body[data-glass="off"] .settings-nav-search-shell:focus-within,
-   body[data-desktop-low-resource="true"]:not([data-glass="off"]) .settings-nav-search-shell:focus-within {
-     border-color: var(--accent-line);
-     box-shadow: var(--material-glass-highlight), var(--shadow-sm), 0 0 0 3px var(--focus-wash);
-   }
+  html[dir="rtl"] .settings-mobile-back > .ui-icon { transform: scaleX(-1); }
+  /* A 320–390px phone cannot fit "Назад", a long page title and two icon
+     buttons: the title truncated to "Голосовий реж…". The arrow alone reads
+     as Back (the button keeps its accessible name), so the title gets the
+     room. */
+  @media (max-width: 399px) {
+    .settings-mobile-back { justify-content: center; }
+    .settings-mobile-back .ui-btn-label { display: none; }
+  }
+  /* A phone page scrolls vertically only: a decorative bleed or one over-wide
+     row must not let the whole page pan sideways under the thumb. */
+  .settings-pane-body { padding: 10px 16px max(24px, var(--safe-bottom)); overscroll-behavior: contain; }
 }
 
 /* ---- Settings page primitives (canonical; contract: docs/dev/ui.md §4.5) ----
@@ -22492,59 +21838,80 @@ body.desktop-app[data-desktop-platform="win32"][data-desktop-controls-position] 
 }
 .settings-section-hint { margin: 0; line-height: var(--font-meta-lh); }
 .settings-section-action { flex: none; display: flex; align-items: center; gap: var(--space-1); }
-.settings-section-body > .set-row:last-child { border-bottom: 0; }
 .settings-section-body > .settings-empty.is-compact,
 .settings-section-body > .settings-error { margin-top: var(--space-3); }
 .settings-section.is-danger .settings-section-title { color: var(--red); }
 .settings-section.is-danger .settings-section-head { border-bottom-color: color-mix(in srgb, var(--red) 30%, var(--hair)); }
 .settings-reset-link.ui-btn--ghost { color: var(--accent-text); padding-inline: var(--space-2); }
-/* Settings for other devices (OtherDevicesSection): one closed group per
-   device at the page end. Each reads as a fold, one step quieter than the
-   sections above (the page's "More options" / "Customize each size" folds):
-   a 600 dim title with its chevron right after it, and, while closed, the
-   labels it holds on a faint line. The whole row is the button, so the hit
-   area stays full width; the hairline sits on the heading so the hover wash
-   can reach past the text edge. Closed groups stack as one short list; an
-   open one keeps the ordinary section gap before the next. Inside, the
-   hidden sections keep their own look one heading level down. */
-.settings-other-devices:not([data-open]) + .settings-other-devices { margin-top: var(--space-1); }
-.settings-other-devices-heading {
-  margin: 0; font: inherit;
-  border-bottom: 1px solid var(--hair);
-}
-.settings-other-devices-toggle {
+/* Fold (fold.tsx): the one closed group of the Settings window. Its title keeps
+   the chevron right after it, and while closed a faint line names what it
+   holds. The whole line is the button; it reaches past the text edge so its
+   hover wash does not touch the letters. */
+.settings-fold-heading { margin: 0; font: inherit; }
+.settings-fold-toggle {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
-  width: calc(100% + 2 * var(--space-2)); min-height: max(var(--hit-min), var(--control-h));
-  margin: 0 calc(-1 * var(--space-2)) var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  width: calc(100% + 2 * var(--space-2)); min-height: max(var(--hit-min), var(--control-h-sm));
+  margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2);
   border: 0; border-radius: var(--radius-control); background: transparent; color: inherit;
-  font: inherit; text-align: start; cursor: pointer;
+  font: inherit; font-weight: 400; text-align: start; cursor: pointer;
   transition: background-color var(--motion-fast) var(--motion-ease);
 }
-.settings-other-devices-title-line { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.settings-other-devices-toggle .settings-section-title { font-weight: 600; color: var(--text-dim); }
-.settings-other-devices-toggle .settings-section-hint { color: var(--faint); text-wrap: pretty; }
-@media (hover: hover) and (pointer: fine) {
-  .settings-other-devices-toggle:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
-  .settings-other-devices-toggle:hover:where(:not(:disabled)) :is(.settings-section-title, .settings-other-devices-chevron) { color: var(--text); }
+.settings-fold-title {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0;
+  color: var(--text-dim); font-size: var(--font-label); font-weight: 500; line-height: 1.35;
 }
-.settings-other-devices-toggle:active:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
-.settings-other-devices-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.settings-other-devices[data-open="true"] .settings-other-devices-toggle .settings-section-title { color: var(--text); }
-.settings-other-devices-label { white-space: nowrap; }
-.settings-other-devices-chevron {
+.settings-fold-title > .settings-section-title { color: inherit; font-weight: 600; }
+.settings-fold-labels { color: var(--faint); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.settings-fold-labels > span { white-space: nowrap; }
+.settings-fold-chevron {
   flex: none; display: grid; place-items: center; color: var(--faint);
   transition: transform var(--motion-normal) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
-.settings-other-devices[data-open="true"] .settings-other-devices-chevron { transform: rotate(180deg); color: var(--text-dim); }
-.settings-other-devices-rows { margin-top: var(--space-1); }
-.settings-other-devices-body > .settings-section:first-of-type { margin-top: var(--space-3); }
-.settings-other-devices-rows + .settings-section { margin-top: var(--space-5); }
-.settings-other-devices-body[data-motion="opening"] { animation: settings-other-devices-open var(--motion-normal) var(--motion-ease) both; }
-@keyframes settings-other-devices-open {
+.settings-fold[data-open] > .settings-fold-heading .settings-fold-title { color: var(--text); }
+.settings-fold[data-open] > .settings-fold-heading .settings-fold-chevron { transform: rotate(180deg); color: var(--text-dim); }
+@media (hover: hover) and (pointer: fine) {
+  .settings-fold-toggle:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
+  .settings-fold-toggle:hover:where(:not(:disabled)) .settings-fold-title { color: var(--text); }
+}
+.settings-fold-toggle:active:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
+.settings-fold-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.settings-fold-body[data-motion="opening"] { animation: settings-fold-open var(--motion-normal) var(--motion-ease) both; }
+.settings-fold-body pre {
+  max-height: 220px; margin: var(--space-1) 0 var(--space-2); padding: var(--space-2) var(--space-3); overflow: auto;
+  border-radius: var(--radius-control); background: var(--sunken); color: var(--text-dim);
+  font: var(--font-meta)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+@keyframes settings-fold-open {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
+/* A group of the page ("Advanced", "For desktop"): one step quieter than the
+   sections above it, on the same hairline. Closed groups stack as one short
+   list; an open one keeps the ordinary section gap before the next. */
+.settings-fold.is-section > .settings-fold-heading { border-bottom: 1px solid var(--hair); }
+.settings-fold.is-section > .settings-fold-heading > .settings-fold-toggle { min-height: max(var(--hit-min), var(--control-h)); margin-block-end: var(--space-1); }
+.settings-fold.is-section:not([data-open]) + .settings-fold.is-section { margin-top: var(--space-1); }
+.settings-fold-body > .settings-section:first-child { margin-top: var(--space-3); }
+.settings-fold-rows { margin-top: var(--space-1); }
+.settings-fold-rows + .settings-section { margin-top: var(--space-5); }
+.settings-section-body > .settings-fold { padding-bottom: var(--space-2); }
+.settings-section-body > .settings-fold:not(:last-child) { border-bottom: 1px solid var(--hair); }
+
+/* ChoiceList: one out of a few, each with its own sentence. */
+.settings-choice {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3);
+  min-height: max(var(--control-h), var(--hit-min)); padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border-soft); cursor: pointer;
+}
+.settings-choice:last-child { border-bottom: 0; }
+.settings-choices[aria-disabled] > .settings-choice { cursor: default; }
+.settings-choice > input { margin: 0; accent-color: var(--accent); }
+.settings-choice-copy { display: grid; gap: 2px; min-width: 0; }
+.settings-choice-label {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+  color: var(--text); font-size: var(--font-label); font-weight: 500;
+}
+.settings-choice-hint { line-height: var(--font-meta-lh); }
 
 /* ItemList / ItemRow — a grouped list of like items (Packages). One quiet
    surface; every row keeps the same trailing geometry (controls, then a
@@ -22558,6 +21925,9 @@ body.desktop-app[data-desktop-platform="win32"][data-desktop-controls-position] 
   background: var(--elevated);
 }
 .settings-section-body > .settings-list { margin-top: var(--space-3); }
+/* One part of a long list, named (packages by purpose). */
+.settings-list-heading { margin: var(--space-4) 0 0; color: var(--text-dim); font-weight: 600; }
+.settings-section-body > .settings-list-heading + .settings-list { margin-top: var(--space-1); }
 .settings-list-row {
   position: relative; min-width: 0;
   display: grid; align-items: center; column-gap: var(--space-3);
@@ -22574,7 +21944,11 @@ body.desktop-app[data-desktop-platform="win32"][data-desktop-controls-position] 
    that don't. In a list where no row opens it is empty, so it closes and the
    controls take its gap: the Packages switches sat 28px short of the edge. */
 .settings-list:not(:has(.settings-list-chevron > *)) { --settings-list-chevron-w: 0px; }
-.settings-list:not(:has(.settings-list-chevron > *)) .settings-list-trailing { margin-inline-end: calc(-1 * var(--space-3)); }
+:where(.settings-list:not(:has(.settings-list-chevron > *))) .settings-list-trailing { margin-inline-end: calc(-1 * var(--space-3)); }
+.settings-list-row.is-markless {
+  grid-template-columns: minmax(0, 1fr) auto var(--settings-list-chevron-w, var(--icon-sm));
+  grid-template-areas: "title trailing chevron" "desc trailing chevron" "error trailing chevron";
+}
 .settings-list-row.is-selecting {
   grid-template-columns: auto auto minmax(0, 1fr) auto var(--settings-list-chevron-w, var(--icon-sm));
   grid-template-areas:
@@ -22651,6 +22025,7 @@ html[dir="rtl"] .settings-list-chevron > * { transform: scaleX(-1); }
       "tile desc desc desc"
       "tile error error error";
   }
+  .settings-list-row.is-markless { grid-template-areas: "title trailing chevron" "desc desc desc" "error error error"; }
   .settings-list-row.is-selecting {
     grid-template-areas:
       "select tile title trailing chevron"
@@ -22693,7 +22068,7 @@ html[dir="rtl"] .settings-list-chevron > * { transform: scaleX(-1); }
 .settings-disclosure-value {
   flex: 0 1 auto; max-width: 62%;
   color: var(--muted); font-size: var(--font-label); text-align: end;
-transition: color var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-fast) var(--motion-ease);
 }
 .settings-disclosure[data-open="true"] .settings-disclosure-value { color: var(--text-dim); }
 .settings-disclosure-chevron {
@@ -22719,72 +22094,125 @@ transition: color var(--motion-fast) var(--motion-ease);
   from { grid-template-rows: 1fr; opacity: 1; }
   to { grid-template-rows: 0fr; opacity: 0; }
 }
-/* Settings inside an opened row: the row is already a list line, so they drop
-   their own rule and tighten. One setting stacks its choice under its hint. */
-.settings-disclosure-body > .set-row { padding-block: var(--space-1); border-bottom: 0; }
-.settings-disclosure-body > .set-row.is-stacked { gap: var(--space-2); }
+/* Settings inside an opened row: the row is already a list line, so they draw
+   none. A row here is narrower than a page's, so its control may take more of
+   it and keep one line. */
+.settings-disclosure-body > .set-row { border-bottom: 0; }
 .settings-disclosure-body > .set-row.is-stacked > .set-row-control { align-items: flex-start; }
 .settings-disclosure-body > .set-row.is-stacked .set-row-hint { margin-top: 0; }
-/* A row here is narrower than a page's, so its control may take more of it and
-   keep one line. A lone switch stays beside its label at every width. */
-.settings-disclosure-body > .set-row:not(.is-stacked) > .set-row-control { flex-shrink: 0; max-width: 66%; }
-.settings-disclosure-body > .set-row:has(> .set-row-control > .switch:only-child) { flex-direction: row; align-items: center; }
-.settings-disclosure-body > .set-row:has(> .set-row-control > .switch:only-child) > .set-row-control { width: auto; }
-@media (max-width: 700px) {
-  .settings-disclosure-body > .set-row:not(.is-stacked) > .set-row-control { flex-shrink: 1; max-width: 100%; }
+@container feature-panel (min-width: 701px) {
+  .settings-disclosure-body > .set-row:not(.is-stacked) > .set-row-control { flex-shrink: 0; max-width: 66%; }
 }
 @container settings-list (max-width: 520px) {
-  .settings-disclosure-value { max-width: 56%; }
+  /* Too narrow for one line, a value takes two: cut, it would not say what is
+     chosen. */
+  .settings-disclosure-value { max-width: 56%; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+}
+/* A phone's list has no room for a name beside its control: the control takes
+   its own line under the name and fills it. */
+@container settings-list (max-width: 420px) {
+  .settings-disclosure-head.is-static { flex-wrap: wrap; row-gap: 0; padding-block: var(--space-2) 0; }
+  .settings-disclosure-head.is-static > .settings-disclosure-label { flex-basis: 100%; }
+  .settings-disclosure-head.is-static > .settings-disclosure-control { flex: 1 0 100%; max-width: none; }
+  .settings-disclosure-control > .seg { flex: 1; margin-block: var(--space-2); }
+  .settings-disclosure-control > .seg > button { flex: 1 1 auto; }
 }
 
-/* Row typography + variants. Label 15px/500 text, hint one meta line. */
-.set-row-label { font-size: var(--font-label); font-weight: 500; line-height: 1.35; color: var(--text); }
-.set-row-hint { max-width: 62ch; }
-.set-row.is-disabled .set-row-text { opacity: .6; }
-.set-row.is-stacked { flex-direction: column; align-items: stretch; gap: var(--space-2); }
-/* A stacked control is one column and never wraps. The phone rows' wrap
-   (.settings-pane-body .set-row-control) made it a multi-line column, which
-   measures each child at its fit-content width before stretching it: the
-   Scheme tiles were sized as one column and left ~500px of empty page under
-   "All schemes". */
-.set-row.is-stacked > .set-row-control {
-  width: 100%; max-width: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
+/* Row: its text at the start, its control at the end. The density sets the
+   height, one hairline separates it from the next. */
+.set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px; min-width: 0;
+  padding-block: calc(var(--density-pad) - 1px); border-bottom: 1px solid var(--hair);
 }
-.set-row.is-stacked > .set-row-control > :is(.ui-input, .ui-textarea, textarea, input) { width: 100%; max-width: none; }
-.set-row-control { justify-content: flex-end; }
+.set-row:last-child,
+.settings-fold-body > .settings-list:last-child { border-bottom: 0; }
+.set-row.top { align-items: flex-start; }
+.set-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.set-row-label { color: var(--text); font-size: var(--font-label); font-weight: 500; line-height: 1.35; }
+.set-row-label .mono { font-size: inherit; }
+.set-row-hint { max-width: 62ch; margin-top: 3px; color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.set-row-control {
+  position: relative; /* the autosave mark hangs on it */
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2);
+  min-width: 0; max-width: 56%;
+}
 .set-row-value {
   min-width: 0; color: var(--text-dim); font-size: var(--font-label);
   font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere;
 }
 .set-row-value.is-mono { font-family: var(--mono); font-size: var(--font-meta); }
-@media (min-width: 701px) {
-  /* One right-hand control column: text fields and pickers share a width so
-     their left edges line up from row to row (A14). */
+/* Several controls of one row. */
+.settings-inline-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.set-row.is-disabled .set-row-text { opacity: .6; }
+/* Stacked: the control takes the row's width under its text. It is one column
+   and never wraps: a wrapping column measures each child at its fit-content
+   width before stretching it, which sized the Scheme tiles as one column. */
+.set-row.is-stacked { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.set-row.is-stacked > .set-row-control {
+  width: 100%; max-width: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
+}
+.set-row.is-stacked > .set-row-control > :is(.ui-input, .ui-textarea, textarea, input) { width: 100%; max-width: none; }
+/* Settings that exist under one value of the row above (Window → Top bar):
+   indented under it, on its hairline. */
+.settings-subrow { padding: 0 0 var(--space-3) var(--space-4); border-bottom: 1px solid var(--hair); }
+.settings-dependent-rows { padding-bottom: 0; }
+/* What a row leads into (a fold with its details, dependent rows, the text
+   preview) closes that row's group: the line goes under both. */
+.set-row:has(+ :is(.settings-fold, .settings-subrow, .settings-text-preview)) { border-bottom: 0; }
+.set-row:has(+ .settings-subrow) { padding-bottom: var(--space-1); }
+.set-row:has(+ .settings-text-preview) { padding-bottom: var(--space-2); }
+
+/* Fields of a row. In a wide pane text fields and pickers share a width, so
+   their left edges line up from row to row (A14); in a narrow one (a phone, a
+   split or small window) the control goes under its text and fills the row. */
+.settings-pane-body .set-row-control > .seg button { font-size: 13px; }
+@container feature-panel (min-width: 701px) {
   /* A fixed width (not min(…,100%)): the control cell is shrink-to-fit, so a
-     percentage would resolve against the control's own intrinsic width. The
-     cell's max-width still caps it on narrow panes via max-width: 100%. */
+     percentage would resolve against the control's own intrinsic width. */
   .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > :is(.ui-input:not(.settings-number-input), .picker-select, .model-picker, .sel) {
     width: var(--settings-control-w); max-width: 100%;
   }
   .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > :is(.picker-select, .model-picker) { display: inline-flex; }
+  .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger { min-height: max(var(--control-h-sm), var(--hit-min)); }
+}
+@container feature-panel (max-width: 700px) {
+  .settings-pane-body .set-row { flex-direction: column; align-items: stretch; gap: var(--space-2) var(--space-3); }
+  .settings-pane-body .set-row-control { width: 100%; max-width: none; flex-wrap: wrap; align-items: stretch; justify-content: flex-start; }
+  .settings-pane-body .set-row-control > :is(input, select, textarea, .picker, .model-picker, .sel, .seg) { width: 100%; max-width: none; }
+  .settings-pane-body .set-row-control > .seg button { flex: 1 1 auto; min-height: 38px; }
+  .settings-pane-body .set-row-value { text-align: start; }
+  /* One small control stays beside its label, at the row's end (C7), and drops
+     under the text when it does not fit there. A label alone takes its own
+     width and always leaves room for a switch; one with a hint takes 60%. A
+     lone switch of an inline-controls group counts too (desktop notifications,
+     before it asks for the browser permission). */
+  .settings-pane-body .set-row-text { flex-basis: auto; max-width: calc(100% - 3.5rem); }
+  .settings-pane-body .set-row-text:has(> .set-row-hint) { flex-basis: 60%; max-width: none; }
+  .settings-pane-body .set-row:not(.is-stacked):has(> .set-row-control > :is(.switch, .settings-number, .set-row-value, .tag, .ui-badge, .ui-meta, .mono, .ui-btn):only-child, > .set-row-control > .settings-inline-controls:only-child > .switch:only-child) {
+    flex-flow: row wrap; align-items: center;
+  }
+  .settings-pane-body .set-row:not(.is-stacked):has(> .set-row-control > :is(.switch, .settings-number, .set-row-value, .tag, .ui-badge, .ui-meta, .mono, .ui-btn):only-child, > .set-row-control > .settings-inline-controls:only-child > .switch:only-child) > .set-row-control {
+    flex: none; width: auto; max-width: 100%; justify-content: flex-end;
+  }
 }
 /* Model pickers in a settings row read as the same field as Select, at every
    width: on a phone they were a bare 11px chip under fields of 14px. */
 .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger {
-  width: 100%; max-width: none; min-height: max(var(--control-h-sm), var(--hit-min));
-  padding-inline: var(--control-pad-x-sm); justify-content: flex-start; gap: var(--space-2);
+  width: 100%; max-width: none; padding-inline: var(--control-pad-x-sm); justify-content: flex-start; gap: var(--space-2);
   border: 1px solid var(--control-border); border-radius: var(--radius-control);
   background: var(--elevated); color: var(--text); font-size: var(--font-label);
 }
 .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker > .model-picker-trigger > :last-child { margin-inline-start: auto; }
 .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .model-picker .model-trigger-name { font-weight: 400; }
 .settings-pane-body .set-row:not(.is-stacked) > .set-row-control > :is(.picker-select, .model-picker) > .picker-chip,
-.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .sel > select {
+.settings-pane-body .set-row:not(.is-stacked) > .set-row-control > .sel > select,
+.settings-field .picker-select > .picker-chip {
   width: 100%; max-width: none; justify-content: space-between;
 }
 
-/* FormField — stacked labelled field for add/edit forms. */
-.settings-field { display: grid; gap: 6px; min-width: 0; }
+/* FormField — stacked labelled field for add/edit forms. Beside a taller field
+   its input stays on the same line. */
+.settings-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .settings-field + .settings-field { margin-top: var(--space-4); }
 .settings-field > label,
 .settings-field-wrap { display: grid; gap: 6px; min-width: 0; }
@@ -22797,11 +22225,10 @@ transition: color var(--motion-fast) var(--motion-ease);
 /* CheckGroup — gaps between options are part of the primitive (C2/H14). */
 .settings-check-group {
   display: grid; grid-template-columns: repeat(var(--settings-check-columns, 1), minmax(0, max-content));
-  gap: var(--space-2) var(--space-5); justify-content: end; min-width: 0;
+  gap: var(--space-2) var(--space-5); justify-content: start; min-width: 0;
 }
-.set-row.is-stacked .settings-check-group { justify-content: start; }
 @media (max-width: 700px) {
-  .settings-check-group { grid-template-columns: minmax(0, 1fr); justify-content: start; }
+  .settings-check-group { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* NumberField — fixed width, unit adjoining. */
@@ -22811,30 +22238,69 @@ transition: color var(--motion-fast) var(--motion-ease);
 .settings-number-unit { white-space: nowrap; }
 .settings-number.is-disabled .settings-number-unit { opacity: .6; }
 
-/* SizeStepper — one fixed grid for every stepper so tracks, nudges and
-   readouts align across rows (A1/A6). */
+/* SizeStepper: one control for every numeric preference on one fixed grid, so
+   tracks, nudges and readouts align across rows (A1/A6). The track is the drag
+   surface, the nudges are exact one-step actions, the readout is tabular so the
+   number never jitters, and the specimen renders at the size it describes. */
 .size-stepper {
-  display: grid; align-items: center; gap: var(--space-2);
+  display: grid; align-items: center; gap: var(--space-2); min-width: 0;
   grid-template-columns: auto minmax(96px, 1fr) auto 44px 52px;
   width: min(var(--settings-control-w), 100%);
 }
+.size-stepper-nudge { color: var(--text-dim); }
+@media (hover: hover) {
+  .size-stepper-nudge:not(:disabled):hover { color: var(--text); background: var(--surface-overlay-hover); }
+}
 .size-stepper-rail { display: grid; gap: 2px; min-width: 0; }
-.size-stepper-track { width: 100%; min-width: 0; max-width: none; }
+.size-stepper.has-ends .size-stepper-rail { padding-top: calc(var(--font-meta) * 1.1); }
+/* The unfilled track must read in dark themes too (--border is too faint). */
+.size-stepper-track {
+  -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; height: 4px; padding: 0;
+  border: none; border-radius: calc(3px * var(--corner-radius-scale));
+  background: linear-gradient(90deg, var(--accent) var(--p, 50%), color-mix(in srgb, var(--text) 24%, transparent) var(--p, 50%));
+  cursor: pointer;
+}
+.size-stepper-track::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--elevated); border: 1px solid var(--text-dim);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.size-stepper-track::-moz-range-thumb {
+  width: 15px; height: 15px; border-radius: 50%; background: var(--elevated); border: 1px solid var(--text-dim);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.size-stepper-track:hover::-webkit-slider-thumb { border-color: var(--accent); transform: scale(1.12); }
+.size-stepper-track:hover::-moz-range-thumb { border-color: var(--accent); transform: scale(1.12); }
+/* A 4px track cannot carry a usable focus outline, so focus reads on the
+   thumb instead. */
+.size-stepper-track:focus-visible { outline: none; box-shadow: none; }
+/* Split per engine: Chromium drops a whole selector list that contains a
+   pseudo-element it does not know, which left the focused thumb invisible. */
+.size-stepper-track:focus-visible::-webkit-slider-thumb { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-wash); }
+.size-stepper-track:focus-visible::-moz-range-thumb { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-wash); }
 .size-stepper-ends {
   display: flex; justify-content: space-between; gap: var(--space-2);
   color: var(--faint); font-size: calc(var(--font-meta) * .92); line-height: 1.1;
 }
-.size-stepper.has-ends .size-stepper-rail { padding-top: calc(var(--font-meta) * 1.1); }
-.size-stepper-specimen { min-width: 0; width: 44px; overflow: visible; white-space: nowrap; }
-.size-stepper-value { min-width: 0; }
-@media (max-width: 700px) {
-  /* The specimen is display:none on phones, so the grid drops its column;
-     otherwise the readout lands in a 0px cell and overlaps the + nudge. */
-  .settings-pane-body .size-stepper { width: 100%; grid-template-columns: auto minmax(0, 1fr) auto 52px; }
+/* The sample is honest about its size: it runs over its cell instead of being
+   clipped to it. */
+.size-stepper-specimen {
+  display: grid; place-items: center; min-width: 0; width: 44px;
+  color: var(--text); line-height: 1.1; white-space: nowrap;
 }
-/* The unfilled track must read in dark themes too (--border is too faint). */
-.settings-pane-body .size-stepper-track {
-  background: linear-gradient(90deg, var(--accent) var(--p, 50%), color-mix(in srgb, var(--text) 24%, transparent) var(--p, 50%));
+.size-stepper-specimen.is-mono { font-family: var(--mono); }
+.size-stepper-value {
+  display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 1px; min-width: 0;
+  color: var(--text); font-family: var(--mono); font-size: var(--font-meta); font-variant-numeric: tabular-nums;
+}
+.size-stepper-value i { font-style: normal; color: var(--faint); }
+@media (max-width: 700px) {
+  /* A phone gives the track the room: the specimen goes first, because the
+     number and the nudges still describe the choice. */
+  .settings-pane-body .size-stepper { width: 100%; grid-template-columns: auto minmax(0, 1fr) auto 52px; }
+  .settings-pane-body .size-stepper-specimen { display: none; }
 }
 
 /* EmptyState — panel (page-only content) and compact (inside a Section). */
@@ -22864,12 +22330,6 @@ transition: color var(--motion-fast) var(--motion-ease);
 .settings-error-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .settings-error-title { color: var(--text); font-size: var(--font-label); font-weight: 600; }
 .settings-error-message { margin: 0; color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
-.settings-error-details summary { width: fit-content; color: var(--muted); font-size: var(--font-meta); cursor: pointer; }
-.settings-error-details pre {
-  max-height: 160px; margin: var(--space-2) 0 0; padding: var(--space-2); overflow: auto;
-  border-radius: var(--radius-control); background: var(--sunken); color: var(--text-dim);
-  font: var(--font-meta)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
-}
 .settings-error-retry { flex: none; }
 @media (max-width: 700px) {
   .settings-error { flex-direction: column; }
@@ -22914,7 +22374,6 @@ transition: color var(--motion-fast) var(--motion-ease);
    label) and no row ever shifts. It sits out of flow in the gap left of the
    control; stacked rows carry it after the label. Saving shows only when a
    save takes longer than a blink; the saved check fades before it goes. */
-.set-row-control { position: relative; }
 .set-row-control[data-save-mark]::before,
 .set-row-label[data-save-mark]::after {
   content: ""; box-sizing: border-box; pointer-events: none;
@@ -22973,136 +22432,6 @@ body[data-hide-borders="true"] .ui-checkbox input:checked + .ui-checkbox-box { b
 }
 .ui-checkbox:hover:not(.ui-checkbox--disabled) .ui-checkbox-box { border-color: color-mix(in srgb, var(--text) 62%, transparent); }
 
-/* ---- Settings shell (canonical; wins over the earlier tuning blocks) ----
-   Nav item states: hover = neutral overlay; selected = accent wash + inline-
-   start bar. The label stays body ink: an accent on its own wash reached only
-   2.2-4.2:1 across the palettes. Weight never changes, so labels never reflow. */
-.settings-nav-item { font-weight: 500; }
-.settings-nav-item.active { font-weight: 500; }
-@media (min-width: 701px) {
-  .settings-nav-item {
-    position: relative; min-height: var(--control-h-sm); gap: 0;
-    padding: 0 var(--space-2); border-radius: var(--radius-control);
-    color: var(--text-dim); font-size: var(--font-body); line-height: 1.25;
-  }
-  @media (hover: hover) {
-    .settings-nav-item:hover:where(:not(:disabled)) { color: var(--text); background: var(--surface-overlay-hover); }
-  }
-  .settings-nav-item.active { color: var(--text); background: var(--accent-wash); }
-  @media (hover: hover) {
-    .settings-nav-item.active:hover:where(:not(:disabled)) { color: var(--text); background: var(--accent-wash); }
-  }
-  .settings-nav-item.active::before {
-    content: ""; position: absolute; inset-block: 7px; inset-inline-start: 0;
-    width: 2px; border-radius: calc(2px * var(--corner-radius-scale)); background: var(--accent);
-  }
-  .settings-nav-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .settings-nav-group {
-    padding: var(--space-4) var(--space-2) var(--space-1);
-    color: var(--muted); font-size: var(--font-meta); font-weight: 650;
-    letter-spacing: .06em; text-transform: uppercase;
-  }
-  .settings-nav-section:first-child .settings-nav-group { padding-top: var(--space-2); }
-
-  /* Search: magnifier, platform shortcut hint and clear button on desktop too. */
-  .settings-nav-search-shell {
-    position: relative; display: flex; align-items: center; flex: none;
-    margin: var(--space-3) var(--space-3) var(--space-2);
-  }
-  .settings-nav-search-shell .settings-nav-search {
-    flex: 1; min-width: 0; margin: 0;
-    padding-inline: calc(var(--space-2) + var(--icon-sm) + 6px) 44px;
-  }
-  .settings-nav-search-shell:focus-within:not(.has-query) .settings-nav-search { padding-inline-end: var(--space-2); }
-  .settings-nav-search-shell.has-query .settings-nav-search { padding-inline-end: calc(var(--control-h-sm) + var(--space-1)); }
-  .settings-nav-search-shell .settings-nav-search::-webkit-search-cancel-button { display: none; }
-  .settings-nav-search-icon {
-    position: absolute; inset-inline-start: var(--space-2); top: 50%; transform: translateY(-50%);
-    display: grid; place-items: center; color: var(--muted); pointer-events: none;
-  }
-  .settings-nav-search-kbd,
-  .settings-nav-search-clear {
-    position: absolute; inset-inline-end: var(--space-1); top: 50%; transform: translateY(-50%);
-  }
-  .settings-nav-search-kbd {
-    inset-inline-end: 6px;
-    padding: 0 4px; border: 1px solid var(--hair); border-radius: calc(4px * var(--corner-radius-scale));
-    color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 500; line-height: 1.4; pointer-events: none;
-  }
-  .settings-nav-search-shell:focus-within .settings-nav-search-kbd { opacity: 0; }
-}
-.settings-nav-search-clear.ui-icon-btn { color: var(--muted); }
-/* The shell draws its own clear button; WebKit's would be a second one. */
-.settings-nav-search::-webkit-search-cancel-button { display: none; }
-
-/* Grouped search results: page header row, then its matching rows. */
-.settings-results { gap: 0; }
-/* `flex: none`: the column scrolls; it must not squeeze a row until its text
-   runs over the next one. */
-.settings-result { flex: none; text-align: start; }
-.settings-result-pagehead {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-  column-gap: var(--space-2); margin-top: var(--space-2);
-}
-.settings-result-pagehead:first-child { margin-top: 0; }
-.settings-result-pagehead .settings-result-label { font-weight: 600; }
-.settings-result-icon { display: grid; place-items: center; color: var(--muted); }
-.settings-result-icon svg { width: 15px; height: 15px; }
-.settings-result-page {
-  color: var(--faint); font-size: var(--font-meta);
-  text-transform: none; letter-spacing: 0; font-weight: 500;
-}
-.settings-result-item {
-  display: grid; gap: 1px;
-  /* A grid: the phone row's justify-content: center would centre the text
-     horizontally. Keep it at the start edge, centred vertically. */
-  justify-content: start; align-content: center;
-  padding-inline-start: calc(var(--space-2) + 15px + var(--space-2) + var(--space-2));
-}
-.settings-result-item .settings-result-label { font-weight: 500; }
-.settings-result.cursor .settings-result-icon,
-.settings-result.cursor .settings-result-page { color: var(--accent-text); }
-.settings-results-empty {
-  display: grid; justify-items: start; gap: var(--space-1);
-  padding: var(--space-4) var(--space-3);
-line-height: var(--font-meta-lh);
-}
-.settings-results-empty strong { color: var(--text); font-size: var(--font-body); font-weight: 600; overflow-wrap: anywhere; }
-.settings-results-empty .ui-btn { margin-top: var(--space-1); margin-inline-start: calc(var(--space-2) * -1); }
-
-/* Stable nav skeleton while package pages register (no pop-in reflow). */
-.settings-nav-skeleton { display: grid; gap: var(--space-2); padding: var(--space-2); }
-.settings-nav-skeleton-row {
-  display: block; height: 12px; width: 72%; border-radius: var(--radius-control);
-  background: var(--surface-overlay-hover);
-  animation: settings-skeleton-pulse 1.2s ease-in-out infinite alternate;
-}
-.settings-nav-skeleton-row:nth-child(3n) { width: 58%; }
-.settings-nav-skeleton-row:nth-child(4n) { width: 66%; }
-.settings-nav-skeleton-row.is-group { width: 34%; height: 9px; margin-top: var(--space-3); opacity: .7; }
-.settings-nav-skeleton-row.is-group:first-child { margin-top: 0; }
-@keyframes settings-skeleton-pulse { from { opacity: .45; } to { opacity: 1; } }
-
-/* Header: fixed action slots so × never shifts between pages. */
-.settings-pane-head-actions { flex: none; margin-inline-start: auto; }
-.settings-pane-head-actions .dialog-hint { margin-inline-start: 0; }
-/* A touch-only device (a phone in landscape gets the two-pane settings) has
-   no Esc key or ⌘K to press: the keyboard hints are noise there. */
-@media (hover: none) and (pointer: coarse) {
-  .settings-pane-head-actions .dialog-hint,
-  .settings-nav-search-kbd { display: none; }
-}
-.settings-head-help-slot {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: var(--control-h-sm); min-height: var(--control-h-sm);
-}
-.settings-head-help-slot:empty { visibility: hidden; }
-h1.settings-mobile-title { margin: 0; line-height: 1.3; }
-/* These headings take focus only as a landing point for assistive tech. The
-   global :focus-visible wash would frame the title whenever Settings opens. */
-h1.settings-mobile-title:focus { outline: none; box-shadow: none; }
-.settings-pane-title:focus { outline: none; box-shadow: none; }
-
 /* Content pane stays (near-)opaque under glass so the blurred workspace never
    ghosts through rows and hints; glass remains on the nav and scrim. */
 body:not([data-glass="off"]):not([data-desktop-low-resource="true"]) .settings-shell .settings-pane {
@@ -23151,20 +22480,6 @@ html[data-reduce-animations="true"] :is(.settings-page-stage, .settings-nav-skel
 @media (hover: hover) {
   .settings-pane-body .ui-btn--quiet:hover:not(:disabled) { background: var(--raised); border-color: var(--accent-line); }
   .settings-pane-body .ui-btn--danger:hover:not(:disabled) { background: var(--red-wash); border-color: var(--red); }
-}
-
-/* Phone: a row whose only control is a switch stays inline, switch at the
-   end beside its label (C7); other controls keep the stacked layout. A switch
-   alone in an inline-controls group (desktop notifications, before it asks
-   for the browser permission) is the same row; it used to drop under the
-   label on the left while its neighbours' switches sat at the end. */
-@media (max-width: 700px) {
-  .settings-pane-body .set-row:not(.is-stacked):has(> .set-row-control > .switch:only-child, > .set-row-control > .settings-inline-controls:only-child > .switch:only-child) {
-    flex-direction: row; align-items: center;
-  }
-  .settings-pane-body .set-row:not(.is-stacked):has(> .set-row-control > .switch:only-child, > .set-row-control > .settings-inline-controls:only-child > .switch:only-child) > .set-row-control {
-    width: auto; flex: none; justify-content: flex-end;
-  }
 }
 
 /* SettingsTabs — one detail-view tab strip (E18). */

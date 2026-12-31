@@ -29,7 +29,7 @@ export default function PeakPricingSettings(): ReactNode {
 
   return (
     <div className="peak-pricing-settings">
-      <PageHead title={text.page} blurb={text.blurb} />
+      <PageHead blurb={text.blurb} />
 
       <Section title={text.chipSection} itemId="peak-pricing.chip">
         <Row label={text.show} hint={text.showHint}>
@@ -57,7 +57,7 @@ export default function PeakPricingSettings(): ReactNode {
         </Row>
       </Section>
 
-      <Section title={text.previewSection}>
+      <Section title={text.previewSection} hint={off ? `${text.hidden} ${text.noSchedule}` : text.noSchedule}>
         {/* A picture of the chip, not a control: inert keeps it out of the tab
             order and the accessibility tree while staying the real markup. */}
         <div className="peak-pricing-preview" data-enabled={prefs.enabled} aria-hidden="true" inert>
@@ -80,7 +80,6 @@ export default function PeakPricingSettings(): ReactNode {
             </div>
           ))}
         </div>
-        <p className="peak-pricing-settings-note ui-meta">{off ? `${text.hidden} ${text.noSchedule}` : text.noSchedule}</p>
       </Section>
     </div>
   );

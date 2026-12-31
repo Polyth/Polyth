@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { SourceControlRemote } from "@polyth/contracts/source-control";
 import { Button, Notice } from "../../../apps/web/src/components/ui/index.ts";
 import { openWorkspacePane, setOverlay } from "../../../apps/web/src/store.ts";
-import { ReadonlyRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
+import { Fold, ReadonlyRow, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { richText as rich } from "./richText.tsx";
 
@@ -44,10 +44,7 @@ export default function SourceControlAuthGuide({ remote, children, onShowAccount
         mono={Boolean(remote)}
       />
       {children}
-      <details id="git-auth-setup" className="source-control-auth-guide" tabIndex={-1}>
-        <summary className="source-control-auth-summary">
-          <span id="git-auth-setup-title">{tr("gitsettings.accessHowTo")}</span>
-        </summary>
+      <Fold title={tr("gitsettings.accessHowTo")}>
         <Notice tone="info" heading={tr("gitsettings.guideVaultTitle")}>
           <p>{tr("gitsettings.guideVaultBody")}</p>
         </Notice>
@@ -99,7 +96,7 @@ export default function SourceControlAuthGuide({ remote, children, onShowAccount
           <span>{remote ? tr("gitsettings.guideFootRemote") : tr("gitsettings.guideFootNoRemote")}</span>
           <Button size="sm" variant="ghost" onClick={() => openPane("git")}>{tr("gitsettings.openSourceControl")}</Button>
         </div>
-      </details>
+      </Fold>
     </Section>
   );
 }

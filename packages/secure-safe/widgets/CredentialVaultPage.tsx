@@ -420,10 +420,7 @@ export default function CredentialVaultPage() {
 
   return (
     <div className="pkg-credential-vault" onKeyDownCapture={onEscape}>
-      <PageHead
-        title={tr("settings.securesafepage.secureSafe")}
-        blurb={tr("settings.securesafepage.storeCredentialsBehindReusableHandlesValuesAre")}
-      />
+      <PageHead blurb={tr("settings.securesafepage.storeCredentialsBehindReusableHandlesValuesAre")} />
       {loading && total === 0 && <EmptyState compact busy title={tr("settings.securesafepage.loadingHandles")} />}
       {!loading && loadError && <ErrorState compact error={loadError} onRetry={() => void refresh()} />}
       {total > 0 && (canAdd || total >= SEARCH_FROM) && (

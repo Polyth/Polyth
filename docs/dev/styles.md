@@ -315,7 +315,7 @@ UI action glyphs use the icon scale; never hardcode svg dimensions in new CSS.
 
 ### Rail sizing
 
-Settings → Appearance → Layout → **Rail size and spacing** offers three
+Settings → Appearance → Density and rails → **Rail size and spacing** offers three
 presets (Compact / Standard / Large: every rail two 5% steps and the icon gap
 one step from the defaults, `railPresetSizes` in
 `components/settings/appearanceSizes.ts`; hand-set sizes press none) and,

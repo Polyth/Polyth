@@ -38,7 +38,7 @@ import { settingsPageToPackageId } from "../packages/onboarding/pageMap.ts";
 import { getPackageOnboarding, subscribePackageOnboardings } from "../packages/onboarding/registry.ts";
 import { useModalSurface } from "./a11y/Dialog.tsx";
 import { tr } from "../i18n/index.ts";
-import { useUiSettings } from "../uiPrefs.ts";
+import { setUiSettings, useUiSettings } from "../uiPrefs.ts";
 import { swipeZoneInHost } from "../shellSwipe.ts";
 import { animateSettle, attachSwipeSurface, parkLeavingLayer, type SwipeSettle } from "../swipeSurface.ts";
 import { useEdgeSwipeBack } from "../useEdgeSwipeBack.ts";
@@ -54,6 +54,7 @@ import { joinedSpaceSettingsPageVisible } from "../joinedSpaceSettings.ts";
 import { activeJoinedSpace, useSpaces } from "../spaces.ts";
 import { spaceName } from "./spaceMenu.tsx";
 import { SettingsSubpageContext, type SettingsSubpage } from "./settings/subpage.tsx";
+import { Row, SettingsTargetContext, Toggle } from "./settings/parts.tsx";
 import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
 import { noteSettingsInteraction } from "../settings/saveTracker.ts";
 import {
@@ -181,13 +182,13 @@ function placePage(id: string, declared: unknown, order?: unknown): { group: Nav
 }
 
 const BUILTIN: PageDef[] = ([
-  { id: "general", label: tr("settingsview.general"), declared: "Workspace", render: (target) => <GeneralPage {...(target ? { settingsTarget: target } : {})} /> },
+  { id: "general", label: tr("settingsview.general"), declared: "Workspace", render: () => <GeneralPage /> },
   { id: "appearance", label: tr("settingsview.appearance"), declared: "Workspace", render: (target) => <AppearancePage {...(target ? { settingsTarget: target } : {})} /> },
   { id: "chat", label: tr("settingsview.chat"), declared: "Workspace", render: (target) => <ChatPage {...(target ? { settingsTarget: target } : {})} /> },
   { id: "notifications", label: tr("settingsview.notifications"), declared: "Workspace", render: () => <NotificationsPage /> },
   { id: "sessions", label: tr("settingsview.sessions"), declared: "Workspace", render: () => <SessionsPage /> },
   { id: "projects", label: tr("settingsview.projects"), declared: "Engineering", render: () => <ProjectsPage /> },
-  { id: "behavior", label: tr("settingsview.behavior"), declared: "Engineering", render: (target) => <BehaviorPage {...(target ? { settingsTarget: target } : {})} /> },
+  { id: "behavior", label: tr("settingsview.behavior"), declared: "Engineering", render: () => <BehaviorPage /> },
   { id: "packages", label: tr("settingsview.packages"), declared: "Customize", render: (target) => <PackagesPage {...(target?.itemId ? { targetPackageId: target.itemId } : {})} /> },
   { id: "users", label: tr("settingsview.users"), declared: "System", render: (target) => <UsersPage {...(target ? { settingsTarget: target } : {})} /> },
   { id: "spaces", label: tr("spaces.title"), declared: "System", render: (target) => <SpacesPage {...(target ? { settingsTarget: target } : {})} /> },
@@ -385,7 +386,8 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
     );
   }, [stageView]);
 
-  const swipeZone = swipeZoneInHost(useUiSettings().swipeNavigation);
+  const { swipeNavigation, advancedSettings } = useUiSettings();
+  const swipeZone = swipeZoneInHost(swipeNavigation);
   const swipeZoneRef = useRef(swipeZone);
   swipeZoneRef.current = swipeZone;
   const stageRef = useRef(mobileStage);
@@ -795,6 +797,14 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
     };
   }, [active, targetItemId]);
 
+  // The menu shows where you are: the row of a page opened from search or a
+  // link may be past the edge of the list. A phone shows one of the two.
+  const searching = !!q;
+  useEffect(() => {
+    if (mobile) return;
+    modalRef.current?.querySelector(".settings-nav-item[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [current.id, mobile, navTab, packagesSettled, searching]);
+
   const gotoItem = (hit: SettingsSearchHit) => {
     setActive(hit.item.pageId);
     setSettingsTarget(undefined);
@@ -947,6 +957,18 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
     : navTab === "packages"
       ? [navSection("library", null, libraryPage ? [navRow(libraryPage, tr("settingsview.allPackages"))] : []), ...groupSections]
       : [...groupSections, navSection("pinned", tr("settingsview.pinned"), pinnedPages.map((page) => navRow(page)))];
+  // Under the list: pinned there on a desktop, in one line with the name of the
+  // groups it opens; one more card of the list on a phone, where nothing stays
+  // over the pages.
+  const advancedRow = (
+    <Row key="advanced" label={tr(mobile ? "settings.advanced.show" : "settings.advanced.title")}>
+      <Toggle
+        on={advancedSettings}
+        onChange={(next) => setUiSettings({ advancedSettings: next })}
+        label={tr("settings.advanced.show")}
+      />
+    </Row>
+  );
   const searchHint = tr("settingsview.searchPlaceholder");
   const shortcutHint = `${modKeyLabel()}${modKeyLabel() === "⌘" ? "" : "+"}K`;
   const activeOption = q && resultCount > 0 ? `settings-search-option-${cursor}` : undefined;
@@ -954,7 +976,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   return (
     <div ref={scrimGhostRef} className="scrim settings-scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) closeSettings(); }}>
       <div
-        className={`modal settings-shell settings-page-${current.id}${mobile ? ` settings-mobile-${mobileStage}` : ""}`}
+        className={`settings-shell settings-page-${current.id}${mobile ? ` settings-mobile-${mobileStage}` : ""}`}
         data-origin={origin}
         data-stage-motion={mobile ? stageMotion : undefined}
         ref={modalRef}
@@ -965,7 +987,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         aria-label={tr("common.settings")}
         aria-describedby={mobile ? undefined : "settings-close-hint"}
       >
-        <div className="modal-nav settings-nav">
+        <div className="settings-nav">
           {/* On a phone this one scroller carries the search row and the list,
               so nothing stays pinned above the pages. It is a child because
               the stack motion hangs its veil and transforms on .settings-nav. */}
@@ -1071,7 +1093,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                 aria-label={tr("settingsview.settingsPages")}
                 aria-busy={!packagesSettled || undefined}
               >
-                {packagesSettled ? navSections : (
+                {packagesSettled ? <>{navSections}{mobile && navSection("advanced", null, [advancedRow])}</> : (
                   <div className="settings-nav-skeleton" role="status" aria-label={tr("settingsview.loadingPages")}>
                     {Array.from({ length: NAV_SKELETON_ROWS }, (_, i) => (
                       <span key={i} className={`settings-nav-skeleton-row${i % 5 === 0 ? " is-group" : ""}`} aria-hidden="true" />
@@ -1081,12 +1103,15 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
               </nav>
             )}
           </div>
-          <div className="nav-foot">
-            <SlotHost slot="settings.footer" />
-          </div>
+          {!mobile && (
+            <div className="nav-foot">
+              {advancedRow}
+              <SlotHost slot="settings.footer" />
+            </div>
+          )}
         </div>
-        <div className="modal-main settings-pane">
-          <div className="modal-head settings-pane-head">
+        <div className="settings-pane">
+          <div className="settings-pane-head">
             {mobile ? (
               <>
               <div className="settings-pane-head-bar">
@@ -1112,11 +1137,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
               </>
             ) : (
               <>
-                <div className="settings-pane-head-copy">
-                  <h1 className="modal-title settings-pane-title" data-settings-focus-target tabIndex={-1}>
-                    {current.label}
-                  </h1>
-                </div>
+                <h1 className="settings-pane-title" data-settings-focus-target tabIndex={-1}>{current.label}</h1>
                 <div className="settings-pane-head-actions">
                   <AutosaveStatus />
                   <span className="dialog-hint ui-meta" id="settings-close-hint"><kbd>{tr("settingsview.esc")}</kbd> {tr("settingsview.close")}</span>
@@ -1129,11 +1150,11 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
               </>
             )}
           </div>
-          <div className="modal-body settings-pane-body" ref={paneRef}>
+          <div className="settings-pane-body" ref={paneRef}>
             {/* A page that throws must not white-screen the whole app —
                 Settings renders outside App's main view boundary. */}
             <div className="settings-page-stage" key={current.id}>
-              <ViewErrorBoundary resetKey={`${current.id}:${settingsTarget?.itemId ?? ""}:${settingsTarget?.sectionId ?? ""}`} inline><SettingsSubpageContext.Provider value={subpageHost}>{current.render(settingsTarget)}</SettingsSubpageContext.Provider></ViewErrorBoundary>
+              <ViewErrorBoundary resetKey={`${current.id}:${settingsTarget?.itemId ?? ""}:${settingsTarget?.sectionId ?? ""}`} inline><SettingsTargetContext.Provider value={settingsTarget}><SettingsSubpageContext.Provider value={subpageHost}>{current.render(settingsTarget)}</SettingsSubpageContext.Provider></SettingsTargetContext.Provider></ViewErrorBoundary>
             </div>
           </div>
         </div>

@@ -241,11 +241,11 @@ test("390px settings fill the viewport without horizontal overflow", { skip: !CH
   await page.setContent(`
     <style>${css}</style>
     <div class="scrim settings-scrim">
-      <section class="modal settings-shell settings-mobile-page">
-        <nav class="modal-nav settings-nav"></nav>
-        <main class="modal-main settings-pane">
-          <header class="modal-head settings-pane-head"><div class="settings-pane-head-bar">General</div></header>
-          <div class="modal-body settings-pane-body">
+      <section class="settings-shell settings-mobile-page">
+        <nav class="settings-nav"></nav>
+        <main class="settings-pane">
+          <header class="settings-pane-head"><div class="settings-pane-head-bar">General</div></header>
+          <div class="settings-pane-body">
             ${rows}
             <table><tbody><tr><td style="min-width: 720px">${"long-value-".repeat(40)}</td></tr></tbody></table>
           </div>
@@ -295,8 +295,8 @@ test("mobile Settings follows glass, rounding, density, and text preferences", {
     <style>${css}</style>
     <body data-glass="clear" data-density="comfortable">
       <div class="scrim settings-scrim">
-        <section class="modal settings-shell settings-mobile-nav">
-          <nav class="modal-nav settings-nav">
+        <section class="settings-shell settings-mobile-nav">
+          <nav class="settings-nav">
             <div class="settings-nav-scroll">
             <div class="settings-mobile-nav-head">
               <h1 class="sr-only">Settings</h1>
@@ -395,8 +395,8 @@ test("mobile Settings search leaves with the list, and its results scroll under 
     <style>${css}</style>
     <body data-glass="off" data-density="comfortable">
       <div class="scrim settings-scrim">
-        <section class="modal settings-shell settings-mobile-nav">
-          <nav class="modal-nav settings-nav">
+        <section class="settings-shell settings-mobile-nav">
+          <nav class="settings-nav">
             <div class="settings-nav-scroll">
               <div class="settings-mobile-nav-head">
                 <h1 class="sr-only">Settings</h1>
@@ -603,7 +603,7 @@ test("360px split pane keeps project settings controls inside the card", { skip:
       .split-pane { width: 360px; max-width: 360px; margin: 0; }
     </style>
     <main style="width:1024px">
-      <div class="projects-settings-page split-pane">
+      <div class="settings-pane-body split-pane"><div class="projects-settings-page">
         <section class="settings-section">
           <div class="settings-section-body">
             <div class="set-row settings-row" data-settings-item="projects.executionHarness">
@@ -611,28 +611,40 @@ test("360px split pane keeps project settings controls inside the card", { skip:
                 <div class="set-row-label"><strong>Default harness</strong></div>
                 <div class="set-row-hint">Choose an execution engine for new conversations in this project.</div>
               </div>
-              <div class="set-row-control"><button class="ui-btn ui-btn--sm">Auto</button></div>
+              <div class="set-row-control"><span class="picker picker-select"><button class="chip picker-chip"><span class="picker-chip-text">Auto</span></button></span></div>
+            </div>
+            <div class="set-row settings-row" data-settings-item="projects.repositories">
+              <div class="set-row-text">
+                <div class="set-row-label"><strong>Repositories</strong></div>
+                <div class="set-row-hint">Manage the repositories of this project.</div>
+              </div>
+              <div class="set-row-control"><button class="ui-btn ui-btn--sm">Open</button></div>
             </div>
           </div>
         </section>
-      </div>
+      </div></div>
     </main>
   `);
 
   const geometry = await page.evaluate(() => {
     const pane = document.querySelector<HTMLElement>(".split-pane")!;
-    const row = pane.querySelector<HTMLElement>(".set-row")!;
-    const label = pane.querySelector("strong")!;
-    const button = pane.querySelector<HTMLElement>(".ui-btn")!;
-    const collide = (a: DOMRect, b: DOMRect) =>
-      a.left < b.right && a.right > b.left && a.top < b.bottom && b.top < a.bottom;
-    const stacked = getComputedStyle(row).flexDirection === "column";
+    const row = (item: string, control: string) => {
+      const root = pane.querySelector<HTMLElement>(`[data-settings-item="${item}"]`)!;
+      const text = root.querySelector(".set-row-text")!.getBoundingClientRect();
+      const box = root.querySelector(control)!.getBoundingClientRect();
+      const inner = root.clientWidth - Number.parseFloat(getComputedStyle(root).paddingLeft) - Number.parseFloat(getComputedStyle(root).paddingRight);
+      return {
+        under: box.top >= text.bottom,
+        beside: box.left >= text.right && box.top < text.bottom && text.top < box.bottom,
+        fills: Math.abs(box.width - inner) <= 1,
+        height: box.height,
+      };
+    };
     return {
       paneWidth: pane.getBoundingClientRect().width,
       overflow: pane.scrollWidth > pane.clientWidth + 1,
-      overlap: collide(label.getBoundingClientRect(), button.getBoundingClientRect()),
-      stacked,
-      buttonHeight: button.getBoundingClientRect().height,
+      field: row("projects.executionHarness", ".picker-chip"),
+      small: row("projects.repositories", ".ui-btn"),
       pageOverflow: document.documentElement.scrollWidth > 1024 + 1,
       viewportWidth: window.innerWidth,
     };
@@ -640,10 +652,13 @@ test("360px split pane keeps project settings controls inside the card", { skip:
 
   assert.equal(geometry.viewportWidth, 1024, "split-pane test uses a wide viewport so only the container query wraps");
   assert.ok(geometry.paneWidth <= 361, "split pane is actually ~360px");
-  assert.equal(geometry.stacked, true, "narrow pane stacks via container query, not a 700px viewport media query");
+  assert.equal(geometry.field.under, true, "a field goes under its text via container query, not a 700px viewport media query");
+  assert.equal(geometry.field.fills, true, "and fills the row");
+  assert.equal(geometry.small.beside, true, "one small control stays beside its text without touching it");
   assert.equal(geometry.overflow, false, "settings card does not overflow the pane");
-  assert.equal(geometry.overlap, false, "label does not collide with the harness control");
-  assert.ok(geometry.buttonHeight >= 32, "harness control remains a usable compact control");
+  for (const [name, control] of Object.entries({ field: geometry.field, small: geometry.small })) {
+    assert.ok(control.height >= 32, `${name} control remains a usable compact control`);
+  }
   assert.equal(geometry.pageOverflow, false, "1024px viewport has no horizontal overflow");
   await page.setViewportSize({ width: 390, height: 720 });
 });

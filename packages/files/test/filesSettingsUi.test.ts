@@ -33,6 +33,9 @@ const typeInto = (control: HTMLTextAreaElement, value: string): void => {
   Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")?.set?.call(control, value);
   control.dispatchEvent(new Event("input", { bubbles: true }));
 };
+const openAdvanced = (container: HTMLElement) => act(async () => {
+  container.querySelector<HTMLButtonElement>(".settings-fold.is-section .settings-fold-toggle")!.click();
+});
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
 test("inline AI prompts autosave on blur with the whole record and its revision; a refusal reverts", async () => {
@@ -53,7 +56,9 @@ test("inline AI prompts autosave on blur with the whole record and its revision;
   try {
     await act(async () => { root.render(createElement(FilesSettings)); });
     await wait(50);
-    const section = container.querySelector("section.files-settings-page")!;
+    await openAdvanced(container);
+    await wait(50);
+    const section = container;
     const explain = container.querySelector<HTMLTextAreaElement>("#files-settings-explain")!;
     const labels = () => [...section.querySelectorAll("button")].map((button) => button.textContent ?? "");
     assert.deepEqual(labels().filter((text) => /^(save|discard|apply|update|revert)\b/i.test(text)), []);
@@ -103,7 +108,9 @@ test("outside-file reads autosave on blur with their revision; an entry the serv
   try {
     await act(async () => { root.render(createElement(FilesSettings)); });
     await wait(50);
-    const section = container.querySelector<HTMLElement>("section.files-settings-external")!;
+    await openAdvanced(container);
+    await wait(50);
+    const section = container.querySelector("#files-settings-external-folders")!.closest("section")!;
     const folders = section.querySelector<HTMLTextAreaElement>("#files-settings-external-folders")!;
     assert.equal(folders.value, "/tmp");
     const labels = [...section.querySelectorAll("button")].map((button) => button.textContent ?? "");

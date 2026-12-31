@@ -111,6 +111,8 @@ export function BackgroundPicker({ compact = false, onPick }: { compact?: boolea
           ref={inputRef}
           className="sr-only"
           type="file"
+          tabIndex={-1}
+          aria-label={tr("backgrounds.addImage")}
           accept="image/png,image/jpeg,image/webp,image/avif"
           onChange={(event) => void upload(event.target.files?.[0])}
         />

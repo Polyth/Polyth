@@ -3,7 +3,7 @@ import { PERMISSION_RISK_REASONS } from "../src/risk.ts";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
 import { Notice, Select } from "../../../apps/web/src/components/ui/index.ts";
 import {
-  EmptyState, ErrorState, ItemList, ItemRow, PageHead, ReadonlyRow, Row, Section, SettingsConflictNote,
+  AdvancedSettings, EmptyState, ErrorState, Fold, ItemList, ItemRow, PageHead, ReadonlyRow, Row, Section, SettingsConflictNote,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useStore } from "../../../apps/web/src/store.ts";
@@ -81,17 +81,20 @@ export default function PermissionsSettingsPage() {
             </Notice>
           </div>
         )}
-        <details className="approval-still-asks">
-          <summary>{tr("permissionbanner.stillAsks")}</summary>
-          <p>{tr("permissionbanner.stillAsksHint")}</p>
-          <ul>
-            {STILL_ASKS.map((reason) => <li key={reason}>{tr(`permissionbanner.reason.${reason}`)}</li>)}
-          </ul>
-        </details>
+        <Fold title={tr("permissionbanner.stillAsks")}>
+          <div className="approval-still-asks">
+            <p>{tr("permissionbanner.stillAsksHint")}</p>
+            <ul>
+              {STILL_ASKS.map((reason) => <li key={reason}>{tr(`permissionbanner.reason.${reason}`)}</li>)}
+            </ul>
+          </div>
+        </Fold>
       </Section>
       <ProjectLevels doc={doc} draft={draft} canEdit={canEdit} />
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
-      <SilentCommands canEdit={canEdit} />
+      <AdvancedSettings labels={[tr("permissionbanner.toolSilenceTitle")]} items={["permissions.toolSilence"]}>
+        <SilentCommands canEdit={canEdit} />
+      </AdvancedSettings>
     </>
   );
 }
@@ -167,7 +170,7 @@ function ProjectLevels({ doc, draft, canEdit }: { doc: ApprovalDocument; draft: 
                     onChange={(value) => void chooseProjectLevel(doc, project, value === "inherit" ? "inherit" : value as ApprovalLevel)}
                   />
                 ) : (
-                  <span className="approval-project-value">{own ? levelTitle(own) : spaceDefault}</span>
+                  <span className="set-row-value">{own ? levelTitle(own) : spaceDefault}</span>
                 )}
               />
             );

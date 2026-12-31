@@ -21,6 +21,7 @@
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   justify-content: stretch;
+  width: auto;
 }
 
 .chat-memory-modes.seg button { padding-inline: var(--space-1); }

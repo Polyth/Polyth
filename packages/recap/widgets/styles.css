@@ -58,55 +58,6 @@
   gap: var(--space-5);
 }
 
-.recap-settings-head {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.recap-settings-head h2,
-.recap-settings-head p {
-  margin: 0;
-}
-
-.recap-settings-head p,
-.recap-setting-row span {
-  color: var(--muted);
-}
-
-.recap-setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-3) 0;
-}
-
-.recap-setting-row > div:first-child {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.recap-setting-control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: min(10rem, 42vw);
-}
-
-.recap-setting-control input {
-  min-width: 0;
-  width: 100%;
-}
-
-/* A choice names its option in full ("Polyth first"); a number field keeps
-   its own width, so its unit ends flush with the row like a choice does. */
-.recap-setting-choice {
-  flex: none;
-  width: auto;
-  max-width: min(14rem, 48vw);
-}
-
 /* Key callouts: a quiet list under the idle recap caption, on the transcript's
    own canvas and text edge, at the caption's measure. No plate: no fill, edge
    or lift. Every row has one shape: a leading mark, the quoted sentence, a quiet
@@ -429,28 +380,4 @@
   }
   .callout-strip .callout[data-next] .callout-kind { opacity: 1; }
   .callout-kind:not(.sr-only) + .callout-act { margin-inline-start: 0; }
-}
-
-/* Settings page: separators between groups, consistent spacing. */
-.recap-settings > .recap-settings-head:not(:first-child) {
-  padding-block-start: var(--space-4);
-  border-block-start: 1px solid var(--contour);
-}
-.recap-setting-hint {
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-
-/* Narrow settings: a select or numeric field takes its own line under the
-   label instead of squeezing the description into a column. A switch stays
-   beside its label, where it is small enough to fit. */
-@media (max-width: 560px) {
-  .recap-setting-row-control {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--space-2) var(--space-4);
-  }
-  .recap-setting-row-control > div:first-child { flex: 1 1 100%; }
-  .recap-setting-row-control .recap-setting-control { width: 100%; }
-  .recap-setting-row-control .recap-setting-choice { width: auto; max-width: 100%; }
 }

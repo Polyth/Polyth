@@ -80,7 +80,7 @@ test("memory utility model is chosen in the shared picker and saved without gran
     }], "a change sends the whole policy on the revision it was made on");
     assert.ok(![...container.querySelectorAll("button")].some((button) => /^(Save|Apply|Discard)$/.test(button.textContent?.trim() ?? "")), "there is no Save button");
     assert.equal(policy.utilityModelAllowed, false, "choosing a model never grants consent");
-    const review = [...container.querySelectorAll("label")].find((item) => item.textContent?.startsWith("Harvest review"))!.querySelector("select")!;
+    const review = [...container.querySelectorAll("select")].find((item) => item.getAttribute("aria-label")?.startsWith("Harvest review"))!;
     await act(async () => { review.value = "manual"; review.dispatchEvent(new dom.Event("change", { bubbles: true })); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
     assert.equal(policy.reviewPolicy, "manual");

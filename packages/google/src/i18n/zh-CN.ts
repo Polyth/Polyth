@@ -79,10 +79,6 @@ export const zhCN: GoogleMessages = {
   "google.service.allowed": "允许",
   "google.service.notAllowed": "不允许",
 
-  "google.advanced.title": "高级",
-  "google.advanced.hint": "此 Space 使用的 Google 应用，以及共享的 Space 账户。",
-  "google.advanced.show": "显示",
-  "google.advanced.hide": "隐藏",
   "google.advanced.hintBundled": "Polyth 的应用涵盖你的日历、发送邮件以及代理创建的云端硬盘文件。若要让代理读取邮件或整个云端硬盘，请使用你自己的 Google 应用。",
   "google.advanced.useOwn": "使用你自己的 Google 应用",
   "google.advanced.change": "更改",
