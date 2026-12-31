@@ -52,7 +52,9 @@ export function plainError(error: string | undefined): string {
     return text;
   }
   if (typeof message !== "string" || !message.trim()) return text;
-  const source = text.slice(0, open).replace(/[:\s]+$/, "").replace(/[()]/g, "").trim();
+  let end = open;
+  while (end > 0 && /[:\s]/.test(text[end - 1]!)) end -= 1;
+  const source = text.slice(0, end).replace(/[()]/g, "").trim();
   return source ? `${message.trim()} (${source})` : message.trim();
 }
 

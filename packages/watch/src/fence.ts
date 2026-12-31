@@ -33,11 +33,12 @@ function header(line: string): { view: string; title: string; options: Map<strin
   const [view = "", ...rest] = line.trim().split(/\s+/);
   const options = new Map<string, string>();
   const words = rest.join(" ").split(/\s+·\s+|\s+·$|^·\s+/).flatMap((part) => {
-    let text = part.trim();
-    for (let m = /(?:^|\s)([a-z]+)=(\S+)$/.exec(text); m; m = /(?:^|\s)([a-z]+)=(\S+)$/.exec(text)) {
+    const said = part.trim().split(" ");
+    for (let m = /^([a-z]+)=(\S+)$/.exec(said.at(-1) ?? ""); m; m = /^([a-z]+)=(\S+)$/.exec(said.at(-1) ?? "")) {
       options.set(m[1]!, m[2]!);
-      text = text.slice(0, m.index).trim();
+      said.pop();
     }
+    const text = said.join(" ");
     // `cols=a, b` keeps spaces; it is an option all the same.
     if (/^[a-z]+=/.test(text)) { options.set(text.slice(0, text.indexOf("=")), text.slice(text.indexOf("=") + 1)); return []; }
     return text ? [text] : [];
