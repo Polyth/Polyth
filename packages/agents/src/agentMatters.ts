@@ -425,7 +425,7 @@ export function createAgentMatters(deps: AgentMattersDeps) {
       }
     },
     /** The agent whose own conversation (not a matter) a call is made from, in the call's Space and project. */
-    conversationTask: (ctx: ToolExecutionContext): ScheduleTask | null => taskIn(ctx, agentOf(ctx.sessionId)),
+    conversationTask: (ctx: Pick<ToolExecutionContext, "sessionId" | "projectId" | "spaceId">): ScheduleTask | null => taskIn(ctx, agentOf(ctx.sessionId)),
     /** The agents a runtime of this chat may be: its own; any of the project's
      *  when it is shared or an agent's run is being made. */
     conversationTasks({ sessionId, projectId }: Pick<HarnessContext, "sessionId" | "projectId">): ScheduleTask[] {

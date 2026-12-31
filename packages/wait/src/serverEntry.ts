@@ -25,7 +25,7 @@ export const waitSkill = {
     kind: "skill" as const,
     owner: "wait",
     scope: "deployment" as const,
-    revision: "3",
+    revision: "4",
     name: "polyth-wait",
     title: "Wait for background work",
     description: "End your turn while a command, build or CI run keeps going; Polyth wakes this chat when it finishes.",
@@ -36,7 +36,9 @@ export const waitSkill = {
    (\`.polyth-wait/\` is scratch: never commit it. Remove a stale \`build.exit\` before reusing the name.)
    Then call \`polyth_wait {file: ".polyth-wait/build.exit", note: "..."}\`. Waiting on the exit file is better than waiting on a pid because it carries the status; a pid wait only learns that the process is gone.
 2. CI needs no wait of yours: \`polyth_git_publish\` already watches the commit it pushes, and \`polyth_ci\` (\`watch\`) or \`polyth_ci_run\` (\`dispatch\`, \`rerun\`) watch other runs, on GitHub and GitLab alike. \`polyth_wait {github_run: {id}}\` still works for a GitHub Actions run. For pull requests, \`watch_pull_request\` covers failing checks and reviews.
-3. \`seconds\` is a plain timer. Every wait ends by itself after \`timeoutMinutes\` (default 120), so nothing waits forever.
+3. \`seconds\` is a plain timer for one later look. Do not poll by setting timer after timer: every wake re-reads the whole chat. Let a bounded background loop look instead, and wait on its file:
+   \`nohup sh -c 'for i in $(seq 110); do <check> && break; sleep 60; done; echo done > .polyth-wait/ready' >/dev/null 2>&1 &\`
+   Every wait ends by itself after \`timeoutMinutes\` (default 120), so nothing waits forever.
 4. Always set \`note\` to what you plan to do on wake. Do not sleep-poll. Then end your turn.
 5. \`polyth_wait {action: "list"}\` shows this chat's waits; \`{action: "cancel", id}\` cancels one you no longer need.
 6. Do not wait on your harness's own background task (Claude Code's \`run_in_background\`, whose result says you will be notified): it already wakes you when it completes, and a second wake for it would only arrive late. A \`pid\` wait on such a task is not registered.`,
@@ -103,6 +105,7 @@ export function createWaitPackage(host: ServerPackageHost, seams: WaitPackageSea
   // find it in its own enable hook whatever the enable order.
   host.services.provide<WaitConditionRegistry>(serverServiceKey(WAIT_CONDITIONS_SERVICE_ID), {
     register: (provider) => manager.register(provider),
+    guardTimers: (guard) => manager.guardTimers!(guard),
     start: (request) => manager.start(request),
   });
   return {

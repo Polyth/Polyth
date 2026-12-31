@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { agentIdFrom, serializeAgentFile } from "./agentFile.ts";
 import { parseAgentDefinition } from "./loops.ts";
 import {
+  liveBackgroundWork,
   roleAtLeast,
   type AgentCapabilityContributionRegistry,
   type Disposable,
@@ -17,7 +18,7 @@ import {
   type SpaceContext,
 } from "@polyth/contracts";
 import { sessionCacheFacts } from "@polyth/usage/session-cache";
-import { AGENTS_PACKAGE_ID, agentsSkill, createAgentsTool } from "./agentTool.ts";
+import { AGENTS_PACKAGE_ID, agentsSkill, clockTimerAnswer, createAgentsTool, wakes } from "./agentTool.ts";
 import { agentsGuide } from "./agentGuide.ts";
 import {
   adoptLegacyPackageData,
@@ -35,6 +36,7 @@ import {
   AGENT_EVENT_SOURCES,
   PACKAGE_GUIDES,
   TURN_CONTEXT,
+  type TurnContextInput,
   type AgentEventSourceDescriptor,
   systemAppendSessionEvent,
   systemSessionsForProject,
@@ -53,7 +55,7 @@ import { createAgentBook } from "./book.ts";
 import { createAgentMatters, localeOf } from "./agentMatters.ts";
 import { noticeWords } from "./agentNotice.ts";
 import { lastReportOf } from "./agentHold.ts";
-import { openNeeds } from "./agentReport.ts";
+import { openNeeds, UNFINISHED_RUN_CONTEXT } from "./agentReport.ts";
 import { AGENTS_COMPANION, createAgentsCompanion } from "./companion.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
@@ -1423,10 +1425,14 @@ const COMPACT_QUIET_MS = 3 * 60_000;
 const COMPACT_NOW_FRACTION = 0.85;
 /** The most events of chosen types the store reads at once. */
 const OUTSIDE_PAGE = 500;
+/** The part of the wait package's service (`WaitConditionRegistry`) used here. */
+const WAIT_CONDITIONS = serverServiceKey<{
+  guardTimers?(guard: (timer: { seconds: number; earlier: readonly number[]; context: { spaceId: string; projectId: string; sessionId: string } }) => string | undefined): Disposable;
+}>("wait.conditions");
 
 export default function registerPackage(
   host: ServerPackageHost,
-  options: { compactQuietMs?: number; unsentRetryDelaysMs?: readonly number[] } = {},
+  options: { compactQuietMs?: number; unsentRetryDelaysMs?: readonly number[]; untoldCheckMs?: number } = {},
 ): ServerPackage {
   // projectId -> owning Space; refreshed from the canonical project list.
   const projectSpaces = new Map<string, string>();
@@ -2101,7 +2107,10 @@ export default function registerPackage(
       const recalled = await recallFor(task, wake, sessionId, createdSession, handover?.sessionId, opening);
       const personName = wake.opensDay && task.ownerUserId ? host.services.get(SERVER_PERSON_NAME)?.(task.ownerUserId) : undefined;
       const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
-        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(personName ? { personName } : {}), ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0,
+        // The tool acts for a person only, and a file agent is changed in its file.
+        ...(capabilities.length > 0 && task.ownerUserId && task.source !== "loop-file" ? { self: { id: task.id, name: task.title || "Untitled", wakes: wakes(task) } } : {}),
+        ...(personName ? { personName } : {}), ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
       const sender = sessions;
       const target = sessionId;
@@ -2157,6 +2166,11 @@ export default function registerPackage(
       return findOutsideTurn(events, query, (text) => text === KEEP_ALIVE_PROMPT);
     },
     lateReport: async (_task, run) => scanLateReport(await host.store.events(run.sessionId!, run.markerSeq), run.queueId),
+    goesOn: async (_task, run) => {
+      const projection = await host.store.projection(run.sessionId!);
+      return !!projection && (projection.status === "working" || projection.status === "waiting"
+        || !!projection.waits?.length || liveBackgroundWork(projection) !== undefined);
+    },
     settle: async (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery, onLetters) => {
       const settlement = await settleScheduledRun(run, {
         signal,
@@ -2595,6 +2609,8 @@ export default function registerPackage(
   let capabilities: Disposable[] = [];
   let guideRegistration: Disposable | null = null;
   let openMattersContext: Disposable | null = null;
+  let unfinishedContext: Disposable | null = null;
+  let timerGuard: Disposable | null = null;
   let purposeRegistration: Disposable | null = null;
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
@@ -2603,6 +2619,12 @@ export default function registerPackage(
   let accountListeners: Disposable[] = [];
   let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
   let stopPresses: (() => void) | null = null;
+  /** What wakes an agent to go on with its work says nothing of the report
+   *  that work still owes: said again before each such turn. */
+  const unfinished = ({ space: { spaceId }, sessionId, projectId }: TurnContextInput): string => {
+    const run = matters.conversationTask({ spaceId, sessionId, projectId })?.history?.find((one) => one.sessionId === sessionId);
+    return run?.untold !== undefined || run?.background ? UNFINISHED_RUN_CONTEXT : "";
+  };
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
   /** A session's turn stopped: offer it to agents as a session event. */
   const onTurnStopped = async ({ sessionId, reason }: { sessionId: string; reason: keyof typeof OUTCOME }) => {
@@ -2671,6 +2693,7 @@ export default function registerPackage(
         rememberProjects(await host.projects.list().catch(() => []));
         schedule = createScheduleService({
           ...(options.unsentRetryDelaysMs ? { unsentRetryDelaysMs: options.unsentRetryDelaysMs } : {}),
+          ...(options.untoldCheckMs !== undefined ? { untoldCheckMs: options.untoldCheckMs } : {}),
           runScript: async (task, script, events) => runWakeScript(script, scriptInput(task, events)),
           file: join(dataDir, "schedule.json"),
           spaceFile,
@@ -2773,6 +2796,11 @@ export default function registerPackage(
       // Its letters wait ten seconds after the press, as those of a matter do.
       purposeRegistration ??= host.services.get(SESSION_PURPOSES)?.register(AGENT_SESSION_PURPOSE, () => "", { holdsOutgoing: true }) ?? null;
       openMattersContext ??= host.services.get(TURN_CONTEXT)?.register(matters.context) ?? null;
+      unfinishedContext ??= host.services.get(TURN_CONTEXT)?.register(unfinished) ?? null;
+      timerGuard ??= host.services.get(WAIT_CONDITIONS)?.guardTimers?.((timer) => {
+        const task = matters.conversationTask(timer.context);
+        return task ? clockTimerAnswer(task, timer) : undefined;
+      }) ?? null;
       // The handbook page Start's agent reads on demand (absent Start: no-op).
       const guides = host.services.get(PACKAGE_GUIDES);
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
@@ -2788,6 +2816,10 @@ export default function registerPackage(
       purposeRegistration = null;
       await openMattersContext?.dispose();
       openMattersContext = null;
+      await unfinishedContext?.dispose();
+      unfinishedContext = null;
+      await timerGuard?.dispose();
+      timerGuard = null;
       await guideRegistration?.dispose();
       guideRegistration = null;
       if (warmTimer) clearInterval(warmTimer);

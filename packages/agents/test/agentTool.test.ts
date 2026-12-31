@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject, SpaceContext, SpaceRole, ToolExecutionContext } from "@polyth/contracts";
 import { serverServiceKey } from "@polyth/plugins";
-import { createScheduleService } from "../src/index.ts";
+import { createScheduleService, type ScheduleTask } from "../src/index.ts";
 import registerPackage, { scheduleTaskAccess } from "../src/serverEntry.ts";
-import { AGENTS_SKILL_ID, AGENTS_TOOL_ID, AGENTS_TOOL_NAME, agentsSkill, createAgentsTool } from "../src/agentTool.ts";
+import { AGENTS_SKILL_ID, AGENTS_TOOL_ID, AGENTS_TOOL_NAME, agentsSkill, clockTimerAnswer, createAgentsTool } from "../src/agentTool.ts";
 
 const projects: Record<string, { id: string; name: string; spaceId: string }> = {
   prj_food: { id: "prj_food", name: "nutricompass", spaceId: "spc_a" },
@@ -246,4 +246,21 @@ test("the tool sets light checks and their model, and says so", async (t) => {
   await assert.rejects(async () => call({ action: "update", agentId: id, beatModel: { providerID: "prov", modelID: "small" } }), /needs a harness/);
   const plain = await call({ ...OTTO, name: "Plain" });
   assert.doesNotMatch(plain.output, /light/);
+});
+
+test("an agent that keeps time with long timers is sent to its own clock; a wait or two is let through", () => {
+  const task = {
+    id: "a-1", title: "Release watch", cadence: { kind: "cron", expression: "0 * * * *", timeZone: "Europe/Kyiv" }, eventTriggers: [{}, {}],
+  } as unknown as ScheduleTask;
+  const HOUR = 3600;
+  assert.equal(clockTimerAnswer(task, { seconds: HOUR, earlier: [] }), undefined);
+  assert.equal(clockTimerAnswer(task, { seconds: HOUR, earlier: [HOUR, 60, 300, 60] }), undefined, "short waits are not a clock");
+  assert.equal(clockTimerAnswer(task, { seconds: 600, earlier: [HOUR, HOUR, HOUR] }), undefined);
+  const answer = clockTimerAnswer(task, { seconds: HOUR, earlier: [HOUR, HOUR] })!;
+  assert.match(answer, /woke you 2 times .*“Release watch”.*wakes you: schedule 0 \* \* \* \* \(Europe\/Kyiv\), 2 event wakes/);
+  assert.ok(answer.includes('{"action":"update","agentId":"a-1","schedule":{"cron":"0 * * * *","timeZone":"Europe/Kyiv"}}'));
+  assert.match(answer, /finish with your Report line/);
+  const file = clockTimerAnswer({ ...task, source: "loop-file", sourcePath: ".agents/agents/watch.md" }, { seconds: HOUR, earlier: [HOUR, HOUR] })!;
+  assert.match(file, /set in \.agents\/agents\/watch\.md/);
+  assert.doesNotMatch(file, /"action"/, "a file agent is changed in its file");
 });

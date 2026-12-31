@@ -13,7 +13,7 @@ export const archiveFileFor = (documentFile: string): string => join(dirname(doc
 /** The version of the file's tables; a file from before versions is 0. */
 export const RUNS_SCHEMA_VERSION = 5;
 
-/** The expression must stay as `bySession` asks for it, or the index is not used. */
+/** The expression must stay as `bySession` and `newestIn` ask for it, or the index is not used. */
 const BY_SESSION_INDEX = "CREATE INDEX IF NOT EXISTS runs_session ON runs (agent_id, json_extract(data, '$.sessionId'))";
 
 const SCHEMA = `
@@ -227,6 +227,17 @@ export class RunArchive {
     return this.file.use(false, undefined, () => this.file.sql(
       "SELECT data FROM runs WHERE agent_id = ? AND json_extract(data, '$.sessionId') = ?",
     ).all(agentId, sessionId).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
+  }
+
+  /** The run of one session that was archived last, straight from the index:
+   *  it is asked whenever a turn of any chat starts or ends. */
+  newestIn(agentId: string, sessionId: string): ScheduleRunRecord | undefined {
+    return this.file.use(false, undefined, () => {
+      const row = this.file.sql(
+        "SELECT data FROM runs WHERE agent_id = ? AND json_extract(data, '$.sessionId') = ? ORDER BY rowid DESC LIMIT 1",
+      ).get(agentId, sessionId);
+      return row ? JSON.parse(String(row.data)) as ScheduleRunRecord : undefined;
+    });
   }
 
   /** When the oldest line was written. */

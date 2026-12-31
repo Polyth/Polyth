@@ -607,12 +607,18 @@ export const REPORT_INSTRUCTIONS = [
   "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
   "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",
   "If you start background work and end your turn to wait for it, leave out the Report line until the final message: a message without it while that work runs is not your report.",
-  "For anything later runs should know (a preference, a decision, a state to track), add a line \"Remember: <note>\". Keep notes short; they are kept for your later runs.",
+  "For anything later runs should know (a preference, a decision, a state to track, the exact address, path or command you had to look for), add a line \"Remember: <note>\". Keep notes short; they are kept for your later runs.",
   "List what you produced that the person may want to open with a line \"Artifact: <project-relative path or http(s) link> — <short title, optional>\".",
   "List only what the person would open (deliverables: a draft, a report file, a PR or issue link), not every file touched.",
   DUTY_INSTRUCTION,
   NEXT_WAKE_INSTRUCTION,
 ].join("\n");
+
+/** Before a turn in the session of a run whose report has yet to come: a wake
+ *  names only what it waited for, and the user may write meanwhile. */
+export const UNFINISHED_RUN_CONTEXT = `<polyth-agent-run>
+Your run in this conversation is not finished, and the user has not been notified of it yet. Once its work is done, end your final message with the line "Report: quiet|update|alert — <one short sentence, at most 12 words>": it speaks for the whole run, not only for what came since you waited. If you have to wait again, leave that line out and end your turn.
+</polyth-agent-run>`;
 
 /** The same protocol, as a reminder in a continuing session. */
 export const REPORT_REMINDER =

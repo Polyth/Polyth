@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessSelection, JsonObject, SessionEvent } from "@polyth/contracts";
-import { RUNTIME_SYSTEM_PRINCIPAL_ID, SESSION_ATTENTION_SERVICE, serverServiceKey } from "@polyth/plugins";
+import { RUNTIME_SYSTEM_PRINCIPAL_ID, SESSION_ATTENTION_SERVICE, TURN_CONTEXT, serverServiceKey, type TurnContextContributor } from "@polyth/plugins";
 import type { ScheduleService } from "../src/index.ts";
 import registerPackage from "../src/serverEntry.ts";
 
@@ -16,6 +16,9 @@ async function harness(t: { after(fn: () => void): void }, members: Record<strin
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = { id: "prj", path: dir, name: "P", createdAt: 1, spaceId: "spc" };
   const logs = new Map<string, SessionEvent[]>();
+  /** What a chat's projection says beside the usual. */
+  const chats = new Map<string, JsonObject>();
+  const contributors = new Set<TurnContextContributor>();
   const calls: Array<{ op: string; as: string; harness?: string; author?: string; via?: string }> = [];
   const append = (sessionId: string, type: string, data: JsonObject): SessionEvent => {
     const log = logs.get(sessionId) ?? [];
@@ -54,7 +57,18 @@ async function harness(t: { after(fn: () => void): void }, members: Record<strin
       },
     };
   };
-  const services = new Map<string, unknown>();
+  const timerGuards = new Set<(timer: JsonObject) => string | undefined>();
+  const services = new Map<string, unknown>([[TURN_CONTEXT.id, {
+    register(contributor: TurnContextContributor) {
+      contributors.add(contributor);
+      return { dispose: () => { contributors.delete(contributor); } };
+    },
+  }], [serverServiceKey("wait.conditions").id, {
+    guardTimers(guard: (timer: JsonObject) => string | undefined) {
+      timerGuards.add(guard);
+      return { dispose: () => { timerGuards.delete(guard); } };
+    },
+  }]]);
   const host = {
     pluginId: "agents",
     deployment: "local-trusted",
@@ -71,7 +85,7 @@ async function harness(t: { after(fn: () => void): void }, members: Record<strin
     }),
     forSpace: (ctx: { userId: string }) => ({ projects: host.projects, sessions: sessionsFor(ctx) }),
     store: {
-      projection: async (id: string) => logs.has(id) ? { id, projectId: "prj", status: "idle", title: "Agent session" } : undefined,
+      projection: async (id: string) => logs.has(id) ? { id, projectId: "prj", status: "idle", title: "Agent session", ...chats.get(id) } : undefined,
       events: async (id: string, afterSeq = 0) => (logs.get(id) ?? []).filter((event) => event.seq > afterSeq),
     },
     events: { append: async (id: string, type: string, data: JsonObject) => append(id, type, data) },
@@ -80,15 +94,21 @@ async function harness(t: { after(fn: () => void): void }, members: Record<strin
       get: (key: { id: string }) => services.get(key.id),
     },
   };
-  const pkg = registerPackage(host as never);
+  const pkg = registerPackage(host as never, { untoldCheckMs: 5 });
   await pkg.onEnable!();
-  t.after(() => pkg.onDisable!());
+  t.after(async () => { await pkg.onDisable!(); assert.equal(contributors.size + timerGuards.size, 0); });
   const agents = services.get(serverServiceKey<ScheduleService>("agents").id) as ScheduleService;
   const settled = async (id: string) => {
     for (let i = 0; i < 100 && agents.runsOf(id)[0]?.status === "running"; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { agents, calls, settled, provide: (id: string, value: unknown) => services.set(id, value) };
+  /** The blocks a turn of this chat begins with. */
+  const context = async (sessionId: string, spaceId = "spc") => (await Promise.all([...contributors].map((contribute) =>
+    contribute({ space: { spaceId, userId: "u-ida", storageDir: join(dir, spaceId) }, sessionId, projectId: "prj", userId: "u-ida", worktreePath: undefined } as never)))).filter(Boolean).join("\n");
+  /** What a chat's agent hears when it sets an hour's timer after `earlier` ones. */
+  const timer = (sessionId: string, earlier: number[], spaceId = "spc") => [...timerGuards].map((guard) =>
+    guard({ seconds: 3600, earlier, context: { sessionId, projectId: "prj", spaceId, actorUserId: "u-ida", cwd: dir } })).find(Boolean);
+  return { agents, calls, settled, chats, context, timer, provide: (id: string, value: unknown) => services.set(id, value) };
 }
 
 const ida = { mode: "pinned", harnessId: "claude-ida" } as const;
@@ -154,4 +174,56 @@ test("an alert reaches the agent's owner: the run's session has no owner of its 
   await settled(system.id);
   assert.equal(notified.length, 1);
   assert.equal((notified[0]!.input as { recipient?: unknown }).recipient, undefined);
+});
+
+test("an agent that ended its turn to wait is told of when nothing will wake it any more", async (t) => {
+  const { agents, settled, chats, context, provide } = await harness(t, { spc: ["u-ida"] }, "Pushed. I will report once CI finishes.");
+  const notified: string[] = [];
+  provide(SESSION_ATTENTION_SERVICE.id, { waitingForPerson() {}, notify: (_sessionId: string, input: { statusText: string }) => notified.push(input.statusText) });
+  const agent = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", title: "Release captain", prompt: "Ship it.", kind: "every", everyMinutes: 60, notify: "updates" });
+  const checked = () => new Promise((resolve) => setTimeout(resolve, 40));
+  chats.set("ses1", { waits: [{ id: "w1", kind: "ci", since: 1 }] });
+  await agents.runNow(agent.id);
+  await settled(agent.id);
+  await checked();
+  assert.deepEqual(notified, [], "its CI watch will wake it");
+  assert.match(await context("ses1"), /^<polyth-agent-run>[^]*Report: quiet\|update\|alert/, "the turn that goes on is told what it owes");
+  assert.equal(await context("ses1", "elsewhere"), "");
+  assert.equal(await context("someone-elses"), "");
+
+  chats.set("ses1", {});
+  await agents.tick();
+  await checked();
+  assert.deepEqual(notified, ["Pushed. I will report once CI finishes."]);
+  assert.equal(await context("ses1"), "", "nothing is owed any more");
+
+  // Work the harness itself runs counts too, unless it was lost with its process.
+  for (const [chat, told] of [
+    [{ nativeBackgroundTasks: { tasks: [{ id: "b1" }] } }, false], [{ status: "working" }, false],
+    [{ nativeBackgroundTasks: { tasks: [{ id: "b1" }], lost: { at: 1 } } }, true], [{ status: "idle" }, true],
+  ] as Array<[JsonObject, boolean]>) {
+    notified.length = 0;
+    const other = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", prompt: "x", kind: "every", everyMinutes: 60, notify: "updates" });
+    for (let id = 1; id <= 12; id += 1) chats.set(`ses${id}`, chat);
+    await agents.runNow(other.id);
+    await settled(other.id);
+    await checked();
+    assert.equal(notified.length, told ? 1 : 0, JSON.stringify(chat));
+  }
+});
+
+test("only an agent's own conversation is sent to the agent's clock", async (t) => {
+  const { agents, settled, timer } = await harness(t, { spc: ["u-ida"] }, "Nothing new.\nReport: quiet");
+  const watch = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", title: "Release watch", prompt: "Watch the releases.", kind: "every", everyMinutes: 60 });
+  await agents.runNow(watch.id);
+  await settled(watch.id);
+  const { sessionId } = agents.runsOf(watch.id)[0]!;
+  assert.equal(timer(sessionId!, [3600]), undefined);
+  assert.match(timer(sessionId!, [3600, 3600])!, /“Release watch”.*every 60 min/);
+  assert.equal(timer(sessionId!, [3600, 3600], "elsewhere"), undefined);
+  assert.equal(timer("someones-chat", [3600, 3600]), undefined);
+  // The person's own chat a scheduled message is posted into keeps its timers.
+  const note = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", prompt: "Say hello.", kind: "every", everyMinutes: 60, sessionId: "their-chat", target: { mode: "existing-session" } });
+  assert.equal(agents.agentForSession("their-chat")?.agentId ?? note.id, note.id);
+  assert.equal(timer("their-chat", [3600, 3600]), undefined);
 });

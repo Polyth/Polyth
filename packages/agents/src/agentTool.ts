@@ -7,7 +7,7 @@ import type { AgentCapabilityContribution, JsonObject, SpaceContext, ToolExecuti
 import type { AgentEventSourceDescriptor } from "@polyth/plugins";
 import { MAX_EVENT_TRIGGERS, type AgentEventTrigger } from "./agentEvents.ts";
 import { defaultCheckIns } from "./agentHeartbeat.ts";
-import { AGENT_ICON_IDS } from "./agentPrompt.ts";
+import { AGENT_ICON_IDS, zoneOf } from "./agentPrompt.ts";
 import type { AgentColor, AgentNotifyPolicy, ScheduleService, ScheduleTask, ScheduleTaskInput } from "./index.ts";
 
 export const AGENTS_PACKAGE_ID = "agents";
@@ -193,7 +193,7 @@ const date = (at: number | null | undefined): string =>
   at ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "never";
 
 /** When an agent wakes, in a few words. */
-function wakes(task: ScheduleTask): string {
+export function wakes(task: ScheduleTask): string {
   const parts: string[] = [];
   if (!task.manualOnly) {
     const cadence = task.cadence;
@@ -209,6 +209,26 @@ function wakes(task: ScheduleTask): string {
   }
   if (task.eventTriggers?.length) parts.push(`${task.eventTriggers.length} event wake${task.eventTriggers.length === 1 ? "" : "s"}`);
   return parts.length ? parts.join(", ") : "on demand only";
+}
+
+/** Timers this long, this many within a day, are a clock and not a wait. */
+const CLOCK_TIMER_SECONDS = 30 * 60;
+const CLOCK_TIMERS = 2;
+
+/** Said to an agent in place of a timer that only keeps time: its own clock
+ *  wakes it already, and each such timer is one more turn over its whole
+ *  conversation, beside its runs. Undefined: the timer may be set. */
+export function clockTimerAnswer(task: ScheduleTask, timer: { seconds: number; earlier: readonly number[] }): string | undefined {
+  const before = timer.earlier.filter((seconds) => seconds >= CLOCK_TIMER_SECONDS).length;
+  if (timer.seconds < CLOCK_TIMER_SECONDS || before < CLOCK_TIMERS) return undefined;
+  const change = task.source === "loop-file" ? `it is set in ${task.sourcePath ?? "your repository file"}`
+    : `change it with ${AGENTS_TOOL_NAME} (in polyth_more_tools when your tool list lacks it) {"action":"update","agentId":"${task.id}","schedule":{"cron":"0 * * * *","timeZone":"${zoneOf(task) ?? "UTC"}"}}`;
+  return [
+    `long timers already woke you ${before} times in the last day, and each such wake re-reads this whole conversation for one look. You are the Polyth Agent “${task.title || "Untitled"}” and have a clock of your own; it wakes you: ${wakes(task)}. Do what fits, then finish with your Report line:`,
+    `- A regular check belongs to that clock. If it wakes you too rarely, ${change}.`,
+    "- For something a command can tell, let a bounded background shell loop run it and create a file once it is so, and wait on that file.",
+    "- For one later look, add a line \"Remember: <what to look at, and when>\": your next wake reads it.",
+  ].join("\n");
 }
 
 const summary = (task: ScheduleTask): string =>

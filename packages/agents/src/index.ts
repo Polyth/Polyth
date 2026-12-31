@@ -285,6 +285,10 @@ export interface ScheduleRunRecord {
    *  record from before schema 6, read once. Cleared once its session
    *  says. */
   lateReport?: "watch" | "backfill";
+  /** It stopped without a report and its work goes on by itself (see
+   *  `ScheduleRunner.goesOn`), so nobody was told yet: since when. The run
+   *  that its wait wakes takes this over; gone once they are told. */
+  untold?: number;
   /** Once finished: what the report says only the person can do. */
   needs?: AgentNeed[];
 }
@@ -1075,6 +1079,11 @@ export interface ScheduleRunner {
    *  report it wrote later, if any (`scanLateReport`). Without it, a run's
    *  report is only what its settlement saw. */
   lateReport?(task: ScheduleTask, run: ScheduleRunRecord): Promise<LateReportScan>;
+  /** Whether the work of a run that ended without a report goes on by itself:
+   *  something will wake its session, or a turn is under way there. The
+   *  person is told of such a run only once nothing does. Without it, or
+   *  without `lateReport`, every run is told as it ends. */
+  goesOn?(task: ScheduleTask, run: ScheduleRunRecord): Promise<boolean>;
   /** A turn of the agent's session `sessionId` that no run started, read from
    *  its events after `afterSeq` (`findOutsideTurn`). Without it such turns
    *  stay out of the agent's journal. */
@@ -1131,6 +1140,10 @@ export interface ScheduleServiceOptions {
   notify?: (task: ScheduleTask, run: ScheduleRunRecord, reason: "report" | "tripped" | "failed") => void;
   /** One of this person's agents already sent its morning notice that day. */
   dayOpened?: (ownerUserId: string, at: number) => boolean;
+  /** How long after a run ended without a report it is asked whether its
+   *  work goes on: a wake that waited for the turn to end has begun by then
+   *  (default 2 s). */
+  untoldCheckMs?: number;
   /** Waits before a refused start is tried again (see `START_RETRY_CODES`);
    *  empty never retries. */
   startRetryDelaysMs?: readonly number[];
@@ -1303,6 +1316,9 @@ const HISTORY_CEILING = 200;
  *  for one, and how often. */
 const LATE_REPORT_MS = 24 * 60 * 60_000;
 const LATE_CHECK_MS = 60_000;
+const UNTOLD_CHECK_MS = 2_000;
+/** Work that goes on this long without a report is told as it stands. */
+const UNTOLD_LIMIT_MS = 6 * 60 * 60_000;
 /** Records from before schema 6 read once for a late report: each agent's newest. */
 const LATE_BACKFILL_RUNS = 10;
 /** Journal note bound; the full answer stays in the session. Room for a
@@ -2237,6 +2253,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       && !parseAgentReport(result.summary).signal) {
       rec.lateReport = "watch";
     } else delete rec.lateReport;
+    // The work it was woken to go on with had not been told either.
+    const owed = rec.untold !== undefined;
+    // What it asks of the person does not wait for the end of its work.
+    if (rec.lateReport && opts.runner.goesOn && !rec.needs?.length) rec.untold ??= rec.finishedAt;
+    else delete rec.untold;
     if (result.tokens) rec.tokens = result.tokens;
     if (result.cost !== undefined) rec.cost = result.cost;
     if (result.backup) rec.backup = result.backup;
@@ -2284,15 +2305,36 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     save();
     void keepNotes(task, rec);
     settledLight(task, rec);
-    // A quiet run reported that nothing happened: it wakes nobody.
-    if ((result.status === "ok" || result.status === "failed") && rec.signal !== "quiet") {
-      publishRun(task, rec);
+    if (rec.untold !== undefined) {
+      setTimeout(() => { void tellOnceDone(task, rec); }, opts.untoldCheckMs ?? UNTOLD_CHECK_MS).unref?.();
+      return;
     }
+    // Who hears of every report hears that work they were not told of broke down.
+    const failed = failureNeedsPerson(rec) || (owed && rec.status !== "ok" && !rec.stopped && task.notify === "updates");
+    tell(task, rec, tripped ? "tripped" : failed ? "failed" : "report");
+  };
+
+  /** What came of a run reaches the agents that wait for it, and the person
+   *  as their notify policy asks. */
+  const tell = (task: ScheduleTask, rec: ScheduleRunRecord, reason: "report" | "tripped" | "failed" = "report"): void => {
+    // A quiet run reported that nothing happened: it wakes nobody.
+    if ((rec.status === "ok" || rec.status === "failed") && rec.signal !== "quiet") publishRun(task, rec);
     try {
-      if (tripped && (task.notify ?? "alerts") !== "off") opts.notify?.(task, rec, "tripped");
-      else if (failureNeedsPerson(rec) && (task.notify ?? "alerts") !== "off") opts.notify?.(task, rec, "failed");
-      else if (reportNotifies(task.notify, rec)) opts.notify?.(task, rec, "report");
+      if (reason === "report" ? reportNotifies(task.notify, rec) : (task.notify ?? "alerts") !== "off") opts.notify?.(task, rec, reason);
     } catch { /* delivery never changes the run's record */ }
+  };
+
+  /** Tell of a run that ended without a report as soon as nothing goes on
+   *  with its work: until then its words are only a step on the way. */
+  const tellOnceDone = async (task: ScheduleTask, rec: ScheduleRunRecord): Promise<void> => {
+    const over = (): boolean => rec.untold === undefined || paused() || !tasks.includes(task);
+    if (over()) return;
+    if (now() - rec.untold! < UNTOLD_LIMIT_MS && await opts.runner.goesOn!(task, { ...rec }).catch(() => false)) return;
+    // The wake may have begun its own run while this was asked.
+    if (over()) return;
+    delete rec.untold;
+    save();
+    tell(task, rec);
   };
 
   /** Tell the host of a light check whose report is final. */
@@ -2338,10 +2380,16 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           const kind = rec.lateReport;
           if (!kind || rec.status !== "ok" || !tasks.includes(task)) continue;
           const expired = now() - (rec.finishedAt ?? rec.startedAt) >= LATE_REPORT_MS;
-          if (!scan.report && !scan.closed && !expired) continue;
+          if (!scan.report && !scan.closed && !expired) {
+            await tellOnceDone(task, rec);
+            continue;
+          }
           delete rec.lateReport;
+          // Whoever took its session over tells the rest.
+          const untold = rec.untold !== undefined;
+          delete rec.untold;
           const late = scan.report;
-          const adopted = !!late && clipReport(parseAgentReport(late.text).body, SUMMARY_LIMIT) !== (rec.summary ?? "");
+          const adopted = !!late && (untold || clipReport(parseAgentReport(late.text).body, SUMMARY_LIMIT) !== (rec.summary ?? ""));
           if (adopted) {
             applyReport(task, rec, late.text, true);
             // What was told before it was not this report.
@@ -2355,7 +2403,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           settledLight(task, rec);
           // The person hears of the real report as of any other; an old
           // record put right once is not news.
-          if (adopted && kind === "watch") {
+          if (untold && (late || !scan.closed)) tell(task, rec);
+          else if (adopted && kind === "watch") {
             try {
               if (reportNotifies(task.notify, rec)) opts.notify?.(task, rec, "report");
             } catch { /* delivery never changes the run's record */ }
@@ -2442,6 +2491,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const covered = new Map<string, number>();
   const runsIn = (task: ScheduleTask, sessionId: string): ScheduleRunRecord[] =>
     (task.history ?? []).filter((run) => run.sessionId === sessionId);
+  /** An agent's document holds only its newest runs, yet its older
+   *  conversations stay its own: the newest run of one in the archive. Not of
+   *  a chat the task only posts into. */
+  const archivedIn = (task: ScheduleTask, sessionId: string): ScheduleRunRecord | undefined =>
+    targetModeOf(task) === "existing-session" ? undefined : archiveOf(task).newestIn(task.id, sessionId);
 
   /** The turn `query` names in an agent's own session becomes a run of the
    *  agent when none started it, so the page shows it at work, what it asks
@@ -2451,7 +2505,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (!read || !opts.runner.settle || paused()) return;
     // A chosen session is the person's chat; the task only posts into it.
     const task = tasks.find((one) => targetModeOf(one) !== "existing-session"
-      && (one.lastSessionId === sessionId || runsIn(one, sessionId).length > 0));
+      && (one.lastSessionId === sessionId || runsIn(one, sessionId).length > 0))
+      ?? tasks.find((one) => archivedIn(one, sessionId));
     if (!task) return;
     // A run on its way in has yet to say which session it is in.
     await Promise.allSettled((task.history ?? []).flatMap(({ runId }) => admissions.get(runId) ?? []));
@@ -2459,10 +2514,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const taken = (): boolean => paused() || !tasks.includes(task)
       || runsIn(task, sessionId).some(({ status }) => status === "running");
     if (taken()) return;
-    const from = afterSeq ?? Math.max(0, ...runsIn(task, sessionId).map(({ markerSeq = 0 }) => markerSeq - 1));
+    const older = runsIn(task, sessionId).length ? undefined : archivedIn(task, sessionId);
+    const from = afterSeq ?? Math.max(0, ...[older, ...runsIn(task, sessionId)].map((run) => (run?.markerSeq ?? 0) - 1));
     const turn = await read(task, sessionId, from, query);
     if (!turn || taken() || turn.startedSeq < (covered.get(sessionId) ?? 0)) return;
-    const [prior] = runsIn(task, sessionId);
+    const prior = runsIn(task, sessionId)[0] ?? older;
     if (runsIn(task, sessionId).some((run) => run.outside && run.markerSeq === turn.afterSeq)) return;
     const wake = turn.origin === "wake";
     if (wake && prior?.lateReport) {
@@ -2472,6 +2528,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       delete prior.lateReport;
       if (prior.trigger === "heartbeat") countQuiet(task, prior);
     }
+    // The person hears of the whole work once, from the run that ends it.
+    const untold = wake ? prior?.untold : undefined;
+    if (untold !== undefined) delete prior!.untold;
     const sender = turn.sentBySessionId ? agentForSession(turn.sentBySessionId) : undefined;
     const chainDepth = wake ? prior?.chainDepth : sender && sender.chainDepth + 1;
     const start: RunStart = {
@@ -2492,6 +2551,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       markerSeq: turn.afterSeq,
       continued: true,
       ...(prior?.key ? { key: prior.key } : {}),
+      ...(untold !== undefined ? { untold } : {}),
     };
     pushHistory(task, rec);
     save();
@@ -3091,17 +3151,20 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     && (task.source !== "loop-file" || task.trustState === "trusted-current-version");
 
   const agentForSession = (sessionId: string) => {
+    const owned = (task: ScheduleTask, run: ScheduleRunRecord | undefined) => ({
+      agentId: task.id,
+      name: task.title ?? "",
+      chainDepth: run?.chainDepth ?? 0,
+      ...(run?.trigger ? { trigger: run.trigger } : {}),
+      ...(targetModeOf(task) === "existing-session" ? { scheduledMessage: true } : {}),
+    });
     for (const task of tasks) {
       const run = task.history?.find((record) => record.sessionId === sessionId);
-      if (run || task.lastSessionId === sessionId) {
-        return {
-          agentId: task.id,
-          name: task.title ?? "",
-          chainDepth: run?.chainDepth ?? 0,
-          ...(run?.trigger ? { trigger: run.trigger } : {}),
-          ...(targetModeOf(task) === "existing-session" ? { scheduledMessage: true } : {}),
-        };
-      }
+      if (run || task.lastSessionId === sessionId) return owned(task, run);
+    }
+    for (const task of tasks) {
+      const run = archivedIn(task, sessionId);
+      if (run) return owned(task, run);
     }
     return undefined;
   };

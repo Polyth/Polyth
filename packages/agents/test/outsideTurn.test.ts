@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent } from "@polyth/contracts";
 import {
-  createScheduleService, findOutsideTurn, settleScheduledRun, type ScheduleRunner, type ScheduleTaskInput,
+  createScheduleService, findOutsideTurn, scanLateReport, settleScheduledRun, type ScheduleRunner, type ScheduleTaskInput,
 } from "../src/index.ts";
 import { agentLive } from "../widgets/agentLive.ts";
 
@@ -46,6 +46,7 @@ test("who began the turn: the person, another chat or nobody", () => {
   assert.equal(woken.text, undefined, "the engine's words are not the person's");
   assert.equal(findOutsideTurn([ev(6, "user/message", { text: "ping" }), ev(7, "turn/started")], { open: true }, (text) => text === "ping"), undefined);
   assert.equal(findOutsideTurn([ev(7, "turn/started")], { open: true }), undefined, "a turn without a message is a compaction");
+  assert.equal(origin({ text: "keep warm", hiddenUserMessage: true, keepAlive: true }), undefined, "nothing of the agent's work");
 });
 
 test("words sent while the turn before still ran do not bring in its end", () => {
@@ -66,29 +67,36 @@ const waitFor = async (met: () => boolean): Promise<void> => {
 /** A service over one session's log, followed by the real settlement. */
 function rig(t: { after(fn: () => void): void }, input: Partial<ScheduleTaskInput> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agents-outside-"));
+  // `waits`: something Polyth keeps (a timer, a CI watch) will wake it.
+  const session = { id: "s1", waits: false };
   const log: SessionEvent[] = [];
   const add = (type: string, data: Record<string, unknown> = {}): SessionEvent => {
-    const event = { id: `e${log.length + 1}`, seq: log.length + 1, type, data, sessionId: "s1", time: Date.now() } as unknown as SessionEvent;
+    const event = { id: `e${log.length + 1}`, seq: log.length + 1, type, data, sessionId: session.id, time: Date.now() } as unknown as SessionEvent;
     log.push(event);
     return event;
   };
-  const after = (seq: number) => log.filter((event) => event.seq > seq);
+  const after = (sessionId: string, seq: number) => log.filter((event) => event.sessionId === sessionId && event.seq > seq);
   const runner: ScheduleRunner = {
     async run(_task, runId) {
       const marker = add("schedule/run-started", { runId });
       add("user/message", { text: "wake", displayText: "" });
       add("turn/started", { turnId: `t${marker.seq}` });
-      return { sessionId: "s1", markerSeq: marker.seq, key: "k" };
+      return { sessionId: session.id, markerSeq: marker.seq, key: "k" };
     },
     settle: (_task, run, signal, onWaiting, onActivity) => settleScheduledRun(run, {
-      signal, events: async (_id, seq) => after(seq), minPollMs: 2, maxPollMs: 5,
+      signal, events: async (id, seq) => after(id, seq), minPollMs: 2, maxPollMs: 5,
       ...(onWaiting ? { onWaiting } : {}), ...(onActivity ? { onActivity } : {}),
     }),
-    outsideTurn: async (_task, _sessionId, seq, query) => findOutsideTurn(after(seq), query),
-    lateReport: async () => ({ closed: false }),
+    outsideTurn: async (_task, sessionId, seq, query) => findOutsideTurn(after(sessionId, seq), query),
+    lateReport: async (_task, run) => scanLateReport(after(run.sessionId!, run.markerSeq!)),
+    goesOn: async () => session.waits,
   };
   const notified: string[] = [];
-  const service = createScheduleService({ file: join(dir, "schedule.json"), runner, notify: (_task, run) => notified.push(run.headline ?? "") });
+  const clock = { ahead: 0 };
+  const service = createScheduleService({
+    file: join(dir, "schedule.json"), runner, now: () => Date.now() + clock.ahead, untoldCheckMs: 5,
+    notify: (_task, run, reason) => notified.push(reason === "report" ? run.headline ?? "" : `${reason}: ${run.error}`),
+  });
   t.after(() => { service.stop(); rmSync(dir, { recursive: true, force: true }); });
   const agent = service.create({
     projectId: "p", prompt: "x", kind: "every", everyMinutes: 60, manualOnly: true, title: "Release captain", notify: "updates",
@@ -97,7 +105,7 @@ function rig(t: { after(fn: () => void): void }, input: Partial<ScheduleTaskInpu
   const say = (turnId: string, data: Record<string, unknown>) => {
     add("user/message", data);
     add("turn/started", { turnId });
-    return service.turnStarted("s1", turnId);
+    return service.turnStarted(session.id, turnId);
   };
   const end = (text: string) => {
     add("assistant/message", { text });
@@ -105,7 +113,13 @@ function rig(t: { after(fn: () => void): void }, input: Partial<ScheduleTaskInpu
   };
   const runs = () => service.runsOf(agent.id);
   const settled = () => waitFor(() => runs().every((run) => run.status !== "running"));
-  return { service, agent, add, say, end, runs, settled, notified };
+  /** Time passes until the agent looks at its unfinished work again. */
+  const later = async (ms: number) => {
+    clock.ahead += ms;
+    await service.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  return { service, agent, session, add, say, end, runs, settled, notified, later };
 }
 
 test("another chat's message into the session shows as work, its key request waits on the page, and it reports", async (t) => {
@@ -202,4 +216,134 @@ test("a chat an agent only posts into stays the person's", async (t) => {
   await f.settled();
   await f.say("t-own", { text: "my own chat" });
   assert.equal(f.runs().length, 1);
+});
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const wake = (text: string) => ({ text, hiddenUserMessage: true });
+
+test("a run that only stopped to wait tells nobody; the run its wait wakes tells once", async (t) => {
+  const f = rig(t);
+  f.session.waits = true;
+  await f.service.runNow(f.agent.id);
+  f.end("The build has started. I will report once CI finishes.");
+  await f.settled();
+  await f.later(10 * MINUTE);
+  assert.deepEqual(f.notified, [], "nothing is finished yet");
+
+  await f.say("t-wake", wake("CI has finished"));
+  f.end("CI is green, now the packages build.");
+  await f.settled();
+  await f.later(10 * MINUTE);
+  assert.deepEqual(f.notified, [], "it waits for the next thing");
+
+  await f.say("t-wake2", wake("The packages are built"));
+  f.session.waits = false;
+  f.end("Released.\n\nReport: update — 1.4 is out");
+  await f.settled();
+  await f.later(10 * MINUTE);
+  assert.deepEqual(f.notified, ["1.4 is out"]);
+  assert.equal(f.runs().length, 3);
+  assert.ok(f.runs().every((run) => run.untold === undefined), "nothing is left to tell");
+});
+
+test("a run without a Report line and with nothing ahead is told at once, once", async (t) => {
+  const f = rig(t);
+  await f.service.runNow(f.agent.id);
+  f.end("The disk is almost full.");
+  await waitFor(() => f.notified.length > 0);
+  await f.later(2 * MINUTE);
+  assert.deepEqual(f.notified, ["The disk is almost full."]);
+});
+
+test("a run that waits but asks the person something is told at once", async (t) => {
+  const f = rig(t);
+  f.session.waits = true;
+  await f.service.runNow(f.agent.id);
+  f.end("CI is running.\nAsks you: Keep the old key? — Yes | No");
+  await f.settled();
+  assert.deepEqual(f.notified, ["CI is running."]);
+});
+
+test("a wait that ends without waking the agent leaves its last words to tell", async (t) => {
+  const f = rig(t);
+  f.session.waits = true;
+  await f.service.runNow(f.agent.id);
+  f.end("Pushed. I will report once CI finishes.");
+  await f.settled();
+  await f.later(2 * MINUTE);
+  assert.deepEqual(f.notified, []);
+  f.session.waits = false;
+  await f.later(2 * MINUTE);
+  assert.deepEqual(f.notified, ["Pushed. I will report once CI finishes."]);
+  await f.later(2 * MINUTE);
+  assert.equal(f.notified.length, 1);
+});
+
+test("work that goes on for hours without a report is told now and then", async (t) => {
+  const f = rig(t);
+  f.session.waits = true;
+  await f.service.runNow(f.agent.id);
+  f.end("Checking every hour.");
+  await f.settled();
+  for (let hour = 1; hour <= 7; hour += 1) {
+    await f.later(HOUR);
+    await f.say(`t-${hour}`, wake("The timer elapsed"));
+    f.end(`Hour ${hour}: no change.`);
+    await f.settled();
+    await f.later(MINUTE);
+  }
+  assert.deepEqual(f.notified, ["Hour 5: no change."]);
+});
+
+test("a person who writes into a chat that waits is not told what it said before", async (t) => {
+  const f = rig(t);
+  f.session.waits = true;
+  await f.service.runNow(f.agent.id);
+  f.end("I will report once CI finishes.");
+  await f.settled();
+  await f.say("t-person", { text: "How long will it take?" });
+  f.end("About ten minutes.\n\nReport: quiet");
+  await f.settled();
+  await f.later(10 * MINUTE);
+  assert.deepEqual(f.notified, []);
+});
+
+test("work that breaks down after a wait is told: nothing else would say that it ended", async (t) => {
+  const f = rig(t);
+  f.session.waits = true;
+  await f.service.runNow(f.agent.id);
+  f.end("I will report once CI finishes.");
+  await f.settled();
+  await f.say("t-wake", wake("CI has finished"));
+  f.add("turn/stopped", { reason: "error", error: "connection lost" });
+  await f.settled();
+  assert.deepEqual(f.notified, ["failed: connection lost"]);
+});
+
+test("a conversation whose runs left the agent's document is still the agent's", async (t) => {
+  const f = rig(t);
+  await f.service.runNow(f.agent.id);
+  f.end("Report: quiet");
+  await f.settled();
+  // Newer conversations push its run out of the document into the archive.
+  f.session.id = "s2";
+  for (let run = 0; run < 51; run += 1) {
+    await f.service.runNow(f.agent.id);
+    f.end("Report: quiet");
+    await f.settled();
+  }
+  assert.ok(f.service.get(f.agent.id)!.history!.every((run) => run.sessionId === "s2"));
+  assert.equal(f.service.agentForSession("s1")?.agentId, f.agent.id);
+  assert.equal(f.service.agentForSession("someone-elses"), undefined);
+
+  f.session.id = "s1";
+  await f.say("t-old", wake("The timer elapsed"));
+  const [run] = f.runs();
+  assert.equal(run!.sessionId, "s1");
+  assert.equal(run!.outside, "wake");
+  assert.equal(run!.key, "k", "with the instructions that conversation began with");
+  f.end("Found it.\n\nReport: update — The release is out");
+  await f.settled();
+  assert.deepEqual(f.notified, ["The release is out"]);
 });

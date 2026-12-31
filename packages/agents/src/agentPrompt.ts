@@ -224,7 +224,19 @@ interface ComposeOptions {
   recallTool?: boolean;
   /** What the agent's owner is called, for the day's hello. */
   personName?: string;
+  /** The session has the `polyth_agents` tool and the agent may change itself
+   *  with it: which agent it is, and when it wakes, in words. */
+  self?: { id: string; name: string; wakes: string };
 }
+
+/** What its instructions do not tell an agent: that its clock and notebook are
+ *  kept by Polyth, and the one call that changes them. Without it an agent
+ *  looks for them in files, and keeps time with timers. */
+const selfLines = ({ id, name, wakes }: NonNullable<ComposeOptions["self"]>, zone: string | undefined): string[] => [
+  `You are the Polyth Agent “${oneLine(name)}” and wake: ${wakes}. Polyth keeps your clock and your notebook; neither is a file.`,
+  `To change when you wake or to rewrite the notebook, call polyth_agents (in polyth_more_tools when your tool list lacks it): {"action":"update","agentId":"${id}","schedule":{"cron":"0 9 * * *","timeZone":"${zone ?? "UTC"}"}} or {"action":"update","agentId":"${id}","notebook":"<the whole new text>"}. When the user asks for another pace, change the schedule; never keep time with timers that set each other.`,
+  "",
+];
 
 /** What a run that starts a session is given of the agent's memory: its facts,
  *  in as many characters as its notebook may take, and summaries and threads
@@ -312,6 +324,7 @@ export function composeAgentPrompt(
   const lines: string[] = [];
   const withTool = (prompt: string): string => (opts.recallTool ? `${prompt}\n\n${RECALL_TOOL_LINE}` : prompt);
   const notebook = task.notebook?.trim();
+  if (opts.self && !opts.continuing && !wake.light && !wake.closing) lines.push(...selfLines(opts.self, zone));
   // A new session reads what it remembers before what woke it.
   if (notebook && !opts.continuing) lines.push("Your notebook (durable notes you keep; the user can read and edit them):", notebook, "");
   const handover = opts.continuing || wake.closing ? undefined : opts.handover;
@@ -460,14 +473,14 @@ export const WORKING_RULES = [
   "How you work (these hold for every run):",
   "- Nobody is watching this run. Decide and act on your own; do not stop to ask for confirmation of something your instructions already cover. Ask only for what truly belongs to the user (a secret, a payment, an irreversible or outward-facing step your instructions do not grant), and then keep going with everything that does not depend on the answer.",
   "- Finish the job. A plan, a partial result or \"I started X\" is not a result: carry each item to done, or to a named blocker with what you tried. If something breaks on the way, fix it and continue.",
-  "- Keep every tool call under 5 minutes. Longer work (builds, CI, long tests) runs in the background or is polled in short steps with a timeout on each command; a call that runs past 10 minutes is killed and takes your turn with it.",
+  "- Keep every tool call under 5 minutes; one that runs past 10 minutes is killed and takes your turn with it. Start longer work (a build, CI, long tests) in the background, register polyth_wait on it and end your turn without the Report line: you are woken here when it is done. Do not watch it with sleep, every look is another step; look again in short steps only when there is no polyth_wait.",
   "- Your turn can be cut at any moment (a restart, a lost connection). Leave durable traces as you go: commit or push finished steps, write down the state you would need to continue with a Remember: line. If you are told a run was cut, inspect what it left before repeating anything.",
   "- Spend the host carefully: one heavy command at a time, no more helpers than your instructions allow, and clean up temporary files and branches you created.",
   "- Report for a reader with one minute: the outcome first, then only what changed and what is still open. No command logs, no restating of your instructions; the session keeps the details.",
 ].join("\n");
 
 export const WORKING_REMINDER =
-  "Work on your own until the job is done or a named blocker stops it; keep each tool call under 5 minutes (poll or run long work in the background); report the outcome first and keep it short.";
+  "Work on your own until the job is done or a named blocker stops it; keep each tool call under 5 minutes; run long work in the background and end your turn on a polyth_wait instead of watching it with sleep; report the outcome first and keep it short.";
 
 /** What a run sends itself after its turn was cut (see `onCut`). */
 export function composeResumePrompt(cause: "cut" | "error" | "route" | string, attempt: number): string {

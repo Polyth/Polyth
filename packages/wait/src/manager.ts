@@ -7,7 +7,7 @@ import { SESSION_WAIT_ARMED_EVENT, SESSION_WAIT_ENDED_EVENT } from "@polyth/cont
 import type { Disposable, JsonObject, SessionWaitChange, SpaceContext, ToolExecutionContext } from "@polyth/contracts";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
 import { SESSION_ATTENTION_SERVICE, type ServerPackageHost } from "@polyth/plugins";
-import type { WaitConditionContext, WaitConditionProvider, WaitConditionRegistry, WaitStarted, WaitStartRequest } from "./index.ts";
+import type { WaitConditionContext, WaitConditionProvider, WaitConditionRegistry, WaitStarted, WaitStartRequest, WaitTimer } from "./index.ts";
 import { allowedRoots, confineFile, fail, fileAppeared, identifyProcess, nativeBackgroundTaskOf, processGone, workspaceRoots, type ProcessIdentity } from "./local.ts";
 
 /** A wait is the host's `SessionWait`: the chat's projection lists it. */
@@ -20,6 +20,8 @@ const MAX_SEND_ATTEMPTS = 10;
 const BACKOFF_BASE_MS = 10_000;
 const BACKOFF_CAP_MS = 15 * 60_000;
 const PRUNE_AFTER_MS = 24 * 3_600_000;
+/** Timers that woke one chat within a day before it is told of a cheaper way. */
+const MANY_TIMERS = 3;
 const FILE = "waits.json";
 
 type WaitKind = "pid" | "file" | "seconds" | (string & {});
@@ -87,6 +89,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
   const now = options.now ?? Date.now;
   const platform = options.platform ?? process.platform;
   const providers = new Map<string, WaitConditionProvider>();
+  const timerGuards = new Set<(timer: WaitTimer) => string | undefined>();
   const lastPolled = new Map<string, number>();
   const inFlight = new Set<string>();
   const spaces = new Map<string, WaitRecord[]>();
@@ -351,6 +354,25 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     if (pending.length >= MAX_PENDING_PER_SPACE) throw fail("limit", `This Space already has ${MAX_PENDING_PER_SPACE} pending waits; try again later.`);
   };
 
+  const listed = (row: WaitRecord): string =>
+    `${row.id}: ${waitedFor(row)} (${row.state}), ends by ${new Date(row.deadline).toISOString()}${row.note ? ` — ${row.note}` : ""}`;
+
+  const guardedTimer = (timer: WaitTimer): string | undefined => {
+    for (const guard of timerGuards) {
+      try {
+        const answer = guard(timer);
+        if (answer) return answer;
+      } catch (error) { console.warn("[wait] a timer guard failed", error); }
+    }
+    return undefined;
+  };
+
+  /** What an agent that sets this timer should know of the chat's others. */
+  const timerAdvice = (timers: WaitRecord[], earlier: readonly number[]): string => [
+    ...(timers.length ? [`This chat already has ${timers.length === 1 ? "another timer" : `${timers.length} other timers`}: ${timers.map(listed).join("; ")}. Cancel what the new one replaces with {"action":"cancel","id":"…"}.`] : []),
+    ...(earlier.length >= MANY_TIMERS ? [`Timers woke this chat ${earlier.length} times in the last day, and every wake re-reads the whole chat. When a command can tell what you wait for, let a background shell loop run it and create a file once it is so, then wait on that file.`] : []),
+  ].map((line) => ` ${line}`).join("");
+
   const checkOptions = (note: unknown, timeoutMinutes: unknown): void => {
     if (note !== undefined && (typeof note !== "string" || note.length > 500)) throw fail("invalid-input", "note must be text of at most 500 characters.");
     if (timeoutMinutes !== undefined && !isInt(timeoutMinutes, 1, 1440)) throw fail("invalid-input", "timeoutMinutes must be an integer from 1 to 1440.");
@@ -386,7 +408,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     if (action === "list") {
       const mine = live(rows, ctx.sessionId);
       return mine.length
-        ? mine.map((row) => `${row.id}: ${waitedFor(row)} (${row.state}), ends by ${new Date(row.deadline).toISOString()}${row.note ? ` — ${row.note}` : ""}`).join("\n")
+        ? mine.map(listed).join("\n")
         : "This chat has no pending waits.";
     }
     if (action === "cancel") {
@@ -410,9 +432,16 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     let label = "";
     let target: JsonObject = {};
     let key: string | undefined;
+    let advice = "";
     let deadline = t + timeoutMinutes * 60_000;
+    const context: WaitConditionContext = { spaceId, projectId: ctx.projectId, sessionId: ctx.sessionId, actorUserId: ctx.actorUserId, cwd: ctx.cwd };
     if (condition === "seconds") {
       if (!isInt(input.seconds, 1, 86_400)) throw fail("invalid-input", "seconds must be an integer from 1 to 86400.");
+      const timers = rows.filter((row) => row.kind === "seconds" && row.sessionId === ctx.sessionId);
+      const earlier = timers.filter((row) => row.outcome === "elapsed" && row.deadline > t - PRUNE_AFTER_MS).map((row) => Number(row.target.seconds));
+      const answer = guardedTimer({ seconds: input.seconds, earlier, context });
+      if (answer) return `No wait was registered: ${answer}`;
+      advice = timerAdvice(live(timers), earlier);
       deadline = t + input.seconds * 1000;
       label = `${input.seconds} seconds`;
       target = { seconds: input.seconds };
@@ -440,9 +469,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     } else {
       const provider = providers.get("github_run");
       if (!provider) throw fail("unsupported", "GitHub support is not available.");
-      const started = await provider.start(input.github_run as JsonObject, {
-        spaceId, projectId: ctx.projectId, sessionId: ctx.sessionId, actorUserId: ctx.actorUserId, cwd: ctx.cwd,
-      });
+      const started = await provider.start(input.github_run as JsonObject, context);
       kind = provider.kind;
       label = started.label;
       target = started.target;
@@ -454,7 +481,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     });
     const when = condition === "seconds" ? "the time is up" : condition === "pid" ? "exits" : condition === "file" ? "appears" : "finishes";
     const limit = condition === "seconds" ? "" : `, or after ${timeoutMinutes} minutes`;
-    return `Waiting for ${label} for this chat (id ${record.id}). You will be woken here when it ${condition === "seconds" ? "elapses" : when}${limit}. End your turn now; do not poll.`;
+    return `Waiting for ${label} for this chat (id ${record.id}). You will be woken here when it ${condition === "seconds" ? "elapses" : when}${limit}. End your turn now; do not poll.${advice}`;
   });
 
   /** A wait another package starts for a chat (`wait.conditions.start`). */
@@ -488,6 +515,10 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     register(provider): Disposable {
       providers.set(provider.kind, provider);
       return { dispose: () => { if (providers.get(provider.kind) === provider) providers.delete(provider.kind); } };
+    },
+    guardTimers(guard): Disposable {
+      timerGuards.add(guard);
+      return { dispose: () => { timerGuards.delete(guard); } };
     },
     start,
     runTool,

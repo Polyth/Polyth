@@ -7,6 +7,24 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — an agent tells you once, when it is done
+
+### Fixed
+
+- An agent's older conversations sent "finished" notices like ordinary chats.
+  They now count as the agent's own, however long ago it worked there.
+- An agent that stopped only to wait, for a build or a timer, was reported as
+  finished, and then again when it really was. You now hear of its work once,
+  when nothing goes on with it. What it needs from you still arrives at once.
+
+### Changed
+
+- An agent knows its own schedule and notebook and how to change them. One that
+  keeps time with timer after timer, each re-reading its whole conversation, is
+  sent to its schedule instead.
+
+---
+
 ## Unreleased — REMATCH and the coach
 
 ### Added

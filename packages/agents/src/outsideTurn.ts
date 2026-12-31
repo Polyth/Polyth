@@ -63,6 +63,8 @@ function describe(message: SessionEvent, started: SessionEvent, stoppedSeq: numb
   const data = message.data as JsonObject;
   // Words sent while the turn before still ran must not bring in its end.
   const place = { startedSeq: started.seq, afterSeq: Math.max(message.seq - 1, stoppedSeq), at: message.time ?? started.time };
+  // Polyth only keeps the conversation's cache warm.
+  if (data.keepAlive === true) return undefined;
   if (data.hiddenUserMessage === true) return { ...place, origin: "wake" };
   const words = typeof data.displayText === "string" ? data.displayText : typeof data.text === "string" ? data.text : "";
   if (ignored?.(words)) return undefined;

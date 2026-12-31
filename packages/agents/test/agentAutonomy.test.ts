@@ -180,6 +180,29 @@ test("every new session gets the working rules; a continuing one a reminder", ()
   assert.ok(!next.includes(WORKING_RULES));
 });
 
+test("a new session is told which agent it is, when it wakes and how to change that; no other prompt repeats it", () => {
+  const self = { id: "a-1", name: "Night\nwatch", wakes: "schedule 30 4 * * * (Europe/Kyiv)" };
+  const wake = { trigger: "schedule", at: 0 } as const;
+  const first = composeAgentPrompt(task([]), wake, { continuing: false, self });
+  assert.match(first, /You are the Polyth Agent “Night watch” and wake: schedule 30 4 \* \* \* \(Europe\/Kyiv\)\./);
+  assert.ok(first.includes('{"action":"update","agentId":"a-1","notebook":"<the whole new text>"}'));
+  assert.ok(first.includes('"timeZone":"Europe/Kyiv"'), "in the zone it already keeps");
+  for (const other of [
+    composeAgentPrompt(task([]), wake, { continuing: true, self }),
+    composeAgentPrompt(task([]), { ...wake, closing: true }, { continuing: false, self }),
+    composeAgentPrompt(task([]), { trigger: "heartbeat", at: 0, light: true }, { continuing: false, self }),
+    composeAgentPrompt(task([]), wake, { continuing: false }),
+  ]) assert.doesNotMatch(other, /Polyth Agent “/);
+});
+
+test("long work is waited for, not watched", () => {
+  for (const rules of [WORKING_RULES, WORKING_REMINDER]) {
+    assert.match(rules, /polyth_wait/);
+    assert.match(rules, /sleep/);
+  }
+  assert.match(WORKING_RULES, /end your turn without the Report line/);
+});
+
 test("a run that follows a cut one is told so first, and not after the person stopped it or it finished", () => {
   const cut: ScheduleRunRecord = { runId: "a", startedAt: 0, finishedAt: 5, status: "failed", cause: "cut", error: "Cut off before it finished." };
   const running: ScheduleRunRecord = { runId: "now", startedAt: 10, status: "running" };

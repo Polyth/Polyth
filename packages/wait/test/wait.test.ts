@@ -152,6 +152,58 @@ test("seconds elapses and a deadline times out", async () => {
   } finally { manager.dispose(); r.cleanup(); }
 });
 
+test("a timer says what else is set, and after several how to wait for less", async () => {
+  const r = rig();
+  let t = 1_000_000;
+  const manager = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  const set = (seconds: number, note?: string, over?: Partial<ToolExecutionContext>) => manager.runTool({ seconds, ...(note ? { note } : {}) }, r.ctx(over));
+  try {
+    const first = await set(3600, "hourly check");
+    assert.match(first, /End your turn now; do not poll\.$/, "one timer needs no advice");
+    const id = /id (w_\w+)/.exec(first)![1]!;
+    assert.match(await set(600), new RegExp(`already has another timer: ${id}: 3600 seconds .*hourly check\\. Cancel`));
+    assert.doesNotMatch(await set(60, undefined, { sessionId: "c2" }), /another timer/, "another chat's timers are its own");
+    t += 3_600_000;
+    await manager.tick();
+    assert.match(await set(60), /do not poll\.$/, "two are no habit yet");
+    t += 60_000;
+    await manager.tick();
+    assert.match(await set(60), /Timers woke this chat 3 times in the last day.*background shell loop.*wait on that file/s);
+    t += 25 * 3_600_000;
+    await manager.tick();
+    assert.match(await set(60), /do not poll\.$/, "yesterday's are forgotten");
+  } finally { manager.dispose(); r.cleanup(); }
+});
+
+test("a guard answers a timer in place of arming it; one that fails lets it through", async () => {
+  const r = rig();
+  let t = 1_000_000;
+  const manager = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  const asked: unknown[] = [];
+  const failing = manager.guardTimers!(() => { throw new Error("broken"); });
+  const guard = manager.guardTimers!((timer) => {
+    asked.push(timer);
+    return timer.earlier.length ? "use your own clock." : undefined;
+  });
+  try {
+    assert.match(await manager.runTool({ seconds: 900 }, r.ctx()), /^Waiting for 900 seconds/);
+    t += 900_000;
+    await manager.tick();
+    assert.equal(await manager.runTool({ seconds: 1800 }, r.ctx()), "No wait was registered: use your own clock.");
+    assert.deepEqual(asked.at(-1), {
+      seconds: 1800, earlier: [900],
+      context: { spaceId: "s1", projectId: "p1", sessionId: "c1", actorUserId: "u1", cwd: r.project },
+    });
+    assert.equal(manager.records("s1").filter((row) => row.state === "pending").length, 0);
+    await manager.runTool({ file: "later.txt" }, r.ctx());
+    assert.equal(asked.length, 2, "only timers are asked about");
+    await assert.rejects(manager.runTool({ seconds: 0 }, r.ctx()), /from 1 to 86400/);
+    guard.dispose();
+    failing.dispose();
+    assert.match(await manager.runTool({ seconds: 1800 }, r.ctx()), /^Waiting for 1800 seconds/);
+  } finally { manager.dispose(); r.cleanup(); }
+});
+
 test("a wake that fires mid-turn says when it happened; an idle chat and a timeout get no such note", async () => {
   const r = rig();
   let t = Date.UTC(2026, 11, 1, 4, 21, 14);

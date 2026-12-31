@@ -120,7 +120,7 @@ test("an agent's own tools are for its own conversation and for one being made, 
   const { call, matters } = rig();
   const at = (sessionId?: string, projectId = "p") =>
     matters.conversationTasks({ projectId, ...(sessionId ? { sessionId } : {}) }).map((task) => task.id);
-  const of = (sessionId: string, spaceId = "home") => matters.conversationTask({ sessionId, projectId: "p", spaceId, cwd: "/" })?.id;
+  const of = (sessionId: string, spaceId = "home") => matters.conversationTask({ sessionId, projectId: "p", spaceId })?.id;
   const own = of("run-chat")!;
   assert.deepEqual(at("run-chat"), [own]);
   assert.deepEqual([at("ordinary"), at("run-chat", "other"), of("ordinary"), of("run-chat", "away")], [[], [], undefined, undefined]);
@@ -188,7 +188,7 @@ test("the page's route begins one as the agent's person, and another Space finds
   const pkg = registerPackage(host as never);
   await pkg.onEnable!();
   t.after(async () => { await pkg.onDisable!(); assert.equal(contributors.size, 0); });
-  assert.equal(contributors.size, 1);
+  assert.equal(contributors.size, 2, "the matters' lines and an unfinished run's reminder");
   const schedule = services.get(serverServiceKey("agents").id) as { create(input: unknown): ScheduleTask };
   const { id } = schedule.create({ projectId: "p", spaceId: "home", ownerUserId: "olena", title: "Склад", prompt: "Стеж.", kind: "every", everyMinutes: 60 });
   const ask = async (method: "GET" | "POST", path: string, spaceId: string, userId: string, body: JsonObject = {}) => {

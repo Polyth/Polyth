@@ -64,8 +64,22 @@ export interface WaitStarted {
   superseded: string[];
 }
 
+/** A timer an agent asks `polyth_wait` for. */
+export interface WaitTimer {
+  seconds: number;
+  /** The lengths of the timers that woke this chat in the last 24 hours. */
+  earlier: readonly number[];
+  context: WaitConditionContext;
+}
+
 export interface WaitConditionRegistry {
   register(provider: WaitConditionProvider): Disposable;
+  /**
+   * Answer a timer instead of arming it: what `guard` returns is the tool's
+   * answer to the agent. Undefined lets the timer through, and so does a guard
+   * that throws. Optional so an older wait package still satisfies the shape.
+   */
+  guardTimers?(guard: (timer: WaitTimer) => string | undefined): Disposable;
   /**
    * Start a provider wait for a chat. The same checks as the tool apply: the
    * chat must be in `context.projectId` and `context.spaceId`, the project in
