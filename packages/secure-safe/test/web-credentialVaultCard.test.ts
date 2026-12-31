@@ -143,3 +143,22 @@ test("a Space admin picks the partition inside the sentence; several requests sa
   await unmount();
   host.remove();
 });
+
+test("a key of one character is sent like any other; an empty field sends nothing", async () => {
+  access = { canManageSpace: false, personal: false };
+  replies.length = 0;
+  const { host, unmount } = await mount([secret]);
+  const input = host.querySelector<HTMLInputElement>(".credential-vault-well input")!;
+  const save = host.querySelector<HTMLButtonElement>("button[type=submit]")!;
+  await act(async () => { save.click(); });
+  assert.equal(save.disabled, true);
+  assert.equal(replies.length, 0);
+  await act(async () => { type(input, "7"); });
+  assert.equal(save.disabled, false);
+  assert.match(host.querySelector(".credential-vault-note")?.textContent ?? "", /won't see the key/);
+  await act(async () => { save.click(); });
+  await settle();
+  assert.deepEqual(replies.map((reply) => reply.body), [{ action: "save", value: "7" }]);
+  await unmount();
+  host.remove();
+});

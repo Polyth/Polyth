@@ -981,12 +981,24 @@ unit/integration-tested; not live-verified):
 - *Storage*: the person's own entries live in the people host's (person,
   `secure-safe`) store, `people/<userId>/vault/secure-safe`
   (`PeopleHost.credentialVault`), deleted with the account. Space entries stay
-  in the Space store and stay admin-managed.
+  in the Space store and are managed by its admins, and by the instance owner
+  in a Space they belong to (`managesSpaceVault`). Nobody has a path to another
+  person's own entries, the instance owner included.
 - *Routes*: `/api/secure-safe/personal[/:id]` lists/creates/rotates/deletes
   only the signed-in person's own entries (owner = `rc.space.userId`, never
   request input; admins included). `GET /api/secure-safe/access` reports
-  `canManageSpace` and whether a personal partition exists. System
-  principals have none.
+  `canManageSpace`, whether a personal partition exists, and `canMove` (both).
+  System principals have none.
+- *Moving*: a `PATCH` on either route whose `partition` is not the entry's own
+  moves it, value included, in one step with the request's other edits
+  (`moveSecureSafeEntry`): the person's own entry to this Space, or a Space
+  entry to the person who moves it. The caller has to manage the Space's
+  entries, and an entry limited to a project outside this Space is refused. The
+  new store is written before the old one lets go; a handle already taken there
+  is a 409, and nothing changes. The mover stays private to the module, so no
+  package's view of the Vault reaches it, and there is no agent tool for it.
+  Clients offer moving only on `canMove`: an older server ignores `partition`
+  instead of refusing it.
 - *Resolution*: `SecureSafeExecutionRequest.actorUserId` /
   `SecureSafeCredentialUseRequest.actorUserId` resolve the actor's own entry
   first, then the Space's, per handle; only a missing handle falls through.
@@ -997,9 +1009,9 @@ unit/integration-tested; not live-verified):
   Redaction covers the Space's values plus the signed-in person's own.
 - *Request flow*: the Space facade picks where a saved request lands
   (`secretSavePartition`): the person's own partition by default and in a
-  chat private to them; the Space only when a Space admin picks it (a
-  non-admin asking is refused), or for an admin's shared chat with no
-  explicit pick. The value still enters only through the protected form.
+  chat private to them; the Space only when someone who manages its entries
+  picks it (anyone else asking is refused), or for such a person's shared chat
+  with no explicit pick. The value still enters only through the protected form.
 - *Agent list tool*: the actor's own handles (`partition: "personal"`) and
   the Space's; a Space handle the person's own entry shadows is omitted.
 - *Browser fill-from-vault* looks handles up with the actor-aware,

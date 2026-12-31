@@ -9105,6 +9105,13 @@ export interface SecureSafeEntryDto {
   updatedAt: number;
 }
 
+/** An entry as the Credential Vault page lists it. */
+export interface SecureSafeEntryView extends SecureSafeEntryDto {
+  /** The saved value is too short to hide reliably: advice to replace it, never
+   *  a limit. Only for a person who can; never stored, never given to agents. */
+  valueTooShort?: true;
+}
+
 export interface SecureSafeManifest {
   version: number;
   handles: Array<{

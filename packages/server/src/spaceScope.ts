@@ -21,8 +21,8 @@ import type {
   SpaceContext,
   WorkspaceMutationScope,
 } from "@polyth/contracts";
-import { keepFound, roleAtLeast } from "@polyth/contracts";
-import { runWithSecureSafeSpace, secretSavePartition } from "@polyth/credential-vault";
+import { keepFound } from "@polyth/contracts";
+import { managesSpaceVault, runWithSecureSafeSpace, secretSavePartition } from "@polyth/credential-vault";
 import { sessionsForActor } from "./accountGuardrails.ts";
 import { limitedProjectsForActor, limitedSessionsForActor } from "./accountLimits.ts";
 import { privateHarnessSessionsForActor, type HarnessAccess } from "./accountPermissions.ts";
@@ -412,7 +412,7 @@ function scopeSessions(
       const partition = secretSavePartition({
         requested: reply.partition,
         person: person?.userId,
-        spaceAdmin: roleAtLeast(ctx.role, "admin"),
+        spaceAdmin: managesSpaceVault(ctx),
         privateChat: Boolean(sharing && !sharing.shared && !sharing.owner),
       });
       return replySecret(sessionId, requestId, reply, partition === "personal" && person

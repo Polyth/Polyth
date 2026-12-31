@@ -7532,8 +7532,12 @@ empty or error markup.
   elsewhere on the page: below the fold, above all on a phone, the button looks
   dead. Bring the form into view and move focus to its first field, or to its
   title on touch, where a focused field raises the keyboard; closing gives view
-  and focus back to the row. Pinned for the Vault in
-  `packages/secure-safe/test/web-credentialVaultEdit.test.ts`.
+  and focus back to the row. A refused save returns the focus to the field at
+  fault. The first Escape closes the form, asking first when typed text would be
+  lost, and the next closes Settings: claim it in `onKeyDownCapture`, because the
+  Settings window's own listener sits below React's root. Pinned for the Vault in
+  `packages/secure-safe/test/web-credentialVaultEdit.test.ts` and
+  `web-credentialVaultPage.test.ts`.
 - **Rows that open in place.** A long page reads as a summary with
   `DisclosureRow({ label, value, open, animate?, onToggle, onOpened?, rowId?, children })`
   inside an `ItemList`: one line with the name and the current value, the
@@ -8005,6 +8009,31 @@ row on this page too and switch like any provider; that switch stays in
 the host-global OpenCode authority; a cold engine's first second of empty
 answers is a readiness wait, not an empty catalog
 ([multi-harness](../architecture/multi-harness.md#opencode-free-auto-picks)).
+
+### Credential Vault page (`secure-safe` settings page)
+
+`packages/secure-safe/widgets`: `CredentialVaultPage` (the lists and moving) and
+`CredentialForm` (the one form for adding and editing). Stores, routes and who
+may do what: [personal credentials](../architecture/spaces-and-tenancy.md#144-stage-3--personal-connected-accounts-implemented).
+
+- **Two lists, by who can use the key**: the person's own, then the Space's,
+  each with its count. A row shows the name, the short name agents call and the
+  purpose; the approval level only when it is not the default (`full`). A Space
+  key says so when the person's own one of the same short name is used instead.
+  Search appears from 8 entries.
+- **The row is the edit control.** Its form leads with "Who can use it": a
+  changed choice moves the key on Save, together with the other edits, and the
+  line under it says what that costs. The form keeps its Save, because a secret
+  value and a wider access are not autosaved. Delete is in the form. Someone who
+  does not manage the Space's keys reads that list and opens none of it.
+- **Moving several.** The section's action (`aria-pressed`) turns its rows into
+  checkboxes; a bar at the bottom edge holds select all, Cancel and the action
+  with its count, and one confirmation says what changes. What cannot move stays
+  picked with the reason on its row. Moving is offered only on `canMove`.
+- **A value too short to hide reliably** is saved like any other; only a blank
+  one is refused. Its row advises a longer one (`valueTooShort`, listed only to
+  those who can replace it), and so does its field until something is typed
+  there. The advice blocks nothing and shows neither the value nor its length.
 
 ### Skills page (`skills` settings page)
 

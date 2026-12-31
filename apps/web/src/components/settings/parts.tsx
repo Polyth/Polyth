@@ -225,7 +225,11 @@ export function ItemRow({
   // the rest of the row is a pointer shortcut, not a second focus stop.
   const toggleFromRow = selection
     ? (event: MouseEvent<HTMLDivElement>) => {
-        if ((event.target as Element).closest(ROW_CONTROL)) return;
+        // Settings is itself a dialog around the row, and a popover of the row
+        // sits outside it: only what is inside the row counts.
+        const row = event.currentTarget;
+        const control = (event.target as Element).closest(ROW_CONTROL);
+        if (!row.contains(event.target as Element) || (control && row.contains(control))) return;
         selection.onChange(!selection.checked);
       }
     : undefined;

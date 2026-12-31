@@ -1,3 +1,5 @@
+import { redactSecretValues } from "@polyth/contracts/secret-text";
+
 /** Continuity never reads credentials or native transcripts. Known secrets are
  * replaced at the server boundary, and common credential syntax is redacted
  * here before budgeting so truncation cannot expose part of a credential. */
@@ -23,10 +25,7 @@ function redactPrivateKeys(text: string): string {
 }
 
 export function redactContinuity(text: string, secrets: readonly string[] = []): string {
-  for (const secret of [...new Set(secrets)].filter(Boolean).sort((a, b) => b.length - a.length)) {
-    text = text.split(secret).join("[redacted]");
-  }
-  return redactPrivateKeys(text)
+  return redactPrivateKeys(redactSecretValues(text, secrets))
     .replace(
       /(authorization["']?\s*[:=]\s*)?(\b(?:Bearer|Basic)\s+([A-Za-z0-9+/_.=:-]+))/gi,
       (match, header: string | undefined, _schemeAndValue: string, value: string) => {

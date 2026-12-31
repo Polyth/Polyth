@@ -61,6 +61,8 @@ async function mountPage(options: { failPatch?: (id: string) => boolean; props?:
   const { createRoot } = await import("react-dom/client");
   const { default: PackagesPage } = await import("../src/components/settings/PackagesPage.tsx");
   const container = dom.document.createElement("div");
+  // As in the app: the Settings window around the page is a dialog.
+  container.setAttribute("role", "dialog");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as HTMLElement);
   await act(async () => { root.render(createElement(PackagesPage, options.props ?? null)); });
@@ -245,6 +247,11 @@ test("selection mode applies a bulk change only to packages that need it", async
     assert.equal(page.container.querySelector(".settings-list-select"), null, "checkboxes appear only in selection mode");
     await page.click(page.button("Select"));
     assert.equal(page.container.querySelectorAll(".settings-list-select").length, 3, "core packages are not selectable");
+    const bar = () => page.container.querySelector(".packages-bulkbar")!.textContent!;
+    await page.click(page.container.querySelector('[data-package-id="git"] .settings-list-desc'));
+    assert.match(bar(), /Selected: 1/, "a click anywhere on the row picks it");
+    await page.click(page.container.querySelector('[data-package-id="git"] .settings-list-tile'));
+    assert.match(bar(), /Selected: 0/);
     const selectAll = page.container.querySelector(".packages-bulk-all input");
     await page.click(selectAll);
     assert.match(page.container.querySelector(".packages-bulkbar")!.textContent!, /Selected: 3/);

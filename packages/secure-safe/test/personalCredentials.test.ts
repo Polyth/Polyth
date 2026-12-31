@@ -111,8 +111,8 @@ test("each member manages only their own personal credentials; Space writes stay
     call(routes, f.x("alice"), "POST", "/api/secure-safe", { handle: "shared", label: "Shared", value: "x" }),
     (error: { code?: string }) => error.code === "forbidden",
   );
-  assert.deepEqual((await call(routes, f.x("alice"), "GET", "/api/secure-safe/access")).payload, { canManageSpace: false, personal: true });
-  assert.deepEqual((await call(routes, f.x("bob", "admin"), "GET", "/api/secure-safe/access")).payload, { canManageSpace: true, personal: true });
+  assert.deepEqual((await call(routes, f.x("alice"), "GET", "/api/secure-safe/access")).payload, { canManageSpace: false, personal: true, canMove: false });
+  assert.deepEqual((await call(routes, f.x("bob", "admin"), "GET", "/api/secure-safe/access")).payload, { canManageSpace: true, personal: true, canMove: true });
   // System principals have no personal partition.
   await assert.rejects(
     call(routes, f.x("system:runtime", "owner"), "GET", "/api/secure-safe/personal"),

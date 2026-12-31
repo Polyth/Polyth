@@ -209,6 +209,11 @@ test("the Space facade passes the signed-in person and picks the save partition 
     (error: { code?: string }) => error.code === "forbidden",
   );
   assert.equal(replies.length, 4);
+
+  // The instance owner can, whatever their role in the Space.
+  const instanceOwner = tenancy.services({ ...member, instanceOwner: true } as typeof member).sessions;
+  await instanceOwner.replySecret!("ses_1", "r6", { action: "save", value: "synthetic-6", partition: "space" });
+  assert.deepEqual(replies.at(-1)?.[3], { partition: "space" });
 });
 
 test("the agent Vault run uses the same bounded helper, resolves for the actor and appends no composer events", async (t) => {

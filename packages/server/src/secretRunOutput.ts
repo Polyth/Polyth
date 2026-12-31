@@ -1,5 +1,6 @@
 // Output of a bounded run that carried Credential Vault values, as plain text
 // with every known value redacted.
+import { redactSecretValues } from "@polyth/contracts/secret-text";
 import { partialEscapeLength, stripTerminalControls, terminalLogText, visibleRanges } from "@polyth/contracts/terminal-text";
 
 /** Drop everything at the start of a truncated output that could be the rest
@@ -48,7 +49,7 @@ export function secretRunOutput(
   const own = [...new Set(Object.values(secureEnv).flatMap((value) => [value, value.replace(/\r\n/g, "\n")]))]
     .filter(Boolean)
     .sort((a, b) => b.length - a.length);
-  const all = (text: string): string => own.reduce((left, value) => left.split(value).join("[redacted]"), redact(text));
+  const all = (text: string): string => redactSecretValues(redact(text), own);
   const kept = truncated ? dropCutValue(raw, own) : raw;
   return terminalLogText(all(stripTerminalControls(all(kept))));
 }

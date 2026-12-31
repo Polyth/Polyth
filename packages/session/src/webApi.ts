@@ -65,6 +65,8 @@ import type {
   RuntimeSession,
   SecureSafeCreateInput,
   SecureSafeEntryDto,
+  SecureSafeEntryView,
+  SecureSafePartition,
   SecureSafePatchInput,
   SendResult,
   DraftSaveResult,
@@ -1653,10 +1655,11 @@ export const api = {
     ),
 
   // ---- Secure Safe (metadata reads; values are write-only) ------------------
-  listSecureSafe: () => jfetch<SecureSafeEntryDto[]>("/api/secure-safe"),
+  listSecureSafe: () => jfetch<SecureSafeEntryView[]>("/api/secure-safe"),
   saveSecureSafe: (input: SecureSafeCreateInput) =>
     jfetch<SecureSafeEntryDto>("/api/secure-safe", json("POST", input)),
-  updateSecureSafe: (id: string, input: SecureSafePatchInput) =>
+  /** A `partition` of `personal` also moves the entry to the person's own. */
+  updateSecureSafe: (id: string, input: SecureSafePatchInput & { partition?: SecureSafePartition }) =>
     jfetch<SecureSafeEntryDto>(`/api/secure-safe/${encodeURIComponent(id)}`, json("PATCH", input)),
   deleteSecureSafe: (id: string) =>
     jfetch<{ ok: boolean }>(`/api/secure-safe/${encodeURIComponent(id)}`, { method: "DELETE" }),

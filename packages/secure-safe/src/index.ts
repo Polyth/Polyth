@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteSync, collapseRepeatedPackageNamespace, isPackageOpaqueKey, legacyOpaqueOwner, packageOpaqueKey } from "@polyth/plugins";
-import { DEFAULT_SECURE_SAFE_APPROVAL } from "@polyth/contracts";
+import { DEFAULT_SECURE_SAFE_APPROVAL, roleAtLeast } from "@polyth/contracts";
+import { isSecretValueTooShort, redactSecretValues } from "@polyth/contracts/secret-text";
 import type {
   JsonObject,
   SecureSafeCreateInput,
@@ -70,6 +71,12 @@ export function configureSecureSafePersonRouting(
 ): void {
   personResolver = resolver;
 }
+
+/** Who manages a Space's credentials: its admins, and the instance owner in any
+ *  Space they belong to (the server's own mark, never request input). Neither
+ *  reaches another person's own credentials. */
+export const managesSpaceVault = (space: SpaceContext): boolean =>
+  roleAtLeast(space.role, "admin") || (space as SpaceContext & { instanceOwner?: unknown }).instanceOwner === true;
 
 /**
  * Where a saved Secure Safe request lands (Spaces §14.4). A person's own
@@ -322,6 +329,58 @@ function migrateLegacyOpaque(secrets: Record<string, string>, dataDir: string): 
   return moved > 0;
 }
 
+/** One physical store's entries with their values, for moving one to another
+ *  store. Kept beside the service, never on it: a package's view of the Vault
+ *  forwards every service method (`packageScopedSecureSafe`). */
+interface EntryMover {
+  read(id: string): { entry: SecureSafeEntryDto; value: string | undefined } | undefined;
+  adopt(entry: SecureSafeEntryDto, value: string | undefined, patch: SecureSafePatchInput): SecureSafeEntryDto;
+  drop(id: string): void;
+  changed(): Promise<void>;
+}
+const movers = new WeakMap<SecureSafeService, EntryMover>();
+
+/**
+ * Move an entry, value included, between two physical stores and apply `patch`
+ * on the way. The value never leaves this module. The new place is written
+ * before the old one lets go, so no failure loses the credential: a refused or
+ * failed move changes nothing, and one a crash cut in half (the entry is in
+ * both) is finished by moving it again.
+ */
+export async function moveSecureSafeEntry(
+  from: SecureSafeService,
+  to: SecureSafeService,
+  id: string,
+  patch: SecureSafePatchInput = {},
+): Promise<SecureSafeEntryDto> {
+  const source = movers.get(from);
+  const target = movers.get(to);
+  if (!source || !target || source === target) {
+    throw error("unsupported", "this Credential Vault entry cannot be moved there");
+  }
+  const held = source.read(id);
+  if (!held) throw error("not-found", "Credential Vault entry not found");
+  const moved = target.adopt(held.entry, held.value, patch);
+  try {
+    source.drop(id);
+  } catch (cause) {
+    target.drop(id);
+    throw cause;
+  }
+  await target.changed();
+  await source.changed();
+  return moved;
+}
+
+const shortValueReaders = new WeakMap<SecureSafeService, () => Set<string>>();
+
+/** Ids of one store's entries whose value is too short to hide reliably. Kept
+ * off `SecureSafeService`, so neither agents nor other packages can ask which
+ * credential is weak; only this package's own page routes do. */
+export function shortValueEntryIds(safe: SecureSafeService): ReadonlySet<string> {
+  return shortValueReaders.get(safe)?.() ?? new Set();
+}
+
 /** Forget a physical store whose files were deleted (a removed person's
  * partition), so background redaction stops holding its values in memory. */
 export function releaseSecureSafeService(safe: SecureSafeService): void {
@@ -363,10 +422,21 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
     return manifest;
   };
 
-  const changed = async (): Promise<void> => {
-    persist();
-    await opts.onChanged?.();
+  /** Apply a change and write it. A failed write puts back what was held, so
+   *  the store never answers with a change it could not keep. */
+  const write = (apply: () => void): void => {
+    const held = { entries, secrets };
+    entries = [...entries];
+    secrets = { ...secrets };
+    try {
+      apply();
+      persist();
+    } catch (cause) {
+      ({ entries, secrets } = held);
+      throw cause;
+    }
   };
+  const changed = async (): Promise<void> => { await opts.onChanged?.(); };
 
   const create = async (input: SecureSafeCreateInput): Promise<SecureSafeEntryDto> => {
     const handle = normalizeHandle(input.handle);
@@ -397,17 +467,18 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
       createdAt: now,
       updatedAt: now,
     };
-    entries.push(row);
-    secrets[row.id] = input.value;
+    write(() => {
+      entries.push(row);
+      secrets[row.id] = input.value;
+    });
     await changed();
     return { ...row };
   };
 
-  const update = async (id: string, patch: SecureSafePatchInput): Promise<SecureSafeEntryDto> => {
-    const row = entries.find((entry) => entry.id === id);
-    if (!row) throw error("not-found", "Credential Vault entry not found");
+  /** `row` with `patch` applied, checked against this store's other entries. */
+  const revised = (row: SecureSafeEntryDto, patch: SecureSafePatchInput): SecureSafeEntryDto => {
     const handle = patch.handle === undefined ? row.handle : normalizeHandle(patch.handle);
-    ensureUnique(handle, id);
+    ensureUnique(handle, row.id);
     const label = patch.label === undefined ? row.label : requiredText(patch.label, "label", 128);
     const purpose = patch.purpose === undefined ? row.purpose : optionalText(patch.purpose, "purpose", 500);
     const kind = patch.kind ?? row.kind;
@@ -421,19 +492,44 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
       ? requiredText(requestedProject ?? row.projectId, "projectId", 200)
       : undefined;
 
-    row.handle = handle;
-    row.label = label;
-    row.purpose = purpose;
-    row.kind = kind;
-    row.scope = scope;
-    row.approval = approval;
-    if (projectId) row.projectId = projectId;
-    else delete row.projectId;
-    if (typeof patch.value === "string" && patch.value.trim()) secrets[id] = patch.value;
-    row.revision += 1;
-    row.updatedAt = Date.now();
-    await changed();
+    const { projectId: _limit, ...rest } = row;
+    return {
+      ...rest,
+      handle,
+      label,
+      purpose,
+      kind,
+      scope,
+      approval,
+      ...(projectId ? { projectId } : {}),
+      revision: row.revision + 1,
+      updatedAt: Date.now(),
+    };
+  };
+
+  /** Hold `row` (new here, or in place of the entry with its id). A blank value
+   *  in the patch keeps `value`. */
+  const hold = (row: SecureSafeEntryDto, value: string | undefined, patch: SecureSafePatchInput): SecureSafeEntryDto => {
+    const kept = typeof patch.value === "string" && patch.value.trim() ? patch.value : value;
+    write(() => {
+      const at = entries.findIndex((entry) => entry.id === row.id);
+      entries.splice(at < 0 ? entries.length : at, 1, row);
+      if (kept !== undefined) secrets[row.id] = kept;
+    });
     return { ...row };
+  };
+
+  const drop = (id: string): void => write(() => {
+    entries = entries.filter((entry) => entry.id !== id);
+    delete secrets[id];
+  });
+
+  const update = async (id: string, patch: SecureSafePatchInput): Promise<SecureSafeEntryDto> => {
+    const row = entries.find((entry) => entry.id === id);
+    if (!row) throw error("not-found", "Credential Vault entry not found");
+    const saved = hold(revised(row, patch), secrets[id], patch);
+    await changed();
+    return saved;
   };
 
   const resolveCredential = (input: SecureSafeCredentialUseRequest): { handle: string; value: string } => {
@@ -552,8 +648,7 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
 
   const physical: SecureSafeService = {
     redact(text) {
-      for (const value of Object.values(secrets).filter(Boolean).sort((a, b) => b.length - a.length)) text = text.split(value).join("[redacted]");
-      return text;
+      return redactSecretValues(text, Object.values(secrets));
     },
     resolveExecutionEnv(input) {
       const resolved = resolveExecutionEnv(input);
@@ -574,10 +669,8 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
     create,
     update,
     async remove(id): Promise<boolean> {
-      const index = entries.findIndex((entry) => entry.id === id);
-      if (index < 0) return false;
-      entries.splice(index, 1);
-      delete secrets[id];
+      if (!entries.some((entry) => entry.id === id)) return false;
+      drop(id);
       await changed();
       return true;
     },
@@ -619,6 +712,18 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
     },
   };
   physicalSafes.add(physical);
+  movers.set(physical, {
+    read: (id) => {
+      const entry = entries.find((candidate) => candidate.id === id);
+      return entry && { entry, value: secrets[id] };
+    },
+    adopt: (entry, value, patch) => hold(revised(entry, patch), value, patch),
+    drop,
+    changed,
+  });
+  shortValueReaders.set(physical, () => new Set(
+    entries.filter(({ id }) => secrets[id] && isSecretValueTooShort(secrets[id])).map(({ id }) => id),
+  ));
   if (opts.localOnly) return physical;
 
   const selected = (): SecureSafeService => {

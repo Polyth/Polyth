@@ -1,10 +1,12 @@
-import { roleAtLeast } from "@polyth/contracts";
 import type {
   AgentCapabilityContributionRegistry,
   Disposable,
   RouteHandler,
   SecureSafeApproval,
+  SecureSafeEntryDto,
+  SecureSafeEntryView,
   SecureSafeKind,
+  SecureSafePartition,
   SecureSafePatchInput,
   SecureSafeScope,
   SecureSafeService,
@@ -23,6 +25,9 @@ import {
   configureSecureSafePersonRouting,
   configureSecureSafeSpaceRouting,
   createSecureSafeService,
+  managesSpaceVault,
+  moveSecureSafeEntry,
+  shortValueEntryIds,
   VAULT_RUN_SERVICE,
   type VaultRunService,
 } from "./index.ts";
@@ -50,13 +55,28 @@ const scope = (value: unknown): SecureSafeScope => {
   });
 };
 
-/** Space credentials are shared by every member, so only admins change them. */
-const requireSpaceAdmin = (space: SpaceContext): void => {
-  if (roleAtLeast(space.role, "admin")) return;
+const partition = (value: unknown): SecureSafePartition => {
+  if (value === "personal" || value === "space") return value;
+  throw Object.assign(new Error("partition must be personal or space"), {
+    code: "invalid-input",
+  });
+};
+
+/** Space credentials are shared by every member, so only those who manage the
+ *  Space's Vault change them. */
+const requireSpaceManager = (space: SpaceContext): void => {
+  if (managesSpaceVault(space)) return;
   throw Object.assign(new Error("Only Space admins can change Credential Vault entries"), {
     code: "forbidden",
     mutationOutcome: "not-started",
   });
+};
+
+/** The page's rows for someone who can replace the values: marks the ones too
+ * short to hide. Never the value or its length. */
+const editableRows = (safe: SecureSafeService): SecureSafeEntryView[] => {
+  const short = shortValueEntryIds(safe);
+  return safe.list().map((entry) => short.has(entry.id) ? { ...entry, valueTooShort: true } : entry);
 };
 
 const createInput = (input: Record<string, unknown>) => ({
@@ -85,6 +105,50 @@ const patchInput = (input: Record<string, unknown>): SecureSafePatchInput => ({
   ...(typeof input.value === "string" ? { value: input.value } : {}),
 });
 
+/** The stores one request reaches: its Space's, and the signed-in person's own. */
+interface VaultStores {
+  space(space: SpaceContext): SecureSafeService;
+  personal(space: SpaceContext): SecureSafeService | undefined;
+  /** Whether the person can open this project in this Space. */
+  hasProject?(space: SpaceContext, projectId: string): Promise<boolean>;
+}
+
+const personalStore = (stores: VaultStores, space: SpaceContext): SecureSafeService => {
+  const safe = stores.personal(space);
+  if (safe) return safe;
+  throw Object.assign(new Error("Personal credentials need a signed-in person"), {
+    code: "unsupported",
+    mutationOutcome: "not-started",
+  });
+};
+
+/** Save an entry's changes; a `partition` other than the one it is in moves it
+ *  there in the same step. Both places come from the request's own context, so
+ *  a move reaches only the person's own entries and this Space's. */
+async function saveEntry(
+  stores: VaultStores,
+  space: SpaceContext,
+  from: SecureSafePartition,
+  id: string,
+  input: Record<string, unknown>,
+): Promise<SecureSafeEntryDto> {
+  const to = input.partition === undefined ? from : partition(input.partition);
+  if (from === "space" || to === "space") requireSpaceManager(space);
+  const store = (at: SecureSafePartition) => at === "space" ? stores.space(space) : personalStore(stores, space);
+  const source = store(from);
+  const patch = patchInput(input);
+  if (to === from) return source.update(id, patch);
+  const entry = source.list().find((candidate) => candidate.id === id);
+  const limit = (patch.scope ?? entry?.scope) === "project" ? patch.projectId ?? entry?.projectId : undefined;
+  if (limit && !await stores.hasProject?.(space, limit)) {
+    throw Object.assign(new Error("This credential is limited to a project outside this Space"), {
+      code: "invalid-input",
+      mutationOutcome: "not-started",
+    });
+  }
+  return moveSecureSafeEntry(source, store(to), id, patch);
+}
+
 /**
  * `/api/secure-safe/personal[/:id]`: the signed-in person's own credentials.
  * Any active member manages their own; nobody — an admin included — lists or
@@ -93,20 +157,14 @@ const patchInput = (input: Record<string, unknown>): SecureSafePatchInput => ({
  */
 async function personalRoute(
   { path, method, body, json, space }: Parameters<RouteHandler>[0],
-  resolvePersonal: (space: SpaceContext) => SecureSafeService | undefined,
+  stores: VaultStores,
 ): Promise<boolean> {
   const match = path.match(/^\/api\/secure-safe\/personal(?:\/([^/]+))?$/);
   if (!match) return false;
-  const safe = resolvePersonal(space);
-  if (!safe) {
-    throw Object.assign(new Error("Personal credentials need a signed-in person"), {
-      code: "unsupported",
-      mutationOutcome: "not-started",
-    });
-  }
+  const safe = personalStore(stores, space);
   const id = match[1] === undefined ? undefined : decodeURIComponent(match[1]);
   if (id === undefined && method === "GET") {
-    json(200, safe.list());
+    json(200, editableRows(safe));
     return true;
   }
   if (id === undefined && method === "POST") {
@@ -114,7 +172,7 @@ async function personalRoute(
     return true;
   }
   if (id !== undefined && method === "PATCH") {
-    json(200, await safe.update(id, patchInput(await body())));
+    json(200, await saveEntry(stores, space, "personal", id, await body()));
     return true;
   }
   if (id !== undefined && method === "DELETE") {
@@ -124,24 +182,20 @@ async function personalRoute(
   return false;
 }
 
-function routeWith(
-  resolveSafe: (space: SpaceContext) => SecureSafeService,
-  resolvePersonal: (space: SpaceContext) => SecureSafeService | undefined = () => undefined,
-): RouteHandler {
+function routeWith(stores: VaultStores): RouteHandler {
   return async (rc) => {
     const { path, method, body, json, space } = rc;
     if (path === "/api/secure-safe/access" && method === "GET") {
       // What the signed-in person may do here; no entry metadata.
-      json(200, {
-        canManageSpace: roleAtLeast(space.role, "admin"),
-        personal: resolvePersonal(space) !== undefined,
-      });
+      const canManageSpace = managesSpaceVault(space);
+      const personal = stores.personal(space) !== undefined;
+      json(200, { canManageSpace, personal, canMove: canManageSpace && personal });
       return true;
     }
-    if (await personalRoute(rc, resolvePersonal)) return true;
-    const safe = resolveSafe(space);
+    if (await personalRoute(rc, stores)) return true;
+    const safe = stores.space(space);
     if (path === "/api/secure-safe" && method === "GET") {
-      json(200, safe.list());
+      json(200, managesSpaceVault(space) ? editableRows(safe) : safe.list());
       return true;
     }
     if (path === "/api/secure-safe/forbidden-config" && method === "GET") {
@@ -149,7 +203,7 @@ function routeWith(
       return true;
     }
     if (path === "/api/secure-safe" && method === "POST") {
-      requireSpaceAdmin(space);
+      requireSpaceManager(space);
       json(200, await safe.create(createInput(await body())));
       return true;
     }
@@ -157,12 +211,12 @@ function routeWith(
     if (!match) return false;
     const id = decodeURIComponent(match[1]!);
     if (method === "PATCH") {
-      requireSpaceAdmin(space);
-      json(200, await safe.update(id, patchInput(await body())));
+      requireSpaceManager(space);
+      json(200, await saveEntry(stores, space, "space", id, await body()));
       return true;
     }
     if (method === "DELETE") {
-      requireSpaceAdmin(space);
+      requireSpaceManager(space);
       json(200, { ok: await safe.remove(id) });
       return true;
     }
@@ -175,7 +229,7 @@ export function secureSafeRoutes(
   safe: SecureSafeService,
   personal?: (space: SpaceContext) => SecureSafeService | undefined,
 ): RouteHandler {
-  return routeWith(() => safe, personal);
+  return routeWith({ space: () => safe, personal: personal ?? (() => undefined) });
 }
 
 export interface CredentialVaultRegistry extends SpaceSecureSafeRegistry {
@@ -246,10 +300,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   host.services.provide(SPACE_SECURE_SAFE, spaces);
   configureSecureSafeSpaceRouting((space) => spaces.forSpace(space));
   configureSecureSafePersonRouting((space, userId) => spaces.forPerson(space.spaceId, userId));
-  const routes = routeWith(
-    (space) => spaces.forSpace(space),
-    (space) => spaces.forPerson(space.spaceId, space.userId),
-  );
+  const routes = routeWith({
+    space: (space) => spaces.forSpace(space),
+    personal: (space) => spaces.forPerson(space.spaceId, space.userId),
+    hasProject: async (space, projectId) => await host.forSpace(space).projects.get(projectId) !== undefined,
+  });
   let capabilityRegistrations: Disposable[] | undefined;
   return {
     remoteAccess: localOnlyRemoteAccess(["secure-safe"]),

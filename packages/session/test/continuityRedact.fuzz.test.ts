@@ -57,3 +57,11 @@ test("redactContinuity leaves ordinary words after basic and bearer alone", () =
 test("redactContinuity handles 50k repetitions of each token in bounded time", () => {
   assertBoundedTime(TOKENS, (input) => redactContinuity(input));
 });
+
+test("redactContinuity replaces a short known secret only where it stands alone", () => {
+  assert.strictEqual(redactContinuity("1420 рядків", ["42"]), "1420 рядків");
+  assert.strictEqual(redactContinuity("код 42.", ["42"]), "код [redacted].");
+  assert.strictEqual(redactContinuity("xlong-valuey", ["long-value"]), "x[redacted]y");
+  // The pattern rules still apply whatever the value's length.
+  assert.strictEqual(redactContinuity("password=42", []), "password=[redacted]");
+});

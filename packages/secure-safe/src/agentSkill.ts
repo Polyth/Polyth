@@ -13,7 +13,7 @@ export const secureSafeSkillFor = (host: VaultRunHost): AgentCapabilityContribut
     kind: "skill",
     owner: SECURE_SAFE_PACKAGE_ID,
     scope: "deployment",
-    revision: "5",
+    revision: "6",
     name: "polyth-secure-safe",
     title: "Polyth Credential Vault",
     description: "Use when a task needs a credential (API key, token, password) or a stored handle; never handle secret values in chat. polyth_credential_vault_request shows the user a protected form for the value while agents use opaque handles.",
@@ -41,7 +41,8 @@ How to use a stored credential:
 - Interactive terminals, remote projects, browser sign-in and provider runtimes do not resolve env refs; Browser sign-in uses the dedicated Vault-fill tool instead.
 - Handles are global by default; project-scoped handles belong to one project. Do not copy a value between scopes.
 - An entry is either the acting person's own (listed with partition "personal"; only they see, change and resolve it) or the Space's. A handle resolves to the person's own entry first, then the Space's; another member's entries are never reachable, and work no person started uses Space entries only. A saved request goes to the person's own credentials unless a Space admin picks the Space in the form.
-- Do not create secrets on the user's behalf. Creating, rotating, or removing an entry is a user/UI action, except the Credential Vault request flow above (the user still types the value).
+- If work no person starts (an agent without an owner, for example) will need a key listed as "personal", do not request that key again: ask the person to open it in Settings → Credential Vault and choose everyone in this Space under "Who can use it". Its value moves with it. No tool moves an entry.
+- Do not create secrets on the user's behalf. Creating, rotating, moving, or removing an entry is a user/UI action, except the Credential Vault request flow above (the user still types the value).
 
 If this skill is not relevant to the current task, ignore it silently. If Credential Vault or its UI is unavailable when it is needed, say so plainly rather than collecting a secret another way. This skill describes the mechanism; it does not grant access to any stored value.`,
   },

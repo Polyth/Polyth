@@ -108,8 +108,114 @@
 }
 
 /* ---- Settings page --------------------------------------------------------- */
-.pkg-credential-vault .credential-vault-status {
+.pkg-credential-vault .credential-vault-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.pkg-credential-vault .credential-vault-search {
+  position: relative;
+  display: flex;
+  flex: 1 1 13rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.pkg-credential-vault .credential-vault-search > .ui-icon {
+  position: absolute;
+  inset-inline-start: var(--control-pad-x-sm);
+  color: var(--faint);
+  pointer-events: none;
+}
+
+.pkg-credential-vault .credential-vault-search .ui-input {
+  width: 100%;
+  padding-inline: calc(var(--control-pad-x-sm) + var(--icon-sm) + var(--space-2)) calc(var(--control-h-sm) + var(--space-1));
+}
+
+.pkg-credential-vault .credential-vault-search .ui-input::-webkit-search-cancel-button { display: none; }
+.pkg-credential-vault .credential-vault-search > .ui-icon-btn { position: absolute; inset-inline-end: 2px; }
+
+.pkg-credential-vault .credential-vault-count {
+  margin-inline-start: 2px;
+  color: var(--faint);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.pkg-credential-vault .credential-vault-handle { overflow-wrap: anywhere; }
+
+/* A saved value too short to hide: on its row, and at the field that replaces
+   it. Whatever else is said there starts on a line of its own. */
+.pkg-credential-vault .credential-vault-short {
   display: block;
+  color: var(--red-on-wash, var(--red));
+}
+
+/* An agent's purpose can run to a paragraph. A row that opens shows where it
+   starts and the form shows all of it; a read-only row has no form to open. */
+.pkg-credential-vault .settings-list-row.is-actionable .settings-list-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  /* Cut text counts as zero height to the grid, which then pads the row. */
+  min-height: 1lh;
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+/* The form: an open row inside its list, or a card of its own above the lists
+   while a credential is being added. */
+.pkg-credential-vault .credential-vault-panel {
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  background: var(--surface-overlay);
+  scroll-margin-block: var(--space-3);
+}
+
+.pkg-credential-vault > .credential-vault-panel {
+  margin-top: var(--space-4);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+}
+
+.pkg-credential-vault .credential-vault-open:not(:first-child),
+.pkg-credential-vault .credential-vault-open + .settings-list-row {
+  border-top: 1px solid var(--border-soft);
+}
+
+.pkg-credential-vault .credential-vault-panel > .settings-section-title {
+  outline: none;
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: var(--space-5);
+}
+
+.pkg-credential-vault .credential-vault-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+
+.pkg-credential-vault .credential-vault-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4) var(--space-3);
+}
+
+/* The form spaces fields with gap; the shared sibling margin would double it
+   and push the second column down. */
+.pkg-credential-vault .credential-vault-form .settings-field + .settings-field { margin-top: 0; }
+.pkg-credential-vault .credential-vault-form .seg { justify-self: start; }
+
+.pkg-credential-vault .credential-vault-status {
   min-width: 0;
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--red) 30%, var(--border));
@@ -122,61 +228,6 @@
   overflow-wrap: anywhere;
 }
 
-.pkg-credential-vault .credential-vault-approval {
-  display: block;
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-
-.pkg-credential-vault .credential-vault-handle,
-.pkg-credential-vault .credential-vault-purpose {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.pkg-credential-vault .credential-vault-delete.ui-btn--ghost {
-  color: var(--red);
-}
-
-/* Edit turns a row into its form, in the row's place. The card reaches past the
-   list by its own padding, so its title and fields keep the rows' text edge. */
-.pkg-credential-vault .credential-vault-edit {
-  min-width: 0;
-  margin: var(--space-2) calc(-1 * var(--space-3));
-  padding: var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--surface-overlay);
-  box-shadow: inset 0 0 0 1px var(--borderless-edge);
-  scroll-margin-block: var(--space-3);
-}
-
-.pkg-credential-vault .credential-vault-edit > .settings-section-title {
-  outline: none;
-  overflow-wrap: anywhere;
-  scroll-margin-block-start: var(--space-5);
-}
-
-.pkg-credential-vault .credential-vault-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-}
-
-.pkg-credential-vault .credential-vault-form-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: var(--space-3);
-}
-
-/* The form spaces fields with gap; the shared sibling margin would double it
-   and push the second column down. */
-.pkg-credential-vault .credential-vault-form .settings-field + .settings-field {
-  margin-top: 0;
-}
-
 .pkg-credential-vault .credential-vault-form-actions {
   display: flex;
   align-items: center;
@@ -185,17 +236,67 @@
   gap: var(--space-2);
 }
 
-.pkg-credential-vault .credential-vault-form-actions > .ui-btn {
-  white-space: normal;
+.pkg-credential-vault .credential-vault-form-actions > .ui-btn { white-space: normal; }
+
+.pkg-credential-vault .credential-vault-delete.ui-btn--ghost {
+  margin-inline-end: auto;
+  color: var(--red);
 }
 
+/* Picking entries to move: the button that started it stays pressed. */
+.pkg-credential-vault .settings-section-action > .ui-btn[aria-pressed="true"] {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+/* The count and the action sit in a floating bar that stays in reach over a
+   long list, like the one on the Packages page. */
+.pkg-credential-vault .credential-vault-bulkbar {
+  position: sticky;
+  z-index: 3;
+  bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-4) auto 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-surface);
+  background: var(--raised);
+  box-shadow: var(--shadow-lg);
+}
+
+/* A row that takes the focus while picking stays clear of the bar. The room is
+   counted from its checkbox, at the top of the row. */
+.pkg-credential-vault .settings-list-row.is-selecting,
+.pkg-credential-vault .settings-list-row.is-selecting input { scroll-margin-block-end: 11rem; }
+
+.pkg-credential-vault .credential-vault-bulkbar .ui-checkbox { align-items: center; }
+.pkg-credential-vault .credential-vault-bulk-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-inline-start: auto; }
+.pkg-credential-vault .credential-vault-bulk-actions > .ui-btn { white-space: normal; }
+
 @container credential-vault (max-width: 700px) {
-  .pkg-credential-vault .credential-vault-form-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .pkg-credential-vault .credential-vault-form-row { grid-template-columns: minmax(0, 1fr); }
+  .pkg-credential-vault .settings-list-row.is-actionable .settings-list-desc { -webkit-line-clamp: 2; line-clamp: 2; }
+
+  .pkg-credential-vault .credential-vault-bulkbar { width: auto; }
+  .pkg-credential-vault .settings-list-row.is-selecting,
+  .pkg-credential-vault .settings-list-row.is-selecting input { scroll-margin-block-end: 19rem; }
+  .pkg-credential-vault .credential-vault-bulk-actions { flex: 1 1 17rem; }
+  .pkg-credential-vault .credential-vault-bulk-actions > .ui-btn { flex: 1 1 auto; }
 
   .pkg-credential-vault .credential-vault-form-actions > .ui-btn {
     flex: 1 1 10rem;
     min-height: var(--tap);
+  }
+
+  /* Deleting stands apart from the pair the thumb reaches for. */
+  .pkg-credential-vault .credential-vault-form-actions > .credential-vault-delete {
+    flex-basis: 100%;
+    order: 1;
+    margin-inline-end: 0;
   }
 }
