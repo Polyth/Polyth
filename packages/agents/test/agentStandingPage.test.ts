@@ -9,8 +9,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactNode } from "react";
+import type { SessionProjection } from "@polyth/contracts";
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
-import type { WebPackageHost } from "@polyth/web-sdk";
+import type { SessionWorkAction, WebPackageHost } from "@polyth/web-sdk";
 
 const dom = new Window({ url: "http://127.0.0.1:4400/" });
 Object.assign(globalThis, {
@@ -517,6 +518,109 @@ test("what it asks is answered where it asked: a failed answer keeps its words, 
   } finally {
     await view.unmount();
   }
+});
+
+/** A host whose list knows one chat, and a package that answers what can be done with its work. */
+function hostWithWork(chat: Partial<SessionProjection> & { id: string }, read: (sessionId: string) => readonly SessionWorkAction[] | Promise<readonly SessionWorkAction[]>) {
+  const { host, sessions } = fakeHost();
+  let row = { projectId: "pr-home", title: "Voice catalogue", status: "idle", createdAt: 1, updatedAt: 1, ...chat } as SessionProjection;
+  const heard = new Set<() => void>();
+  Object.assign(host, {
+    sessions: { get: (id: string) => (id === row.id ? row : undefined), subscribe: (listener: () => void) => { heard.add(listener); return () => { heard.delete(listener); }; } },
+    slots: { list: (slot: string) => (slot === "session.work.actions" ? [{ id: "test.work", order: 1, meta: { workActions: { read } } }] : []), subscribe: () => () => {} },
+  });
+  return { host, sessions, become(next: Partial<SessionProjection>) { row = { ...row, ...next }; for (const listener of [...heard]) listener(); } };
+}
+const WORK_CHAT = "79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c";
+const asksToMerge = () => agent({ history: [run({
+  runId: "r-merge", ago: HOUR, signal: "update", headline: "The catalogue is ready", summary: "Body.",
+  needs: [{ text: "Review and merge the catalogue", detail: "Then publish it.", url: `polyth://session/${WORK_CHAT}` }],
+})] });
+/** The buttons of a request and what each looks like. */
+const replies = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(".standing-reply:not([data-blank])")]
+  .map((reply) => [reply.textContent, reply.dataset.main ? "accent" : reply.dataset.quiet ? "quiet" : "plain"]);
+
+test("what only they can do has its button where it is asked, and Done only says that it is done", async () => {
+  resetRegistry();
+  const task = agent({ history: [run({ runId: "r-pr", ago: HOUR, signal: "update", headline: "Two things wait", summary: "Body.", needs: [
+    { text: "Check the big update", detail: "CI is green.", url: "https://github.com/acme/app/pull/32" },
+    { text: "Accept the agreement", url: "https://developer.apple.com/account" },
+    { text: "Replace the publishing key" },
+  ] })] });
+  fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    const [pull, site, bare] = [...view.container.querySelectorAll<HTMLElement>(".standing-ask")].map((ask) => ask.closest<HTMLElement>(".standing-balloon")!);
+    assert.deepEqual(replies(pull!), [["Open PR", "accent"], ["Done", "quiet"]]);
+    const way = pull!.querySelector<HTMLAnchorElement>("a.standing-reply")!;
+    assert.deepEqual([way.getAttribute("href"), way.getAttribute("target")], ["https://github.com/acme/app/pull/32", "_blank"]);
+    assert.equal(pull!.querySelectorAll("a").length, 1, "the address is there once, as the button");
+    assert.deepEqual(replies(site!), [["Open developer.apple.com", "plain"], ["Done", "quiet"]], "one request on the page carries the accent");
+    assert.deepEqual(replies(bare!), [["Done", "plain"]], "nothing here does it, so Done is an ordinary button");
+
+    await press(buttonNamed(pull!, "Done"), 60);
+    assert.deepEqual(replies(pull!), []);
+    assert.equal(pull!.querySelector("a")?.textContent, "Open PR", "once it is done the address stays, as words");
+    await press(buttonNamed(site!, "Done"), 60);
+    assert.deepEqual(replies(bare!), [["Done", "plain"]], "the last one left does not get an accent for it");
+  } finally { await view.unmount(); }
+});
+
+test("a chat with work to integrate is finished from the request, and only then Done leads", async () => {
+  resetRegistry();
+  const task = asksToMerge();
+  const writes = fakeServer([task]);
+  const ran: string[] = [];
+  let tell: (actions: readonly SessionWorkAction[]) => void = () => {};
+  let finish: () => void = () => {};
+  const { host, sessions, become } = hostWithWork({ id: WORK_CHAT, isolationSummary: "git-worktree" }, () => new Promise((resolve) => { tell = resolve; }));
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    const bubble = () => view.container.querySelector(".standing-ask")!.closest<HTMLElement>(".standing-balloon")!;
+    assert.ok(bubble().querySelector(".standing-reply[data-blank]"), "a blank holds the place of what is being read");
+    assert.deepEqual(replies(bubble()), [["Done", "quiet"]], "and nothing that may change under the finger");
+    const actions: SessionWorkAction[] = [
+      { id: "review", label: "Review changes", leads: true, run: () => { ran.push("review"); } },
+      { id: "integrate", label: "Integrate into devel", main: true, run: () => new Promise<void>((resolve) => { ran.push("integrate"); finish = resolve; }) },
+    ];
+    await act(async () => { tell(actions); await delay(10); });
+    assert.ok(!bubble().querySelector("[data-blank]"));
+    assert.deepEqual(replies(bubble()), [["Review changes", "plain"], ["Integrate into devel", "accent"], ["Done", "quiet"]]);
+
+    await press(buttonNamed(bubble(), "Integrate into devel"));
+    assert.deepEqual(ran, ["integrate"]);
+    assert.equal(buttonNamed(bubble(), "Integrate into devel")!.getAttribute("aria-busy"), "true");
+    assert.ok([...bubble().querySelectorAll<HTMLButtonElement>(".standing-reply")].every((button) => button.disabled), "one thing at a time");
+    // Refused: what can be done is read again.
+    await act(async () => { finish(); await delay(10); tell([]); await delay(10); });
+    assert.deepEqual(replies(bubble()), [["Open chat", "accent"], ["Done", "quiet"]], "its own card explains what is in the way");
+    await press(buttonNamed(bubble(), "Open chat"));
+    assert.deepEqual(sessions, [WORK_CHAT]);
+
+    await act(async () => { become({ isolationSummary: undefined, isolationMerge: { targetBranch: "devel", commit: "abc", at: Date.now() } }); await delay(10); tell([]); await delay(10); });
+    assert.match(bubble().textContent ?? "", /Merged into devel/);
+    assert.deepEqual(replies(bubble()), [["Done", "accent"]], "nothing is left but to say so");
+    assert.equal(task.history![0]!.needs![0]!.done, undefined, "which only they can: there may be more to it than the merge");
+    await press(buttonNamed(bubble(), "Done"), 60);
+    assert.deepEqual(writes.filter(({ url }) => /needs|\/run$/.test(url)).map(({ url }) => /needs\/\d+$|run$/.exec(url)?.[0]), ["needs/0"], "the agent is not woken for it");
+  } finally { await view.unmount(); }
+});
+
+test("work that was merged before it was asked about is no answer to it", async () => {
+  resetRegistry();
+  const task = asksToMerge();
+  fakeServer([task]);
+  const { host } = hostWithWork({ id: WORK_CHAT, isolationMerge: { targetBranch: "devel", commit: "abc", at: now - 2 * HOUR } }, () => []);
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    const bubble = view.container.querySelector(".standing-ask")!.closest<HTMLElement>(".standing-balloon")!;
+    assert.doesNotMatch(bubble.textContent ?? "", /Merged/);
+    assert.deepEqual(replies(bubble), [["Open chat", "accent"], ["Done", "quiet"]]);
+  } finally { await view.unmount(); }
 });
 
 test("the status names what an earlier day still waits for, and a press on it leads to those very words", async () => {
@@ -1053,6 +1157,38 @@ test("what waits for the person is one stack: an answer goes out from its card a
       ["needs/1", true], ["run", "My answer to “When should the report come?”: On the first of the month"],
       ["needs/2", true],
     ]);
+  } finally { await view.unmount(); }
+});
+
+test("a card of the stack does the thing it asks for; what leads elsewhere puts the cards away first", async () => {
+  resetRegistry();
+  const task = asksToMerge();
+  task.history![0]!.needs!.push({ text: "Check the big update", url: "https://github.com/acme/app/pull/32" }, { text: "Pay for the domain" });
+  fakeServer([task]);
+  const ran: string[] = [];
+  const { host } = hostWithWork({ id: WORK_CHAT, isolationSummary: "git-worktree" }, () => [
+    { id: "review", label: "Review changes", leads: true, run: () => { ran.push(`review, cards ${document.querySelector(".agent-cards") ? "shown" : "gone"}`); } },
+    { id: "integrate", label: "Integrate into devel", main: true, run: () => { ran.push("integrate"); } },
+  ]);
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  const look = (card: ParentNode) => [...card.querySelectorAll<HTMLElement>(".agent-card-answers .ui-btn")].map((button) => [button.textContent, /ui-btn--(\w+)/.exec(button.className)![1]]);
+  try {
+    const tasks = await openTasks(view.container);
+    await press(tasks.querySelector(".agent-asks"));
+    const cards = [...view.container.querySelectorAll<HTMLElement>(".agent-card")];
+    assert.deepEqual(cards.map(look), [
+      [["Review changes", "quiet"], ["Integrate into devel", "primary"], ["Done", "ghost"]],
+      [["Open PR", "primary"], ["Done", "ghost"]],
+      [["Done", "quiet"]],
+    ]);
+    assert.equal(cards[1]!.querySelector<HTMLAnchorElement>("a.ui-btn")!.getAttribute("href"), "https://github.com/acme/app/pull/32");
+    await press(buttonNamed(openCard(view.container)!, "Integrate into devel"));
+    assert.ok(openCard(view.container), "it is done from the card");
+    await press(buttonNamed(openCard(view.container)!, "Review changes"), 0);
+    await wait(420);
+    assert.equal(ran[0], "integrate");
+    assert.match(ran[1] ?? "", /^review/);
   } finally { await view.unmount(); }
 });
 

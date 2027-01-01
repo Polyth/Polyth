@@ -8301,6 +8301,11 @@ export const UI_SLOTS = [
   // streaming. Mounted only for completed blocks; `meta.codeAction.languages`
   // (CodeBlockActionSlotMeta) limits it to those fence languages.
   "session.code.actions",
+  // What a package can do with the work another chat holds, offered where a
+  // page asks the person to act on that chat (an agent's "Needs you"). Data
+  // only: `meta.workActions` (SessionWorkActionsSlotMeta in @polyth/web-sdk);
+  // the page draws the buttons.
+  "session.work.actions",
   "sidebar.project.actions", "sidebar.session.actions",
   // Rows of a chat menu's one **Move to** list (folder, checkout, isolated
   // workspace), drawn after the host's own Project… row. The list already says

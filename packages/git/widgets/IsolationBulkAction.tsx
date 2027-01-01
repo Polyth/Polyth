@@ -1,16 +1,13 @@
-import type { IsolationStatusDto, SessionProjection } from "@polyth/contracts";
+import type { IsolationStatusDto } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { getState, setUiError, upsertSession, useStore } from "../../../apps/web/src/store.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { CombineIcon, Icon, confirmAlert } from "../../../apps/web/src/components/ui/index.ts";
-import { isolationMenuChoice } from "./IsolationMenuAction.tsx";
+import { isIsolated, isolationMenuChoice } from "./IsolationMenuAction.tsx";
 
 type Failure = { id: string; code: string };
 export type BulkReport = (operation: string, succeeded: number, failed: Failure[]) => void;
-
-const isIsolated = (session: Pick<SessionProjection, "isolation" | "isolationSummary">): boolean =>
-  session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree";
 
 interface IsolationPlan {
   /** Nothing to integrate: the session goes straight back to its workspace. */

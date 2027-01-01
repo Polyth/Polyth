@@ -3939,6 +3939,16 @@ and worktree creates file it right after). Session folders
 *Code frame* in the markdown section); it is rendered by the host with
 `CodeBlockActionSlotContext`.
 
+`session.work.actions` offers what a package can do with the work another chat
+holds, where a page asks the person to act on that chat. It is data only
+(`meta.workActions`, `SessionWorkActionsSlotMeta`): `read(sessionId)` answers
+with the actions of this moment, the page draws them as its own buttons, and the
+contribution's `render` is never mounted. Git's contribution gives an isolated
+chat with changes Review changes and Integrate into its branch, the same two as
+on its isolation card; a conflict, delegated work or a destination that is away
+gets none, because the chat's card has to explain it first. An agent's `Needs
+you:` is the first page that asks.
+
 `session.selection.actions` adds an action to a transcript selection, beside
 Quote and Copy in the floating toolbar, and under them with its icon and name in
 the touch strip. It is data only (`meta.selectionAction`,
@@ -7109,12 +7119,18 @@ all of that width, a short one too; the person's own takes at most 85% of it.
   itself.
 - **What its reports asked for** (`openNeeds`: the newest wording of each). The
   line a report wrote says how (`AgentNeed.kind`): `Needs you:` is something the
-  person does themselves, answered only with Done; `Needs your OK:` is a yes or
-  no the agent then acts on (`kind: "decision"`); `Asks you:` is a question
-  (`kind: "question"`) with up to five short answers to press, several at once
-  with `Asks you (several):`, or none, and typed words answer it. A request may
-  name the chat it is about by that chat's link: the words keep its title and
-  the chip under them opens it (`AgentNeed.url`, a web address or
+  person does themselves, and its buttons are the ways to do it (`needWays.ts`):
+  the web page it links to (Open PR), what packages can do with the linked
+  chat's work (`session.work.actions`: Review changes, Integrate into its
+  branch), or Open chat. The accent is on the one that finishes it. Done is a
+  quiet word beside them that settles the request; it is an ordinary button when
+  the request links to nothing, and takes the accent only once the chat's work
+  has been merged since it was asked, which the request then says. `Needs your
+  OK:` is a yes or no the agent then acts on (`kind: "decision"`). `Asks you:`
+  is a question (`kind: "question"`) with up to five short answers to press,
+  several at once with `Asks you (several):`, or none, and typed words answer it.
+  A request may name the chat it is about by that chat's link: the words keep its
+  title and the chip under them opens it (`AgentNeed.url`, a web address or
   `polyth://session/<id>`); a chat named by its id is the chip in the words. A
   request kept
   before they were told apart counts as the person's own. An answer to the last

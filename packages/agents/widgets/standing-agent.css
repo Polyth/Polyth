@@ -51,6 +51,8 @@
   font-size: var(--font-label);
   line-height: 1.45;
 }
+.standing[data-kind="agent"] :where(.agent-need-landed) { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-dim); font-size: var(--font-label); }
+.standing[data-kind="agent"] :where(.agent-need-landed > .ui-icon) { flex: none; color: var(--green); }
 /* Word for word: the command it would run. */
 .standing[data-kind="agent"] .standing-command {
   margin: 0;

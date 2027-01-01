@@ -18,6 +18,7 @@ import ProjectGitIdentity from "./ProjectGitIdentity.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { IsolationCard, IsolationListBadge, IsolationLock } from "./IsolationCard.tsx";
 import { IsolateMoveItem, IsolationMenuAction } from "./IsolationMenuAction.tsx";
+import { isolationWorkActions } from "./workActions.ts";
 import MoveToCheckoutDialog from "./MoveToCheckoutDialog.tsx";
 import { MoveToCheckoutLayer, MoveToCheckoutMenuAction } from "./MoveToCheckoutLayer.tsx";
 import { IsolationBulkAction, type BulkReport } from "./IsolationBulkAction.tsx";
@@ -137,6 +138,7 @@ export default defineWebPackage((host) => () => {
         })
         : null,
     }),
+    host.slots.register({ slot: "session.work.actions", id: "git-isolation-work", order: 20, meta: { workActions: isolationWorkActions }, render: () => null }),
     host.slots.register({
       slot: "sidebar.session.move",
       id: "git-move-to-isolation",

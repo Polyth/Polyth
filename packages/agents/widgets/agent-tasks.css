@@ -97,6 +97,7 @@
 /* Side by side while both have room for their words. */
 .agent-card-pair { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .agent-card-pair > .ui-btn { flex: 1 0 0; min-inline-size: max-content; }
+.agent-card-blank { block-size: max(var(--control-h-lg), var(--hit-min)); border-radius: var(--radius-control); background: var(--surface-overlay-strong); opacity: .6; }
 .agent-card-own { display: flex; align-items: center; min-block-size: max(var(--control-h-lg), var(--hit-min)); padding-inline: var(--space-4) var(--space-1); border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--borderless-edge); }
 .agent-card-given { display: flex; align-items: center; gap: var(--space-3); min-block-size: max(var(--control-h-lg), var(--hit-min)); margin-block-start: auto; font-size: var(--font-input); font-weight: 550; overflow-wrap: anywhere; }
 .agent-card-given > .ui-icon { flex: none; color: var(--green); }

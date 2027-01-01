@@ -7,16 +7,17 @@ import { withoutSessionLinks } from "@polyth/contracts";
 import { useNow, useStanding } from "@polyth/standing-chat/widgets";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
-import { Button, CheckIcon, ChevronRightIcon, Icon, IconButton, SendIcon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, buttonClassName, CheckIcon, ChevronRightIcon, Icon, IconButton, SendIcon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { OpenNeed } from "../src/agentReport.ts";
 import { AgentCards, type CardControls } from "./AgentCards.tsx";
 import { agentAttention } from "./agentFailure.ts";
-import { NeedLinks } from "./AgentNeeds.tsx";
+import { NeedLanded, NeedLinks } from "./AgentNeeds.tsx";
 import { useNotice } from "./agentNotice.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
 import { factLines, mayWords, requestNote, useRequest } from "./AgentRequests.tsx";
 import { isToday, timeOf, whenOf } from "./agentDates.ts";
 import { asksOf, keepDeck, nextAsk, sameAsk, type Ask } from "./agentTasks.ts";
+import { useGoing, useNeedWays } from "./needWays.ts";
 import { TaskWords } from "./TaskWords.tsx";
 
 /** Long enough to see what was answered. */
@@ -93,6 +94,33 @@ function Given({ words, onUndo }: { words: string; onUndo?: (() => void) | undef
 
 const Mishap = () => <p className="agent-card-mishap" role="status">{tr("standing.notSent")}</p>;
 
+/** What they do themselves: the ways to do it, and under them the word that it is done. */
+function TodoAnswers({ need, told, onDone }: { need: OpenNeed; told: Told; onDone(): void }) {
+  const { ways, reading, landed } = useNeedWays(need);
+  const [going, go] = useGoing();
+  return (
+    <>
+      {landed && <NeedLanded branch={landed} />}
+      {reading && <span className="agent-card-blank" aria-hidden="true" />}
+      {ways.length > 0 && (
+        <div className="agent-card-pair">
+          {ways.map((way) => (way.href ? (
+            <a key={way.id} className={buttonClassName({ variant: way.main ? "primary" : "quiet", size: "lg" })} href={way.href} target="_blank" rel="noopener noreferrer">
+              {way.icon && <Icon icon={way.icon} size="md" />}<span className="ui-btn-label">{way.label}</span>
+            </a>
+          ) : (
+            <Button
+              key={way.id} variant={way.main ? "primary" : "quiet"} size="lg" {...(way.icon ? { iconStart: way.icon } : {})} busy={going === way.id} disabled={going !== null}
+              onClick={() => { if (way.leads) told.controls.goOn(() => go(way)); else go(way); }}
+            >{way.label}</Button>
+          )))}
+        </div>
+      )}
+      <Button variant={landed ? "primary" : reading || ways.length ? "ghost" : "quiet"} size="lg" iconStart={CheckIcon} disabled={going !== null} onClick={onDone}>{tr("agents.need.done")}</Button>
+    </>
+  );
+}
+
 function NeedCard({ need, count, told }: { need: OpenNeed; count: string | null; told: Told }) {
   const page = useAgentPage();
   const { say, stream } = useStanding();
@@ -124,7 +152,7 @@ function NeedCard({ need, count, told }: { need: OpenNeed; count: string | null;
         title={<TextWithChats text={need.text} />} why={need.detail && <TextWithChats text={need.detail} />}
         from={{ at: run?.finishedAt ?? run?.startedAt ?? need.since, onOpen: () => { told.controls.leave(); told.onRun(need.runId); } }}
       >
-        <NeedLinks need={need} />
+        <NeedLinks need={need} pressed={!need.kind && !going && told.waits} />
       </Said>
       {going || !told.waits ? (
         <Given
@@ -150,7 +178,7 @@ function NeedCard({ need, count, told }: { need: OpenNeed; count: string | null;
           {chosen.size > 0 && (
             <Button variant="primary" size="lg" onClick={() => answer("said", options.filter((option) => chosen.has(option)).join(", "))}>{tr("agents.need.sendValue", { count: chosen.size })}</Button>
           )}
-          {!need.kind && <Button variant="primary" size="lg" onClick={() => answer("done", tr("agents.need.done"))}>{tr("agents.need.done")}</Button>}
+          {!need.kind && <TodoAnswers need={need} told={told} onDone={() => answer("done", tr("agents.need.done"))} />}
           <form className="agent-card-own" onSubmit={(event) => { event.preventDefault(); answer("said", own.trim()); }}>
             <TaskWords text={own} label={tr("agents.tasks.ownAnswer")} limit={OWN_LIMIT} send onText={setOwn} onSend={() => answer("said", own.trim())} />
             {own.trim() && <IconButton icon={SendIcon} type="submit" size="md" label={tr("conversation.send")} />}

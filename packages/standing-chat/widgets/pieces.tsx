@@ -2,7 +2,7 @@
 // its own records, offers and folds, so all of them read as one hand.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, Icon, type LucideIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, Icon, Spinner, type LucideIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { useStandingOptional } from "./context.ts";
 
 /** A quiet action in words; its target grows on touch without moving the line. */
@@ -99,6 +99,14 @@ export function StandingOffer({ label, kicker, title, icon, note, children, acti
 export interface StandingAnswer {
   id: string;
   label: string;
+  /** A glyph before the words: it does something, or leads somewhere. */
+  icon?: LucideIcon;
+  /** The page of the web it opens: a link, and nobody is told. */
+  href?: string;
+  /** It only says how things stand, beside what does something: words without a button's face. */
+  quiet?: boolean;
+  /** It is being done. */
+  busy?: boolean;
   /** The way past the question: the quiet last one. */
   skip?: boolean;
   /** What the page would do now: the only outline in the accent. */
@@ -106,7 +114,7 @@ export interface StandingAnswer {
 }
 
 /** The person's unsaid words, on their side, where the answer will stand; in the bubble that asks, its buttons. */
-export function StandingReplies({ answers, onAnswer, disabled, chosen, own = true }: {
+export function StandingReplies({ answers, onAnswer, disabled, chosen, own = true, reading = false }: {
   answers: readonly StandingAnswer[];
   onAnswer(answer: StandingAnswer): void;
   disabled?: boolean;
@@ -114,6 +122,8 @@ export function StandingReplies({ answers, onAnswer, disabled, chosen, own = tru
   chosen?: ReadonlySet<string>;
   /** Words of the person's own answer it as well: the composer says so. Never for a permission. */
   own?: boolean;
+  /** More of them are on their way: a blank holds their place. */
+  reading?: boolean;
 }) {
   const asking = useStandingOptional()?.asking;
   const open = answers.length > 0;
@@ -122,12 +132,18 @@ export function StandingReplies({ answers, onAnswer, disabled, chosen, own = tru
   // A word or two each: they share a line.
   const short = answers.every(({ label }) => label.length <= 14);
   return (
-    <div className="standing-replies" data-short={short || undefined} role="group" aria-label={tr("standing.answers")}>
-      {answers.map((answer) => (
-        <button key={answer.id} type="button" className="standing-reply" data-skip={answer.skip || undefined} data-main={answer.main || undefined} aria-pressed={chosen ? chosen.has(answer.id) : undefined} disabled={disabled} onClick={() => onAnswer(answer)}>
-          {chosen?.has(answer.id) && <Icon icon={CheckIcon} size="sm" />}{answer.label}
-        </button>
-      ))}
+    <div className="standing-replies" data-short={short || undefined} role="group" aria-label={tr("standing.answers")} aria-busy={reading || undefined}>
+      {reading && <span className="standing-reply" data-blank aria-hidden="true" />}
+      {answers.map((answer) => {
+        const icon = chosen?.has(answer.id) ? CheckIcon : answer.icon;
+        const face = { className: "standing-reply", "data-skip": answer.skip || undefined, "data-main": answer.main || undefined, "data-quiet": answer.quiet || undefined };
+        const words = <>{answer.busy ? <Spinner size="sm" /> : icon && <Icon icon={icon} size="sm" />}{answer.label}</>;
+        return answer.href ? (
+          <a key={answer.id} {...face} href={answer.href} target="_blank" rel="noopener noreferrer">{words}</a>
+        ) : (
+          <button key={answer.id} type="button" {...face} aria-pressed={chosen ? chosen.has(answer.id) : undefined} aria-busy={answer.busy || undefined} disabled={disabled} onClick={() => onAnswer(answer)}>{words}</button>
+        );
+      })}
     </div>
   );
 }

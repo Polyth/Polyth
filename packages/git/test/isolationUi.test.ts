@@ -1671,6 +1671,55 @@ test("session menu integrates even when the status predicted a refusal, and a re
   }
 });
 
+test("a page that asks about an isolated chat is offered its review and its integration, and nothing it cannot finish", async () => {
+  const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
+  const { isolationWorkActions } = await import("../widgets/workActions.ts");
+  const originalStatus = api.isolationStatus;
+  const originalMerge = api.isolationMerge;
+  const ready: SessionIsolation = { ...base, state: "merge-ready" };
+  let isolation: SessionIsolation = ready;
+  const asked: string[] = [];
+  const merged: string[] = [];
+  api.isolationStatus = async (id) => { asked.push(id); return { isolation, effectiveState: isolation.state, suggestion: readySuggestion, actions: allowAll }; };
+  api.isolationMerge = async (id) => {
+    merged.push(id);
+    return { ok: true as const, commit: "abc", targetBranch: "main", finalized: true, session: projection(id, ready, { isolation: undefined, isolationMerge: { targetBranch: "main", commit: "abc", at: 5 } }) };
+  };
+  try {
+    seedSessionCache(projection("work-plain", ready, { isolation: undefined }));
+    assert.deepEqual(isolationWorkActions.read("work-plain"), [], "an ordinary chat is answered without asking the server");
+    assert.deepEqual(asked, []);
+
+    seedSessionCache(projection("work-ready", ready));
+    const actions = await isolationWorkActions.read("work-ready");
+    assert.deepEqual(actions.map(({ label, main, leads }) => [label, !!main, !!leads]), [
+      [tr("isolation.reviewChanges"), false, true],
+      [tr("isolation.integrateInto", { branch: "main" }), true, false],
+    ]);
+    const going = actions[1]!.run();
+    await wait();
+    resolveAlert(false);
+    await going;
+    assert.deepEqual(merged, [], "nothing is merged without a yes");
+    const gone = actions[1]!.run();
+    await wait();
+    resolveAlert(true);
+    await gone;
+    assert.deepEqual(merged, ["work-ready"]);
+    assert.equal(getState().sessions.find(({ id }) => id === "work-ready")?.isolationMerge?.targetBranch, "main", "the list knows it landed");
+
+    isolation = { ...base, state: "conflict", conflict: { message: "x", files: ["a"] } };
+    seedSessionCache(projection("work-conflict", isolation));
+    assert.deepEqual(await isolationWorkActions.read("work-conflict"), [], "a conflict is explained by the chat's own card");
+    isolation = ready;
+    seedSessionCache(projection("work-busy", ready, { status: "working" }));
+    assert.deepEqual(await isolationWorkActions.read("work-busy"), []);
+  } finally {
+    api.isolationStatus = originalStatus;
+    api.isolationMerge = originalMerge;
+  }
+});
+
 test("session menu sends blocked or busy isolations to the card instead of integrating", async () => {
   const { isolationMenuChoice } = await import("../widgets/IsolationMenuAction.tsx");
   const conflict: SessionIsolation = { ...base, state: "conflict", conflict: { files: ["a.ts"], message: "" } } as SessionIsolation;

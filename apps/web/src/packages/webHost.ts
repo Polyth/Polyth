@@ -78,7 +78,7 @@ import {
   workspaceSessionId,
 } from "../store.ts";
 import { openPaneWindow, setWindowContentTitle, windowResource } from "../secondWindow.ts";
-import { listSlots, registerSlot } from "../slots.ts";
+import { listSlots, registerSlot, subscribeSlots } from "../slots.ts";
 import { notifications } from "../notify/store.ts";
 import { claimSessionListing } from "../sessionListing.ts";
 import { registerProjectStatusSource } from "../projectStatusSources.ts";
@@ -206,6 +206,7 @@ export const webPackageHost: WebPackageHost = {
     register: ({ slot, id, render, order, meta, ownerPackageId }) =>
       registerSlot(slot, id, render, order, meta, ownerPackageId),
     list: (slot) => listSlots(slot).map(({ id, order, meta }) => ({ id, order, ...(meta ? { meta } : {}) })),
+    subscribe: subscribeSlots,
   },
   widgets: {
     register: (pluginId: string, definition: WidgetDefinition) =>

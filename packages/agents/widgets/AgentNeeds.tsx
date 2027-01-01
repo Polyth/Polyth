@@ -3,20 +3,18 @@
 // acts on, a question, or something only they can do. A pressed answer goes out
 // as their words.
 import { useState, useSyncExternalStore } from "react";
-import { SESSION_MENTION_SCHEME } from "@polyth/contracts";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import type { ScheduleRunDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { SessionChatChip, TextWithChats } from "../../../apps/web/src/markdown.tsx";
-import { ExternalLinkIcon, Icon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { CheckIcon, ExternalLinkIcon, Icon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { StandingIcon, StandingReplies, StandingUnder, useStanding, type StandingAnswer } from "@polyth/standing-chat/widgets";
+import type { OpenNeed } from "../src/agentReport.ts";
 import { isToday } from "./agentDates.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
+import { chatLink, isPullRequest, siteOf, useGoing, useNeedWays, webLink } from "./needWays.ts";
 
 export type RunNeed = NonNullable<ScheduleRunDto["needs"]>[number];
-
-const webLink = (url: string | undefined): string | undefined => (url && /^https?:\/\/[^\s]+$/i.test(url) ? url : undefined);
-const chatLink = (url: string | undefined): string | undefined => (url?.startsWith(SESSION_MENTION_SCHEME) ? url.slice(SESSION_MENTION_SCHEME.length) : undefined);
 
 /** The request as it stands now: the page knows an answer before the stream is read again. */
 export function useNeeds(run: ScheduleRunDto): RunNeed[] {
@@ -25,30 +23,59 @@ export function useNeeds(run: ScheduleRunDto): RunNeed[] {
 }
 
 /** What it leads to: a chat, or a page of the web. */
-export function NeedLinks({ need: { url } }: { need: Pick<RunNeed, "url"> }) {
-  const link = webLink(url);
+export function NeedLinks({ need: { url }, pressed = false }: { need: Pick<RunNeed, "url">; /** The page of the web is a button under it. */ pressed?: boolean }) {
+  const link = pressed ? undefined : webLink(url);
   const chat = chatLink(url);
   return (
     <>
       {chat && <p><SessionChatChip sessionId={chat} /></p>}
       {link && (
         <a className="standing-file" href={link} target="_blank" rel="noopener noreferrer">
-          <Icon icon={ExternalLinkIcon} size="sm" /><span>{/\/pull\/\d+/.test(link) ? tr("agents.openPr") : link.replace(/^https?:\/\/(?:www\.)?([^/?#]+).*$/i, "$1")}</span>
+          <Icon icon={ExternalLinkIcon} size="sm" /><span>{isPullRequest(link) ? tr("agents.openPr") : siteOf(link)}</span>
         </a>
       )}
     </>
   );
 }
 
+/** The work it is about has reached its branch. */
+export const NeedLanded = ({ branch }: { branch: string }) => (
+  <p className="agent-need-landed" role="status"><Icon icon={CheckIcon} size="sm" />{tr("timeline.mergedIntoBranch", { branch })}</p>
+);
+
 /** What it asks, inside a bubble. */
 export function NeedWords({ need, id }: { need: RunNeed; /** By which the page leads to it. */ id: string }) {
+  const { needs } = useAgentPage();
   return (
     <div className="standing-ask" data-guide="agent:ask" data-holds={id}>
       {!need.done && need.kind !== "question" && <p className="standing-kicker">{tr(need.kind === "decision" ? "agents.need.needsOk" : "agents.needsYou")}</p>}
       <p className="standing-ask-what" dir="auto"><TextWithChats text={need.text} /></p>
       {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}
-      <NeedLinks need={need} />
+      <NeedLinks need={need} pressed={!need.kind && needs.some((one) => needKey(one) === id)} />
     </div>
+  );
+}
+
+/** What they do themselves: the buttons are the ways to do it, and Done says that it is. */
+function TodoAnswers({ need, main }: { need: OpenNeed; main: boolean }) {
+  const page = useAgentPage();
+  const { ways, reading, landed } = useNeedWays(need);
+  const [going, go] = useGoing();
+  return (
+    <>
+      {landed && <NeedLanded branch={landed} />}
+      <StandingReplies
+        own={false} reading={reading} disabled={going !== null}
+        answers={[
+          ...ways.map(({ run: _run, leads: _leads, ...way }): StandingAnswer => ({ ...way, main: main && !!way.main, busy: going === way.id })),
+          { id: "done", label: tr("agents.need.done"), icon: CheckIcon, main: main && !!landed, quiet: reading || ways.length > 0 },
+        ]}
+        onAnswer={({ id }) => {
+          const way = ways.find((one) => one.id === id);
+          if (way) go(way); else void page.finishNeed(need);
+        }}
+      />
+    </>
   );
 }
 
@@ -73,9 +100,7 @@ export function NeedAnswers({ entry, run, need, index }: { entry: StandingEntryD
     );
   }
   const main = page.main === key;
-  if (!need.kind) {
-    return <StandingReplies own={false} answers={[{ id: "done", label: tr("agents.need.done"), main }]} onAnswer={() => void page.finishNeed(open)} />;
-  }
+  if (!need.kind) return <TodoAnswers need={open} main={main} />;
   if (need.kind === "decision") {
     return (
       <StandingReplies

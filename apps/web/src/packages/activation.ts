@@ -125,6 +125,7 @@ export function createPackageActivation(
     ...(notifications ? { notifications: notifications.api } : {}),
     slots: {
       list: host.slots.list,
+      ...(host.slots.subscribe ? { subscribe: host.slots.subscribe } : {}),
       register: (registration) => {
         if (disposed) return reject("slots.register");
         return track(host.slots.register({

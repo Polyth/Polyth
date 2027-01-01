@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { IsolationStatusDto, Project, SessionStatus } from "@polyth/contracts";
+import type { IsolationStatusDto, Project, SessionProjection, SessionStatus } from "@polyth/contracts";
 import { isManagedIsolationBranch, isolationBlocksUserMutation, projectIsolationLevel, SESSION_PURPOSE_CONVERSATION } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { reportGitError } from "./gitRefusal.ts";
@@ -36,6 +36,42 @@ export function isolationMenuChoice(status: IsolationStatusDto, sessionStatus: S
   if (state === "missing") return status.actions.canDiscard ? { kind: "return", branch } : null;
   if (!status.suggestion.hasChanges) return status.actions.canDiscard ? { kind: "return", branch } : null;
   return status.actions.canMerge && state !== "conflict" ? { kind: "integrate", branch } : { kind: "open", branch };
+}
+
+/** Whether the chat list knows this chat to work in an isolated workspace. */
+export const isIsolated = (session: Pick<SessionProjection, "isolation" | "isolationSummary">): boolean =>
+  session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree";
+
+/** Integrate an isolated chat from outside it, once the person has said yes:
+ *  commit, merge, return, clean up. It is done even when the status read
+ *  predicted a refusal (an open conflict, overlapping edits in the destination,
+ *  delegated work): the server re-checks and either merges or says why. The
+ *  row's badge shows the work meanwhile; a refusal offers the chat, whose
+ *  isolation card has the way forward. */
+export async function integrateIsolation(sessionId: string, branch: string): Promise<void> {
+  if (!await confirmAlert(tr("isolation.integrateConfirm", { branch }), {
+    title: tr("isolation.integrateInto", { branch }),
+    confirmLabel: tr("isolation.merge"),
+    destructive: false,
+  })) return;
+  // Open the chat exactly as tapping its row does: the drawer (the phone
+  // Navigator) closes with its own motion and the chat view replaces whatever
+  // page or window was showing.
+  const openChat = () => {
+    setSidebarOpen(false);
+    void openSession(sessionId).catch((cause) => reportGitError(tr("common.error"), cause));
+  };
+  markIntegrating(sessionId, branch);
+  announce(tr("isolation.integratingInto", { branch }));
+  try {
+    const result = await api.isolationMerge(sessionId);
+    upsertSession(result.session);
+    markIntegrationLanded(sessionId, branch);
+    announce(tr("isolation.mergedIntoBranch", { branch }));
+  } catch (cause) {
+    clearIntegration(sessionId);
+    reportGitError(tr("common.error"), cause, { fallback: { label: tr("notify.openChat"), run: openChat } });
+  }
 }
 
 /** Whether an ordinary chat may be moved into its own isolated workspace:
@@ -88,7 +124,7 @@ export function IsolateMoveItem({ sessionId, status: sessionStatus, closeMenu }:
   const offered = useStore((state) => {
     const session = state.sessions.find((candidate) => candidate.id === sessionId);
     if (!session || session.purpose === SESSION_PURPOSE_CONVERSATION) return false;
-    if (session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree") return false;
+    if (isIsolated(session)) return false;
     return canIsolateSession(state.projectRegistry.projects.find((project) => project.id === session.projectId), sessionStatus ?? session.status);
   });
   return offered ? <IsolateSessionItem sessionId={sessionId} {...(closeMenu ? { closeMenu } : {})} /> : null;
@@ -113,9 +149,7 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
   const known = useStore((state) => {
     const session = state.sessions.find((candidate) => candidate.id === sessionId);
     if (!session) return "unknown" as const;
-    return session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree"
-      ? "isolated" as const
-      : "plain" as const;
+    return isIsolated(session) ? "isolated" as const : "plain" as const;
   });
   const [status, setStatus] = useState<IsolationStatusDto | null>(null);
   const [loading, setLoading] = useState(known !== "plain");
@@ -145,14 +179,6 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
   const choice = status ? isolationMenuChoice(status, sessionStatus) : null;
   if (!choice) return null;
 
-  // Open the chat exactly as tapping its row does: the drawer (the phone
-  // Navigator) closes with its own motion and the chat view replaces whatever
-  // page or window was showing.
-  const openChat = () => {
-    setSidebarOpen(false);
-    void openSession(sessionId).catch((cause) => reportGitError(tr("common.error"), cause));
-  };
-
   const run = async () => {
     closeMenu?.();
     if (choice.kind === "return") {
@@ -164,27 +190,7 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
       }
       return;
     }
-    if (!await confirmAlert(tr("isolation.integrateConfirm", { branch: choice.branch }), {
-      title: tr("isolation.integrateInto", { branch: choice.branch }),
-      confirmLabel: tr("isolation.merge"),
-      destructive: false,
-    })) return;
-    // The entry does what it says even when the status read predicted a
-    // refusal (an open conflict, overlapping edits in the destination,
-    // delegated work): the server re-checks and either merges or says why.
-    // The row's badge shows the work meanwhile; a refusal offers the chat,
-    // whose isolation card has the way forward.
-    markIntegrating(sessionId, choice.branch);
-    announce(tr("isolation.integratingInto", { branch: choice.branch }));
-    try {
-      const result = await api.isolationMerge(sessionId);
-      upsertSession(result.session);
-      markIntegrationLanded(sessionId, choice.branch);
-      announce(tr("isolation.mergedIntoBranch", { branch: choice.branch }));
-    } catch (cause) {
-      clearIntegration(sessionId);
-      reportGitError(tr("common.error"), cause, { fallback: { label: tr("notify.openChat"), run: openChat } });
-    }
+    await integrateIsolation(sessionId, choice.branch);
   };
 
   const label = choice.kind === "return"

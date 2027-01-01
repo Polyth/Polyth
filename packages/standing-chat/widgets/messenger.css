@@ -186,13 +186,21 @@
 .standing[data-bubbles] .standing-reply[data-main] { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
 .standing[data-bubbles] .standing-reply[data-skip] { min-inline-size: max(var(--control-h-lg), var(--hit-min)); color: var(--text-dim); font-size: var(--font-response); }
 .standing[data-bubbles] .standing-reply[aria-pressed="true"] { background: var(--accent-wash); }
-.standing-reply > .ui-icon { margin-inline-end: var(--space-2); vertical-align: -.125em; }
+.standing-reply > :is(.ui-icon, .ui-spinner) { flex: none; margin-inline-end: var(--space-2); }
+/* At work it keeps its face, and the ring is drawn in its own ink. */
+.standing-reply[aria-busy="true"] { opacity: 1; filter: none; }
+.standing-reply > .ui-spinner { --accent: currentColor; --accent-line: color-mix(in srgb, currentColor 28%, transparent); }
 /* In the bubble that asks they are its buttons, right under what they answer: a phone's row is theirs whole, and the page's one main step is filled. */
 .standing[data-bubbles] .standing-balloon > .standing-replies { align-items: stretch; justify-content: flex-start; inline-size: 100%; margin-block: var(--space-3) var(--space-1); }
 .standing[data-bubbles] .standing-balloon .standing-reply { flex: 1 1 8rem; max-inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); border-radius: var(--radius-control); background: var(--surface-overlay-strong); box-shadow: none; color: var(--text); font-size: var(--font-response); font-weight: 600; }
 @container standing (min-width: 45rem) { .standing[data-bubbles] .standing-balloon .standing-reply { flex: 0 1 auto; min-inline-size: 8rem; } }
 .standing[data-bubbles] .standing-balloon .standing-reply[data-main] { background: var(--accent); color: var(--accent-ink); }
 .standing[data-bubbles] .standing-balloon .standing-reply[aria-pressed="true"] { background: var(--accent-wash); }
+/* How it stands, beside what does something: words only. What does it keeps its own words on one line and takes the room; pushed to a line of its own, this stands in its middle. */
+.standing[data-bubbles] .standing-balloon .standing-replies:has(> [data-quiet]) > .standing-reply { flex-basis: auto; }
+.standing[data-bubbles] .standing-balloon .standing-reply[data-quiet] { flex-grow: 0; min-inline-size: 0; margin-inline: auto; background: none; color: var(--text-dim); font-weight: 500; }
+@container standing (min-width: 45rem) { .standing[data-bubbles] .standing-balloon .standing-reply[data-quiet] { margin-inline: 0; } }
+.standing[data-bubbles] .standing-balloon .standing-replies > .standing-reply[data-blank] { flex-basis: 100%; opacity: .6; }
 
 /* ---- everything about one message ------------------------------------------------ */
 .standing-about { display: grid; gap: var(--space-3); min-inline-size: 0; font-size: var(--font-response); line-height: 1.4; }

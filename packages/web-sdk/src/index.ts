@@ -263,6 +263,33 @@ export interface CodeBlockActionSlotMeta {
   languages?: readonly string[];
 }
 
+/** One thing to do with the work a chat holds; the page that asks draws the button. */
+export interface SessionWorkAction {
+  id: string;
+  label: string;
+  /** Glyph before the label (a host `ui` icon). */
+  icon?: ComponentType<{ className?: string; strokeWidth?: number }>;
+  /** The step that finishes the work: the one the page gives its accent. */
+  main?: boolean;
+  /** It opens another place of the app (the chat, its changes) instead of
+   *  acting from here. */
+  leads?: boolean;
+  /** Settles when it is over, cancelled and refused included; the package says
+   *  itself what went wrong. */
+  run: () => void | Promise<void>;
+}
+
+/** `meta.workActions` on a `session.work.actions` contribution: what a package
+ *  can do with the work another chat holds, offered where a page asks the
+ *  person to act on that chat (an agent's "Needs you"), so that they need not
+ *  look for it there. The contribution's `render` is never mounted. */
+export interface SessionWorkActionsSlotMeta {
+  /** What can be done with it now, empty when that is nothing of this package's.
+   *  Asked when the request comes on screen, when the chat changes and after
+   *  one of the actions ran. A rejected read counts as empty. */
+  read: (sessionId: string) => readonly SessionWorkAction[] | Promise<readonly SessionWorkAction[]>;
+}
+
 /** What the Add user flow knows when it asks an invite method about the new
  *  person. The account does not exist yet when `available` and `preferred`
  *  are asked; it does when `issue` is. */
@@ -2317,6 +2344,9 @@ export interface WebPackageHost {
   slots: {
     register(registration: SlotRegistration): Unregister;
     list(slot: UiSlot): Array<{ id: string; order: number; meta?: Readonly<Record<string, unknown>> }>;
+    /** Called after any slot's contributions change, for a package that reads a
+     *  data-only slot. Optional for older hosts. */
+    subscribe?(listener: () => void): Unregister;
   };
   widgets: {
     register(pluginId: string, definition: WidgetDefinition): Unregister;
