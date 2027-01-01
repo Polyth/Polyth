@@ -108,6 +108,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   // A page that replaces Chat on a phone (an agent's) opens the Navigator the
   // way Chat's menu does: the keyboard goes down before it slides in.
   "components/mobile/openPhoneLayer.ts",
+  // A page about one chat (`PageDefinition.chat`) stands under that chat's own
+  // islands on a phone, its menu included, with the page's signs among them.
+  "components/mobile/ChatPageHeader.tsx",
   "components/MoveControls.tsx",
   "components/Picker.tsx",
   "components/settings/parts.tsx",
@@ -166,6 +169,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   // their slot from it outside the session's timeline.
   "sessionRequests.ts",
   "settings.ts",
+  // How a chat stands, in the chat list's own words: a package page that lists
+  // ordinary chats (those an agent opened) says the same of each.
+  "sessionStatus.ts",
   "sessionStatusPopover.ts",
   // The drag that puts a sheet away, for a package surface the host's `Sheet`
   // cannot be: an agent's cards stand in a row that a finger also swipes.

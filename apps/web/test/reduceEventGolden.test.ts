@@ -269,6 +269,15 @@ const scenarios = (): Record<string, SessionEvent[]> => {
     ev("permission/hold-cancelled", { requestId: "h1" }),
     ev("permission/held", { requestId: "nobody", until: 1 }),
   ];
+  out.packageAsk = [
+    ev("permission/requested", { requestId: "e1", ...leaves }),
+    ev("permission/edited", { requestId: "e1" }),
+    ev("ask/opened", { requestId: "a1", source: "some-package" }),
+    ev("ask/opened", { requestId: "a1", source: "some-package" }),
+    ev("ask/opened", { requestId: "a2", source: "some-package" }),
+    ev("ask/opened", { source: "some-package" }),
+    ev("ask/closed", { requestId: "a1" }),
+  ];
   return out;
 };
 

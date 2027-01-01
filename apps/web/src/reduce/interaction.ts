@@ -175,6 +175,17 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
       }
       break;
     }
+    case "ask/opened": {
+      const requestId = str(d, "requestId");
+      if (requestId && !model.asks?.includes(requestId)) model.asks = [...(model.asks ?? []), requestId];
+      break;
+    }
+    case "ask/closed": {
+      const left = model.asks?.filter((requestId) => requestId !== str(d, "requestId"));
+      if (left?.length) model.asks = left;
+      else delete model.asks;
+      break;
+    }
     case "secret/requested": {
       const requestId = str(d, "requestId") ?? "";
       if (!model.secrets.some((secret) => secret.requestId === requestId)) {

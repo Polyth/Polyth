@@ -940,6 +940,7 @@ export default function MobileSessionHeader() {
           if (projectId) startChatInProject(projectId);
         }} />
         {!(session && sessionStatus) && <IconButton icon={LayersIcon} label={tr("mobile.island.openTools")} size="lg" variant="ghost" data-workspace-trigger="" aria-expanded={workspaceNav.homeOpen} onClick={openWorkspaceNavigation} />}
+        {session && <SlotHost slot="session.header.corner" context={{ sessionId: session.id, presentation: "island" }} />}
         {/* The open chat's menu (last, with the tools launcher inside); a new chat has
             nothing to act on yet, so it keeps the tools button. */}
         {session && sessionStatus && <MobileSessionMenu

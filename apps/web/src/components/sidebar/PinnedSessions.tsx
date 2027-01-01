@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SessionProjection, WorkspaceLabel } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
-import { getState, overlaySessionProjection, setSidebarOpen, setUiError, useStore } from "../../store.ts";
+import { getState, overlaySessionProjection, setSidebarOpen, setUiError, useCurrentSessionId, useStore } from "../../store.ts";
 import { openSession, refreshPinnedSessions } from "../../init.ts";
 import { useSpaces } from "../../spaces.ts";
 import { toggleSessionPin } from "../../sessionActions.ts";
@@ -39,8 +39,7 @@ export default function PinnedSessions({
   const sessionsRaw = useStore((st) => st.sessions);
   const pendingSends = useStore((st) => st.pendingSends);
   const activeSessionId = useStore((st) => st.activeSessionId);
-  const pageOpen = useStore((st) => st.activePage !== null);
-  const currentSessionId = pageOpen ? null : activeSessionId;
+  const currentSessionId = useCurrentSessionId();
   const openingSessionId = useStore((st) => st.openingSessionId);
   const projects = useStore((st) => st.projectRegistry.projects);
   const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);

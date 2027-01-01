@@ -1808,5 +1808,63 @@
    "version": 10,
    "queueVersion": 0
   }
+ },
+ "packageAsk": {
+  "digests": [
+   "d6f706b7cda09785",
+   "b4f8090c3e7130c8",
+   "c6d1a71c09dd6fce",
+   "5922c2be151992bf",
+   "d048a2ca12b4ce02",
+   "78ec3ecbdd8a1cbb",
+   "186fb10d832ba663"
+  ],
+  "final": {
+   "messages": [],
+   "permissions": [
+    {
+     "sessionId": "s1",
+     "requestId": "e1",
+     "permission": "mail",
+     "patterns": [],
+     "tool": "mail",
+     "status": "pending",
+     "time": 1700000211000,
+     "manual": true,
+     "outgoing": {
+      "undo": "none"
+     },
+     "edits": 1
+    }
+   ],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 7,
+   "queueVersion": 0,
+   "asks": [
+    "a2"
+   ]
+  }
  }
 }

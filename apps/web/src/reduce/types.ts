@@ -511,6 +511,9 @@ export interface RenderModel {
   messages: RenderMessage[];
   permissions: PendingPermission[];
   questions: PendingQuestion[];
+  /** Open questions a package asks the person in this chat (`ask/opened`), by
+   *  request. The package draws them; the chat only counts as waiting. */
+  asks?: string[];
   secrets: PendingSecret[];
   totals: Totals;
   /** Latest usage sample for the active/last turn; model selection metadata. */

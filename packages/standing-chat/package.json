@@ -8,6 +8,7 @@
     "./server": "./src/server.ts",
     "./widgets": "./widgets/index.ts",
     "./widgets/standing.css": "./widgets/standing.css",
+    "./widgets/back-step": "./widgets/backStep.ts",
     "./i18n": "./src/i18n/index.ts",
     "./i18n/*": "./src/i18n/*.ts"
   },

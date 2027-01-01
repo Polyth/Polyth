@@ -8674,7 +8674,7 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   inset-block-start: calc(-1 * var(--space-1));
   inset-inline-end: var(--prompt-island-end, var(--space-3));
   inline-size: var(--prompt-island-w, fit-content);
-  max-inline-size: 100%;
+  max-inline-size: calc(100% - var(--prompt-island-end, var(--space-3)));
   block-size: var(--prompt-dock-h);
   border-radius: var(--prompt-dock-radius);
   opacity: 0;
@@ -10792,6 +10792,27 @@ body[data-density="balanced"] .composer { padding-block: 10px; }
 .focus-conversation {
   position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
 }
+/* A package's sign in the chat's top inline-end corner (`session.header.corner`),
+   clear of the floating launcher strip. A page about the chat puts the same
+   sign in the same place. */
+.session-corner-lane {
+  container: session-corner / inline-size;
+  position: absolute; z-index: var(--z-shell); display: flex; justify-content: flex-end;
+  inset-block-start: var(--space-3);
+  inset-inline: 0 calc(var(--page-lane-inline-end, 0px) + var(--space-3));
+  pointer-events: none;
+}
+.session-corner { position: relative; isolation: isolate; display: flex; gap: var(--space-1); pointer-events: auto; }
+/* Where the chat's column (`--chat-measure`) is so near that it runs under the
+   sign, the sign floats on a plate, as the pinned message beside it does. */
+.session-corner::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: var(--corner-floats, 0);
+  border-radius: var(--radius-control); background: var(--material-glass-chrome);
+  box-shadow: 0 0 0 1px var(--contour), var(--material-glass-highlight), var(--material-glass-shadow);
+}
+@container session-corner (max-width: 811px) { .session-corner:not(:empty) { --corner-floats: 1; } }
+@container session-corner (max-width: 1335px) { body[data-chatwidth="wide"] .session-corner:not(:empty) { --corner-floats: 1; } }
+@container session-corner (max-width: 1755px) { body[data-chatwidth="ultrawide"] .session-corner:not(:empty) { --corner-floats: 1; } }
 .conversation-composer-dock {
   position: relative; z-index: var(--z-shell); flex: none; min-width: 0; pointer-events: none;
 }
@@ -20345,8 +20366,11 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
      the same diameter, so its icon stands under theirs. */
   .prompt-bookmark {
     --prompt-bookmark-size: max(var(--tap), var(--mobile-island-height));
-    inset-inline: var(--conversation-frame-inline-start) var(--conversation-frame-inline-end);
+    inset-inline: var(--conversation-frame-inline-start) max(var(--conversation-frame-inline-end), var(--prompt-bookmark-chrome, 0px));
   }
+  /* The same edge for a sign in the corner, and always with the chat under it. */
+  .session-corner-lane { inset-inline-end: var(--conversation-frame-inline-end); }
+  .session-corner:not(:empty) { --corner-floats: 1; }
 }
 @media (max-width: 620px) {
   .stage-new,
@@ -20456,12 +20480,12 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
     );
     --conversation-frame-inline-end: max(var(--gutter), (100% - var(--chat-measure)) / 2);
   }
-  /* A package page in place of Chat gets the same lane, as a plain length:
-     it owns its frame (see .page-canvas). */
-  .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .page-canvas {
+  /* A package page in place of Chat, and a sign in Chat's corner, get the same
+     lane as a plain length: a page owns its frame (see .page-canvas). */
+  .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) :is(.page-canvas, .focus-conversation) {
     --page-lane-inline-end: calc(var(--control-h-sm) + var(--space-5));
   }
-  .app[data-shell-mirror="true"] .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .page-canvas {
+  .app[data-shell-mirror="true"] .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) :is(.page-canvas, .focus-conversation) {
     --page-lane-inline-start: calc(var(--control-h-sm) + var(--space-5));
     --page-lane-inline-end: 0px;
   }

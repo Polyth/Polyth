@@ -16,6 +16,7 @@ import {
   setOverlay,
   setSidebarOpen,
   setUiError,
+  useCurrentSessionId,
   useStore,
 } from "../../store.ts";
 import {
@@ -1157,10 +1158,7 @@ export default function MobileNavigator() {
   const activeProjectId = activeRoom?.parentProjectId ?? homeProjectFor(registry.projects, workspaceId);
   useEffect(watchTeam, []);
   useRoomChatsListed();
-  const storeSessionId = useStore((state) => state.activeSessionId);
-  // While a package page (an agent) owns the canvas, no chat row is current.
-  const pageOpen = useStore((state) => state.activePage !== null);
-  const activeSessionId = pageOpen ? null : storeSessionId;
+  const activeSessionId = useCurrentSessionId();
   const sessions = useLaneSessions(useStore((state) => state.sessions));
   // A purpose lane (Playground, Monitoring…) lists only its own chats. Opening
   // one of its chats switches the phone into that lane, and the header's lane
