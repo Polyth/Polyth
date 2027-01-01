@@ -691,6 +691,7 @@ export const en = {
   "agents.closingRun": "Noted what to remember from the conversation",
   "agents.need.done": "Done",
   "agents.need.approveMessageValue": "Yes, go ahead: {need}",
+  "agents.need.changedMessageValue": "I allow it, and the change is already made: {need}. Go on with what it was for.",
   "agents.need.declineMessageValue": "No, do not do this: {need}. Close the request and find another way if there is one.",
   "agents.need.declined": "Declined",
   "agents.need.settled": "Settled",

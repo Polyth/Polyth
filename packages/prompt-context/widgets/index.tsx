@@ -16,6 +16,7 @@ export default defineWebPackage((host) => () => {
     group: "Customize",
     icon: "layout-grid",
     component: () => createElement(ContextSettingsPage, { host }),
+    words: contextStrings,
     settingsItems: [
       {
         id: "prompt-context.sources",

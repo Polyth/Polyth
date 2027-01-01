@@ -22,6 +22,7 @@ import { webSearchRoutes } from "./routes.ts";
 import { WebSearchRuntime } from "./runtime.ts";
 import { createWebSearchSettingsStore } from "./settingsStore.ts";
 import { WEB_SEARCH_PACKAGE_ID } from "./settings.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
   const settings = createWebSearchSettingsStore((space) => host.spaceStorage(space));
@@ -41,6 +42,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     routes: webSearchRoutes(runtime),
+    settings: settingsPage,
     remoteAccess: localOnlyRemoteAccess([WEB_SEARCH_PACKAGE_ID]),
     onEnable() {
       if (registrations) return;

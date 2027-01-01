@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { SecureSafeService, SpaceStorage } from "@polyth/contracts";
-import { atomicWriteSync, resolveConnectionOwner, type PackageServicePolicy, type PeopleHost } from "@polyth/plugins";
+import { askForSetting, atomicWriteSync, resolveConnectionOwner, type PackageServicePolicy, type PeopleHost } from "@polyth/plugins";
 import { createGoogleClient, GoogleError, googleError, type FetchLike, type GoogleClient, type GoogleTokenSource } from "./http.ts";
 import { exchangeCode, fetchUserInfo, refreshAccessToken, revokeToken, type OAuthClient, type OAuthCompletion } from "./oauth.ts";
 import { BUILTIN_CLIENT_CAPABILITIES, CAPABILITY_SPECS, grantedCapabilities, OWN_CLIENT_CAPABILITIES, type GoogleCapability } from "./scopes.ts";
@@ -472,7 +472,7 @@ export function createGoogleConnector(deps: GoogleConnectorDeps): GoogleConnecto
       case "not-a-member":
         return googleError("permission-denied", "The person this turn acts for is not a member of this Space, so no Google account can be used.");
       case "service-not-allowed":
-        return googleError("not-connected", "No person started this turn, and this Space does not let agents use its Google service accounts. A Space admin can allow it in Settings → Google.");
+        return googleError("not-connected", `No person started this turn, and this Space does not let agents use its Google service accounts. A Space admin can allow it in Settings → Google. ${askForSetting("google/agentsMayUseService", "on")}`);
       default:
         return googleError("not-connected", "Connect your Google account in Settings → Google and turn it on for this Space.");
     }

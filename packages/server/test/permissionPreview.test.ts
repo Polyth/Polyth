@@ -1,9 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { buildPermissionPreview, redactPreviewText, PERMISSION_ALLOWED_SCOPES } from "../src/permissionPreview.ts";
+import { buildPermissionPreview, redactPreviewText, settingsChangePreview, PERMISSION_ALLOWED_SCOPES } from "../src/permissionPreview.ts";
 
 test("allowed scopes are explicit and never global-only", () => {
   assert.deepEqual(PERMISSION_ALLOWED_SCOPES, ["once", "session", "project"]);
+});
+
+test("a change of Polyth is listed setting by setting, for a surface that draws no card", () => {
+  assert.deepEqual(settingsChangePreview({
+    area: "monitoring", page: "Monitoring", item: "Home",
+    rows: [
+      { title: "Logs", before: false, after: true },
+      { title: "Log sources", before: ["kernel"], after: ["kernel", "journal"] },
+      { title: "Note", before: null, after: "api_key=sk_live_abcdefghijklmnop" },
+    ],
+  }), {
+    title: "Change in Polyth: Monitoring, Home",
+    lines: ["Logs: off → on", "Log sources: + journal", "Note: not set → [redacted]"],
+  });
 });
 
 test("risk: destructive shell patterns are high", () => {

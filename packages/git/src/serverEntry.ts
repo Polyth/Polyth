@@ -1,4 +1,5 @@
 import { createCommitSettingsStore } from "./commitSettingsStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { isDefaultCommitStyle, type CommitSettings, type CommitStyle } from "./commitSettings.ts";
 import { applyAnonymous, applySigningKey, applySshKey, createSourceControlProfilesStore, getAnonymous, getSigningKey, getSshKey, listSshKeys, profileSshKey, testSshKey } from "./sourceControlProfilesStore.ts";
 import { readManagedMarker, isManagedBranch } from "./managedWorktrees.ts";
@@ -1884,6 +1885,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let recovery: { stop: AbortController; done: Promise<void> } | null = null;
   return {
     remoteAccess: GIT_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: async (request) => routes ? routes(request) : false,
     async onEnable() {
       const recentSubjects = async (root: string, limit: number) => (await git.log(root, limit)).map((commit) => commit.subject);

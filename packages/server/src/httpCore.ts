@@ -66,6 +66,7 @@ import { declinesWithoutTenant } from "./routeRegistry.ts";
 import { createProxyTrust, type ProxyTrust } from "./trustedProxy.ts";
 import { logHttp500 } from "./httpLog.ts";
 import { httpErrorDiagnostics, lifecyclePassError } from "./errorDiagnostics.ts";
+import { rememberCaller, requestAsCaller } from "./requestAs.ts";
 import { streamHistoryResponse } from "./historyResponse.ts";
 import { withProjectIconRef } from "./projectIconRefs.ts";
 import { createSessionOnce, sessionCreateOperationStatus, sessionIdForCreateOperation, startSessionOnce, type SessionCreateAliases } from "./sessionCreateIdempotency.ts";
@@ -440,6 +441,8 @@ export interface HttpAuth {
 }
 
 export interface HttpDeps {
+  /** The handler requests enter by, when this one is wrapped. */
+  entry?: () => HttpHandler;
   /** Create keys whose chat took the id of a process kept ready. */
   sessionCreateAliases?: SessionCreateAliases;
   /** Canonical auth status for this browser request, embedded in the served
@@ -670,7 +673,8 @@ export function createTunnelIngress(opts: {
 }
 
 export function createHttpHandler(deps: HttpDeps): HttpHandler {
-  return async (req, res, ingress) => {
+  const handler: HttpHandler = async (req, res, ingress) => {
+    if (req.method === "POST") rememberCaller(req, ingress, deps.entry?.() ?? handler);
     if (deps.admission && !deps.admission.enter()) {
       if (!res.headersSent && !res.writableEnded) {
         writeJson(req, res, 503, { error: "unavailable", message: "server shutting down" });
@@ -683,6 +687,7 @@ export function createHttpHandler(deps: HttpDeps): HttpHandler {
       deps.admission?.leave();
     }
   };
+  return handler;
 }
 
 async function dispatchHttp(
@@ -735,7 +740,9 @@ async function dispatchHttp(
       // where there is exactly one trusted operator. Elsewhere every agent
       // process runs as the server's OS user and could open it, so it may
       // only report health/discovery; people use a CLI token instead.
-      if (ingress.kind === "internal" && deps.spaces.deployment !== "local-trusted" && path.startsWith("/api/")
+      const reader = ingress.kind === "internal" ? ingress.person : undefined;
+      if (reader && method !== "GET") throw new AuthorizationError("forbidden", "not allowed");
+      if (ingress.kind === "internal" && !reader && deps.spaces.deployment !== "local-trusted" && path.startsWith("/api/")
         && !(method === "GET" && CONTROL_SOCKET_RESTRICTED_ALLOW.has(path))) {
         return json(res, 403, {
           error: "forbidden",
@@ -803,7 +810,9 @@ async function dispatchHttp(
             // A Space-pinned token cannot even learn that another Space exists.
             throw Object.assign(new Error("space not found"), { code: "not-found" });
           }
-          const ctx = principal.kind === "internal-service"
+          const ctx = reader
+            ? deps.spaces.resolver.forUser(reader.userId, reader.spaceId)
+            : principal.kind === "internal-service"
             ? deps.spaces.resolveInternal(explicitSpace)
             : principal.kind === "access-token"
               ? deps.spaces.resolve(principal, { explicit: principal.spaceId ?? explicitSpace })
@@ -1438,7 +1447,8 @@ async function dispatchHttp(
           await revisePermission(m[1]!, m[2]!, typeof b.revise === "string" ? b.revise : "");
           return json(res, 200, { ok: true });
         }
-        await space().sessions.replyPermission(m[1]!, m[2]!, b.reply as "once" | "always" | "reject", scope);
+        await space().sessions.replyPermission(m[1]!, m[2]!, b.reply as "once" | "always" | "reject", scope,
+          { userId: space().ctx.userId, request: requestAsCaller(req) });
         return json(res, 200, { ok: true });
       }
       m = path.match(/^\/api\/sessions\/([^/]+)\/permissions\/([^/]+)\/hold$/);

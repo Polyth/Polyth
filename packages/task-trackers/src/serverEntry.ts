@@ -36,6 +36,7 @@ import {
   reduceTaskLifecycle,
   taskSessionTitle,
 } from "./index.ts";
+import { settingsPage } from "./settingsPage.ts";
 import {
   createTaskTrackerManagement,
   type TaskTrackerManagement,
@@ -942,6 +943,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess([TASK_TRACKERS_PACKAGE_ID]),
     routes,
+    settings: settingsPage,
     onEnable() {
       const registry = host.services.get(
         serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"),

@@ -155,6 +155,9 @@ test("another chat's message into the session shows as work, its key request wai
   assert.equal(live().phase, "working");
   assert.equal(live().running!.input, "Renew the npm token");
   assert.equal(live().running!.sessionId, "s1");
+  assert.match(f.service.keepChange("s1", {
+    action: "set", path: "appearance/theme", value: "dark", projectId: "p", card: { area: "appearance", page: "Appearance", rows: [] },
+  })!, /nobody is here/, "no person is there to press Allow");
 
   f.add("secret/requested", { requestId: "v1", label: "npm token", handle: "NPM_TOKEN" });
   await waitFor(() => live().phase === "needs-you");

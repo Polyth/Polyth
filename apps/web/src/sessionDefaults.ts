@@ -187,8 +187,11 @@ export function setGlobalDefaultModel(defaultModel?: StoredModelRef): void {
   setSessionDefaults({ defaultModel });
 }
 
-export function setSessionDefaults(patch: Partial<SessionDefaults>): void {
-  state = { ...state, ...patch };
+export const setSessionDefaults = (patch: Partial<SessionDefaults>): void => replaceSessionDefaults({ ...state, ...patch });
+
+/** The whole record, as the account has it: a default cleared elsewhere is cleared here. */
+export function replaceSessionDefaults(next: SessionDefaults): void {
+  state = next;
   try { localStorage.setItem(SESSION_DEFAULTS_KEY, JSON.stringify(state)); } catch { /* private mode */ }
   for (const listener of [...listeners]) listener();
 }

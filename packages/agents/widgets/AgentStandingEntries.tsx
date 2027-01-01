@@ -19,7 +19,7 @@ import { AgentBreak } from "./AgentBreak.tsx";
 import { agentName, dropWakeNote, pauseAgent, runAgent } from "./agentActions.ts";
 import { agentAttention, endedBadly, failureTitle, runCause } from "./agentFailure.ts";
 import { AgentFiles } from "./AgentFiles.tsx";
-import { NeedAnswers, NeedWords, useNeeds } from "./AgentNeeds.tsx";
+import { NeedAnswers, needTitle, NeedWords, useNeeds } from "./AgentNeeds.tsx";
 import { RequestView } from "./AgentRequests.tsx";
 import { LetterView } from "./AgentLetter.tsx";
 import { useNotice } from "./agentNotice.ts";
@@ -116,7 +116,7 @@ function ReportEntry({ entry }: StandingEntryProps) {
         </StandingTurn>
       )}
       {needs.map((need, index) => (
-        <StandingTurn key={index} {...(nothingSaid && index === 0 ? turn : { entry, label: need.text })} text={need.text}>
+        <StandingTurn key={index} {...(nothingSaid && index === 0 ? turn : { entry, label: needTitle(need) })} text={need.text}>
           <NeedWords need={need} id={needKey({ runId: run.runId, index })} />
           <NeedAnswers entry={entry} run={run} need={need} index={index} />
         </StandingTurn>

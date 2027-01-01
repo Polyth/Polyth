@@ -1,0 +1,32 @@
+/* A change an agent asks for (SettingsChange.tsx), inside a card: the page, then
+   its settings as rows of one well. What a setting becomes is what counts. */
+.ui-settings-change {
+  display: grid;
+  place-self: stretch;
+  gap: var(--space-1);
+  color: var(--text);
+  font-size: var(--font-body);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* A page is closer to its own settings than to what stands above it. */
+* + .ui-settings-change { margin-block-start: var(--space-1); }
+.ui-settings-change :where(p, dl, dd) { margin: 0; }
+.ui-settings-change > p { display: flex; gap: var(--space-2); color: var(--text-dim); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.ui-settings-change > .ui-settings-change-where { font-weight: 600; }
+/* In the middle of the first line, however large the text. */
+.ui-settings-change > p > :first-child { flex: none; block-size: 1lh; }
+.ui-settings-change > dl { padding-inline: var(--space-3); }
+/* Side by side while both have room, one under another when a value is long. */
+.ui-settings-change > dl > div { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); padding-block: var(--space-2); }
+/* It leads from a name to the value at the far end, so the borderless look keeps it. */
+.ui-settings-change > dl > div + div { box-shadow: inset 0 1px 0 var(--borderless-edge); }
+.ui-settings-change dt { flex: 1 1 auto; color: var(--text-dim); }
+.ui-settings-change dd { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1); font-weight: 550; white-space: pre-wrap; }
+.ui-settings-change dd > span { color: var(--muted); font-weight: 450; }
+.ui-settings-change :is(del, ins) { text-decoration: none; }
+.ui-settings-change del { color: var(--muted); font-weight: 450; }
+.ui-settings-change-to:dir(rtl) { scale: -1 1; }
+/* A colour is seen, not read. */
+.ui-settings-change bdi > i { display: inline-block; inline-size: .8em; block-size: .8em; margin-inline-end: .35em; border-radius: var(--radius-circle); box-shadow: inset 0 0 0 1px var(--hair-strong); }
+.ui-settings-change-risk > .ui-icon { color: var(--amber); }

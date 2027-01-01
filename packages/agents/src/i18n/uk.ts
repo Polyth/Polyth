@@ -689,6 +689,7 @@ export const uk: AgentsMessages = {
   "agents.closingRun": "Занотував, що запам’ятати з розмови",
   "agents.need.done": "Зроблено",
   "agents.need.approveMessageValue": "Так, роби: {need}",
+  "agents.need.changedMessageValue": "Дозволяю, зміну вже зроблено: {need}. Продовжуй те, для чого вона була потрібна.",
   "agents.need.declineMessageValue": "Ні, цього не роби: {need}. Закрий прохання й пошукай інший спосіб, якщо він є.",
   "agents.need.declined": "Відхилено",
   "agents.need.settled": "Вирішено",

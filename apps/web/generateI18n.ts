@@ -137,7 +137,7 @@ export function renderPackageCatalogs(packages: readonly ShellI18nPackage[]): st
     ? ["  never;"]
     : packages.map((pkg, index) =>
       `  | ${messageKeyName(pkg.id)}${index === packages.length - 1 ? ";" : ""}`);
-  const catalogs = packages.map((pkg) => `  ${aliasFor(pkg.id)},`);
+  const catalogs = packages.map((pkg) => `  ${JSON.stringify(pkg.id)}: ${aliasFor(pkg.id)},`);
   return [
     GENERATED_HEADER,
     "// The shell's always-bundled English package catalogs plus the union of",
@@ -149,9 +149,9 @@ export function renderPackageCatalogs(packages: readonly ShellI18nPackage[]): st
     "export type PackageMessageKey =",
     ...union,
     "",
-    "export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [",
+    "export const packageEnCatalogs: Readonly<Record<string, Record<string, string>>> = {",
     ...catalogs,
-    "];",
+    "};",
     "",
   ].join("\n");
 }

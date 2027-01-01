@@ -35,6 +35,7 @@ import {
   listRemoteHarnesses,
   remoteHarnessTargets,
 } from "./harnesses.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export interface SshRuntimeProbe {
   ok: boolean;
@@ -361,6 +362,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let routes: RouteHandler | null = null;
   return {
     remoteAccess: localOnlyRemoteAccess(["ssh"]),
+    settings: settingsPage,
     routes: async (request) => routes ? routes(request) : false,
     onEnable() {
       // The probe stays bound in the composition root so no feature package

@@ -426,25 +426,29 @@ export function managedPluginRoutes(
       return true;
     }
 
+    const setEnabled = async (id: string, enabled: boolean): Promise<void> => {
+      (enabled ? assertSpacePackageEnable : assertSpacePackageDisable)(request, request.space);
+      assertTrustedServerRuntimeMutator(
+        request,
+        Boolean(registry.canonicalManifest(id).runtime?.server),
+      );
+      if (!enabled) invocationLeases.revokePackage(id);
+      request.json(200, await (enabled ? registry.enable(id, storage) : registry.disable(id, storage)));
+    };
+    // The same switch a built-in package has at `PATCH /api/packages/:id`.
+    match = path.match(/^\/api\/plugins\/([^/]+)$/);
+    if (match && method === "PATCH") {
+      const { enabled } = await request.body();
+      if (typeof enabled !== "boolean") fail("invalid-input", "enabled must be a boolean");
+      await setEnabled(decodeURIComponent(match[1]!), enabled === true);
+      return true;
+    }
     match = path.match(/^\/api\/plugins\/([^/]+)\/(reload|enable|disable|update|check-update|update-settings|rollback|grants|rpc)$/);
     if (match && method === "POST") {
       const id = decodeURIComponent(match[1]!);
       const operation = match[2]!;
-      if (operation === "enable") {
-        assertSpacePackageEnable(request, request.space);
-        assertTrustedServerRuntimeMutator(
-          request,
-          Boolean(registry.canonicalManifest(id).runtime?.server),
-        );
-        request.json(200, await registry.enable(id, storage));
-      } else if (operation === "disable") {
-        assertSpacePackageDisable(request, request.space);
-        assertTrustedServerRuntimeMutator(
-          request,
-          Boolean(registry.canonicalManifest(id).runtime?.server),
-        );
-        invocationLeases.revokePackage(id);
-        request.json(200, await registry.disable(id, storage));
+      if (operation === "enable" || operation === "disable") {
+        await setEnabled(id, operation === "enable");
       } else if (operation === "reload") {
         assertDeploymentPackageMutator(request);
         invocationLeases.revokePackage(id);

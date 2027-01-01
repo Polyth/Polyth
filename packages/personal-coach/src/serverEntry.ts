@@ -38,6 +38,7 @@ import { listScheduledTasks, migrateCoachSchedule, type CoachScheduleCleanup } f
 import { coachProjectIdOf } from "./projectScope.ts";
 import { createCoachMatterReminders } from "./matterReminders.ts";
 import { createCoachMatters } from "./matters.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { ownTools } from "./ownTools.ts";
 import { personalCoachAboutRoutes } from "./aboutRoutes.ts";
 import { personalCoachStandingRoutes } from "./book.ts";
@@ -436,6 +437,7 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
   return {
     remoteAccess: localOnlyRemoteAccess(["personal-coach"]),
     routes: async (request) => routes ? routes(request) : false,
+    settings: settingsPage,
     async onEnable() {
       const handlers = [
         personalCoachSessionRoute(host, { coach: service, ensureCapabilities }, launch),

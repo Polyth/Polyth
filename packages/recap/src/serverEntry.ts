@@ -28,6 +28,7 @@ import {
   sanitizeCalloutDraftReply,
 } from "./calloutDraft.ts";
 import { promptRoutes } from "./promptRoutes.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export function recapRoutes(deps: {
   settings: {
@@ -255,6 +256,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess(["recap"]),
     routes: async (rc) => await prompts(rc) || await routes(rc),
+    settings: settingsPage,
     onEnable() {
       turnSubscription?.dispose();
       turnSubscription = host.services.require(SERVER_TURN_COMPLETION_BUS).subscribe(

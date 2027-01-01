@@ -29,6 +29,7 @@ import { isValidTimeZone } from "./schedule.ts";
 import { createPlanStore, type PlanStore, type StoredPlan } from "./store.ts";
 import type { LimitWindowsState, MeterView, ModelOption, SourceView } from "./types.ts";
 import { metersOf, phaseOf, type LimitSource } from "./windows.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const PACKAGE_ID = "limit-windows";
 /** One line in, one word out: the request only has to reach the model. */
@@ -350,6 +351,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: localOnlyRemoteAccess([PACKAGE_ID]),
+    settings: settingsPage,
     routes,
     onEnable() {
       if (available) controller.start();

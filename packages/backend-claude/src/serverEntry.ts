@@ -14,6 +14,7 @@ import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf, 
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, SERVER_TURN_NOTICES, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
+import { settingsPage } from "./settingsPage.ts";
 import { readClaudeAuthReport } from "./authStatus.ts";
 import { claudeAuthFingerprint, createClaudeRuntime, discoverClaudeModels, invalidateClaudeModelCache, CLAUDE_CAPABILITIES, type ClaudeRemoteWorkspace } from "./index.ts";
 import { openRemoteHandsSession } from "./remoteHands.ts";
@@ -580,6 +581,7 @@ export default function registerPackage(host: ServerPackageHost) {
     });
     return {
         remoteAccess: localOnlyRemoteAccess(["backend-claude"]),
+        settings: settingsPage,
         routes: accounts.routes,
         onEnable: accounts.onEnable,
         async onDisable() {

@@ -1,6 +1,6 @@
 import { defineWebPackage, type WebPackageHost } from "@polyth/web-sdk";
 import { MonitoringView } from "./MonitoringView.tsx";
-import { monitoringWords } from "./strings.ts";
+import { monitoringSettingsWords, monitoringWords } from "./strings.ts";
 import "./styles.css";
 import "./widget.css";
 import { MonitoringWidget } from "./MonitoringWidget.tsx";
@@ -60,7 +60,7 @@ export default defineWebPackage((host) => () => {
       presentation: { kind: "workspace", defaultRatio: 0.6, minWidth: 320, preferredMaxWidth: 1100, keepAlive: false, escape: "close" },
     }),
     host.settings.registerPage({
-      id: "monitoring", label: title, group: "Code", icon: "activity", order: 50,
+      id: "monitoring", label: title, group: "Code", icon: "activity", order: 50, words: monitoringSettingsWords,
       component: () => <MonitoringView host={host} presentation="settings" />,
       settingsItems: [{ id: "monitoring.access", pageId: "monitoring", label: t("What agents can read", "Що можуть читати агенти"),
         focusTarget: "monitoring.access", keywords: ["monitoring", "sysadmin", "hosts", "logs", "permissions", "моніторинг", "дозволи"] }],

@@ -27,6 +27,7 @@ import {
   type ToolSilenceState,
 } from "./index.ts";
 import { latestPersonRequest } from "./scopeCheckSources.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export const APPROVAL_DEFAULTS_PATH = "/api/permissions/defaults";
 /** Older clients' "Full access in every chat" switch over the Space level. */
@@ -105,12 +106,14 @@ export function approvalDefaultsRoutes(
           return true;
         }
         // The whole record (Settings autosave): the Space level plus every
-        // own project level; a project of this Space left out inherits.
+        // own project level, plain or as this route answers it; a project of
+        // this Space left out inherits.
         if (!input.projects || typeof input.projects !== "object" || Array.isArray(input.projects)) {
           throw invalid("projects must be an object of project id to level");
         }
         const projects: Record<string, ApprovalLevel> = {};
-        for (const [projectId, level] of Object.entries(input.projects as Record<string, unknown>)) {
+        for (const [projectId, own] of Object.entries(input.projects as Record<string, unknown>)) {
+          const level = own && typeof own === "object" ? (own as { level?: unknown }).level : own;
           if (level === "inherit") continue;
           if (!isApprovalLevel(level)) throw invalid("level must be off, routine, all, or inherit");
           projects[projectId] = level;
@@ -145,9 +148,10 @@ export function approvalDefaultsRoutes(
       if (level !== "inherit" && !isApprovalLevel(level)) throw invalid("level must be off, routine, all, or inherit");
       const expectedRevision = expectedRevisionOf(input);
       requireInstanceOwnerAuthority(request, "Approval defaults can only be changed by the instance owner");
-      if (!await projectsOf(request).get(projectId)) {
-        throw Object.assign(new Error("project not found"), { code: "not-found" });
-      }
+      const project = await projectsOf(request).get(projectId);
+      if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+      // No page shows a private room, so a level of its own would be a hidden one.
+      if (project.parentProjectId) throw invalid("Private chats follow the default level; a chat's own level is set in the chat");
       const state = service.get(spaceId);
       const before = state.projects[projectId]?.level ?? state.level;
       requireChangeAuthority(request, before, level === "inherit" ? state.level : level);
@@ -316,6 +320,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const silenceRoutes = toolSilenceRoutes(toolSilence);
   return {
     remoteAccess: localOnlyRemoteAccess(["permissions"]),
+    settings: settingsPage,
     routes: async (request) => await settingsRoutes(request) || await silenceRoutes(request) || await sessionRoutes(request),
     onEnable() {
       enabled = true;

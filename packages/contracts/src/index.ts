@@ -12,6 +12,11 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [k: s
 export { readErrorDiagnostics, type ErrorDiagnostics } from "./errorDiagnostics.ts";
 import type { SessionFindFilter, SessionFoundFacts } from "./sessionFind.ts";
 export { keepFound, parseSessionFind, sessionFindCursor, sessionFindSummaryQuery, sessionFindText, sessionFoundLine, type ParsedSessionFind, type SessionFindFilter, type SessionFindParse, type SessionFoundFacts } from "./sessionFind.ts";
+import type { RequestAs, SettingsChangeCard } from "./settingsChange.ts";
+export {
+  settingsChangeLines, settingsChangeParts, settingsChangePlace, settingsModelText, settingsValueText,
+  type RequestAs, type SettingsAsk, type SettingsChangeCard, type SettingsChangePart, type SettingsChangeRow, type SettingsRisk,
+} from "./settingsChange.ts";
 export type JsonObject = { [k: string]: JsonValue };
 
 export interface Disposable { dispose(): void | Promise<void> }
@@ -39,6 +44,9 @@ export type RequestIngress =
   | {
       kind: "internal";
       serviceId: string;
+      /** A read done for this person: their role in that Space and nothing
+       *  more. Anything but a `GET` is refused. */
+      person?: { userId: string; spaceId: string };
     };
 
 /** Immutable caller identity for one request. Private keys and raw secrets
@@ -695,6 +703,8 @@ export interface PermissionRequestData {
    *  whole content is at `GET /api/sessions/:id/permissions/:requestId/input`,
    *  and answering `once` holds it (`permission/held`) instead of running it. */
   outgoing?: OutgoingEffect;
+  /** A change to Polyth itself: allowing it makes the change as that person. */
+  change?: SettingsChangeCard;
   /** The request this one answers: a person had asked for another wording. */
   revises?: string;
 }
@@ -2209,6 +2219,12 @@ export interface TurnAdmission {
  *  belongs to. Server-set by the Space-scoped facade. */
 export interface SessionPersonScope {
   userId: string;
+}
+
+/** The person who answers a request. `request` is their own request, when they
+ *  answered over HTTP: what they allow is then done as them. Server-set. */
+export interface AnsweringPerson extends SessionPersonScope {
+  request?: RequestAs;
 }
 
 // ---------------------------------------------------------------- people talking in a session
@@ -4184,7 +4200,7 @@ export interface SessionService {
   debug?(sessionId: string): Promise<SessionDebugDto>;
   /** `person` is the signed-in person answering; a Credential Vault run card
    *  accepts only the turn's own person. */
-  replyPermission(sessionId: string, requestId: string, reply: "once" | "always" | "reject", scope?: "session" | "project", person?: SessionPersonScope): Promise<void>;
+  replyPermission(sessionId: string, requestId: string, reply: "once" | "always" | "reject", scope?: "session" | "project", person?: AnsweringPerson): Promise<void>;
   /** A person's press on an open outgoing request of a matter. `start` begins
    *  the ten seconds (again after `stop` or `cancel`; no change while they
    *  run), `stop` freezes them, `cancel` returns the request to open. The

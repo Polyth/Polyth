@@ -2,7 +2,7 @@
 // finds this by key and may not import the package). It answers with what the
 // HTTP routes of `serverEntry.ts` would let the same person see and do; texts
 // are data, cleared only of control characters, and never logged.
-import type { SpaceContext } from "@polyth/contracts";
+import type { SettingsAsk, SpaceContext } from "@polyth/contracts";
 import { serverServiceKey } from "@polyth/plugins";
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { agentLive, isReport, isScheduledMessage, isUnread, type AgentPhase } from "./agentLive.ts";
@@ -66,7 +66,12 @@ export interface AgentsCompanion {
   stop(space: SpaceContext, id: string): Promise<number>;
   setEnabled(space: SpaceContext, id: string, enabled: boolean): Promise<void>;
   /** Settles one need of a report. `answer` for a decision, `options`/`text` for a question (sent to the agent as the person's message in the SAME wording the web page builds, then marked done), none for a plain need (= done). */
-  settle(space: SpaceContext, id: string, input: { runId: string; index: number; answer?: "yes" | "no"; options?: string[]; text?: string; clientId: string; language?: string }): Promise<void>;
+  settle(
+    space: SpaceContext, id: string,
+    input: { runId: string; index: number; answer?: "yes" | "no"; options?: string[]; text?: string; clientId: string; language?: string },
+    /** Makes a change of Polyth an agent asked for, as the caller. */
+    allow: (change: SettingsAsk) => Promise<unknown>,
+  ): Promise<void>;
   seen(space: SpaceContext, id: string): Promise<void>;
 }
 /** Key: "agents.companion". */
@@ -219,7 +224,7 @@ function needMessage(need: AgentNeed, answer: NeedAnswer | undefined, said: stri
   if (need.kind === "decision") {
     if (!answer || said) throw invalid("a decision takes yes or no");
     return answer === "yes"
-      ? { input: words("agents.need.approveMessageValue", { need: need.text }), shown: words("agents.need.approve") }
+      ? { input: words(need.change ? "agents.need.changedMessageValue" : "agents.need.approveMessageValue", { need: need.text }), shown: words("agents.need.approve") }
       : { input: words("agents.need.declineMessageValue", { need: need.text }), shown: words("agents.need.decline") };
   }
   if (need.kind === "question") {
@@ -311,7 +316,7 @@ export function createAgentsCompanion(deps: AgentsCompanionDeps): AgentsCompanio
       schedule.setEnabled(id, enabled);
     },
 
-    async settle(space, id, input) {
+    async settle(space, id, input, allow) {
       const clientId = requireClientId(input.clientId);
       const { runId, index, answer, options } = input;
       if (typeof runId !== "string" || !runId || runId.length > 200) throw invalid("runId must be a run id");
@@ -331,6 +336,7 @@ export function createAgentsCompanion(deps: AgentsCompanionDeps): AgentsCompanio
       const chosen = options ?? [];
       const picked = [...offered.filter((option) => chosen.includes(option)), ...chosen.filter((option) => !offered.includes(option))].join(", ");
       const message = needMessage(need, answer, text || messageText(picked), wordsIn(input.language));
+      if (need.change && answer === "yes") await allow(need.change);
       schedule.setNeedDone(id, runId, index, true, need.kind === "decision" ? answer : undefined);
       if (!message) return;
       try {

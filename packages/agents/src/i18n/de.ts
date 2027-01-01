@@ -689,6 +689,7 @@ export const de: AgentsMessages = {
   "agents.closingRun": "Hat notiert, was aus der Unterhaltung zu merken ist",
   "agents.need.done": "Erledigt",
   "agents.need.approveMessageValue": "Ja, mach das: {need}",
+  "agents.need.changedMessageValue": "Erlaubt, die Änderung ist schon gemacht: {need}. Mach mit dem weiter, wofür sie nötig war.",
   "agents.need.declineMessageValue": "Nein, mach das nicht: {need}. Schließe die Anfrage und suche einen anderen Weg, falls es einen gibt.",
   "agents.need.declined": "Abgelehnt",
   "agents.need.settled": "Geklärt",

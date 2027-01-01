@@ -5,11 +5,12 @@ import { join, resolve } from "node:path";
 import type { AgentCapabilityContribution, Project, RouteRequest, SpaceContext, SpaceStorage, ToolExecutionContext } from "@polyth/contracts";
 import { createServerServiceRegistry, discoverServerPackages, serverServiceKey, SESSION_PURPOSES, type ServerPackageHost } from "@polyth/plugins";
 import { boundedTail, discoverHostLogs, groupProcesses, journalArgs, journalCommand, localHostLogTail, localLogTail, localMetrics, localProcesses, LOG_BYTES, parseProcStat, parsePressureLine, parseRemoteFile, parseRemoteHostLogs, parseRemoteMetrics, parseRemoteProcesses, parseServices, processLabel, realMounts, REMOTE_METRICS_COMMAND, REMOTE_PROCESSES_COMMAND, remoteFileCommand, serviceCommand } from "../src/collect.ts";
-import { diskPercent, HISTORY_RANGES, worstDisk } from "../src/contracts.ts";
+import { diskPercent, HISTORY_RANGES, worstDisk, type MonitoringOperation, type MonitoringPolicy } from "../src/contracts.ts";
 import { createHistorySampler, historyStore, machineIdOf } from "../src/history.ts";
-import { defaultPolicy, failure, parsePolicy, policyStore } from "../src/policy.ts";
+import { defaultPolicy, failure, parsePolicy, policyStore, requireAgentAccess } from "../src/policy.ts";
 import { createMonitoringService, monitoringRoutes } from "../src/service.ts";
 import registerPackage from "../src/serverEntry.ts";
+import { settingsPage } from "../src/settingsPage.ts";
 
 const fixtures = resolve(import.meta.dirname, "../../../.scratch/monitoring/tests");
 mkdirSync(fixtures, { recursive: true });
@@ -132,6 +133,28 @@ test("agents can inspect policy but cannot probe without operation-specific gran
   assert.deepEqual(f.calls.map((call) => call.id), ["ssh-one"]);
   await assert.rejects(f.service.agentRead({ action: "services" }, context), { code: "forbidden" });
   await assert.rejects(f.service.agentRead({ action: "restart" }, context), { code: "invalid-input" });
+});
+
+test("a refusal names the one call that asks the person for all that is missing", () => {
+  const names = Object.keys(settingsPage.documents![0]!.fields);
+  const asked = (access: Partial<MonitoringPolicy["agentAccess"]>, operation: MonitoringOperation, source?: string) => {
+    const policy = { ...defaultPolicy(), logPaths: ["kernel"], serviceUnits: ["nginx.service"] };
+    try {
+      requireAgentAccess({ ...policy, agentAccess: { ...policy.agentAccess, ...access } }, "m1", operation, source);
+      return "allowed";
+    } catch (error) {
+      const { action, path, value } = JSON.parse(/polyth_settings (\{.*\})\.$/.exec((error as Error).message)![1]!) as Record<string, string>;
+      const given = value!.startsWith("{") ? JSON.parse(value!) as object : undefined;
+      for (const name of given ? Object.keys(given) : [path!.split("/")[2]!]) assert.ok(names.includes(name), `${name} is on the page`);
+      return [action, path, given ?? value];
+    }
+  };
+  assert.deepEqual(asked({}, "metrics"), ["set", "monitoring/m1/metrics", "on"]);
+  assert.deepEqual(asked({}, "logs", "kernel"), ["set", "monitoring/m1/logs", "on"]);
+  assert.deepEqual(asked({}, "logs", "journal"), ["set", "monitoring/m1", { logs: true, logSources: ["kernel", "journal"] }]);
+  assert.deepEqual(asked({ logs: true }, "logs", "journal"), ["add", "monitoring/m1/logSources", "journal"]);
+  assert.equal(asked({ logs: true }, "logs", "kernel"), "allowed");
+  assert.equal(asked({ logs: true }, "logs", "journal:nginx.service"), "allowed");
 });
 
 test("wrong-Space canonical sessions and mismatched projects cannot authorize agents", async (t) => {

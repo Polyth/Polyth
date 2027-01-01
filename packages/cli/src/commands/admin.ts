@@ -100,6 +100,29 @@ export const models: Command = {
   },
 };
 
+export const settings: Command = {
+  name: "settings",
+  summary: "Read or change any setting of Polyth and its packages",
+  usage: "polyth settings [PATH] [-p PROJECT]\n       polyth settings find WORDS\n       polyth settings set|add|remove PATH [VALUE]",
+  details: "Without a PATH it lists the pages.\nExamples:\n  polyth settings appearance\n  polyth settings set appearance/mode dark\n  polyth settings add monitoring/logSources journal",
+  flags: [{ name: "project", short: "p", value: true, description: "Whose project settings (default: the one of this folder)" }],
+  async run(ctx, args) {
+    const client = ctx.client();
+    const [first = ""] = args.positionals;
+    const action = ["find", "set", "add", "remove"].includes(first) ? first : "read";
+    const words = action === "read" ? args.positionals : args.positionals.slice(1);
+    const [path = "", ...value] = action === "find" ? [words.join(" ")] : words;
+    if (action !== "read" && !path) throw new UsageError(`polyth settings ${action} ${action === "find" ? "WORDS" : "PATH"}`);
+    const wanted = str(args, "project");
+    const project = await resolveProject(client, wanted).catch((error: unknown) => { if (wanted) throw error; });
+    const { text } = await client.post<{ text: string }>("/api/settings/tree", {
+      action, path, ...(value.length ? { value: value.join(" ") } : {}), ...(project ? { projectId: project.id } : {}),
+    });
+    if (ctx.o.json) ctx.o.data({ text });
+    else ctx.o.out(text);
+  },
+};
+
 export const api: Command = {
   name: "api",
   summary: "Call any Polyth /api route (prints JSON)",

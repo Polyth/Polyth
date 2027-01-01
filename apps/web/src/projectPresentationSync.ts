@@ -8,10 +8,8 @@ import { mergeRecords3 } from "./presentationMerge.ts";
 import {
   isSharedProjectInterface,
   presentationScopeId,
-  setProjectInterfaceMode,
   SHARED_PRESENTATION_SCOPE,
   subscribeProjectInterfaceMode,
-  type ProjectInterfaceMode,
 } from "./projectInterfaceScope.ts";
 
 /** Presentation state is deliberately separate from client/account settings. */
@@ -566,26 +564,21 @@ export function markSharedProjectPresentationSettled(): void {
   notifySynced();
 }
 
-/** Copy one project's arrangement into the shared record (Settings action, and
- * the first switch to a shared interface). */
+/** Copy one project's arrangement into the shared record. */
 export function copyProjectPresentationToShared(projectId: string): void {
   writeProjectPresentationSettings(SHARED_PRESENTATION_SCOPE, readProjectPresentationSettings(projectId));
   for (const listener of [...sharedListeners]) listener();
   if (isSharedProjectInterface()) publishAll(activeProjectId);
 }
 
-/** Switch between one shared interface and per-project ones. The first switch
- * to shared starts from `sourceProjectId`'s arrangement instead of an empty
- * one; afterwards the shared record is kept, as is every project's own. */
-export function chooseProjectInterface(next: ProjectInterfaceMode, sourceProjectId: string | null): void {
-  if (next === "shared" && sourceProjectId !== null
-    && Object.keys(readProjectPresentationSettings(SHARED_PRESENTATION_SCOPE)).length === 0) {
-    copyProjectPresentationToShared(sourceProjectId);
-  }
-  setProjectInterfaceMode(next);
-}
-
 subscribeProjectInterfaceMode(() => {
+  // The first switch to a shared interface, made here, on another device or by
+  // an agent, starts from the arrangement on screen instead of an empty one;
+  // afterwards the shared record is kept, as is every project's own.
+  if (isSharedProjectInterface() && activeProjectId !== null
+    && Object.keys(readProjectPresentationSettings(SHARED_PRESENTATION_SCOPE)).length === 0) {
+    copyProjectPresentationToShared(activeProjectId);
+  }
   // Every store re-reads the active project's records from the new scope.
   publishAll(activeProjectId);
   notifySynced();

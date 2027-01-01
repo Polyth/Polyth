@@ -3371,7 +3371,12 @@ host.slots.register({
   Identical pending approval subjects share one row with a request count;
   each decision answers every request visible in that row through its own
   canonical request ID. Session, permission, tool, targets, preview and allowed
-  scopes must match. Requests arriving after a click need a new decision;
+  scopes must match. The changes of Polyth's settings a chat asks for are one
+  row too, which lists them by the place they change (`changesByPlace`); one
+  that has just joined it holds **Allow** back for 0.7 s, so a press meant for
+  the others cannot allow it unread. That list is what the person agrees to, so
+  its title counts the settings and its card may stand taller than others, as
+  far as the chat has room. Requests arriving after a click need a new decision;
   a partial failure leaves only unanswered requests available for retry.
   Each request row of that card mounts `session.permission.notes` between its
   scrolling explanation and its decisions (context: `sessionId`, `requestId`,
@@ -7157,7 +7162,9 @@ all of that width, a short one too; the person's own takes at most 85% of it.
   what came of it ("Settled: monthly, from the 5th"), for that day with Undo
   beside it. About something else (`Not resolved:`), or the run failed, and the
   buttons are back. A `Needs you:` request never goes away this way: words do not
-  do the work.
+  do the work. Words make no change of Polyth either (`AgentNeed.change`, drawn as
+  its card): on a yes the agent asks for it again, and Allow there answers the
+  request on the page too. Made by nobody, it waits on, whatever the words were.
 - **What a run in progress waits for.** A permission in the words of what it
   would do, a question with its answers, or the host's own card where a line
   cannot say it whole. What comes of it without an answer is said beside the
@@ -7426,8 +7433,8 @@ project record and other Space members' view are never rewritten, and
 switching back restores every project's own arrangement. Relevance then reads
 every project as General (`projectRelevance.ts`), and `isProjectPresentationSynced`
 waits for the account settings snapshot. The first switch to shared copies the
-active project's records (`chooseProjectInterface`); "Use … layout for all"
-replaces the shared record later. A mode change re-publishes
+active project's records, whoever makes it: this device, another one or an
+agent; "Use … layout for all" replaces the shared record later. A mode change re-publishes
 `PROJECT_PRESENTATION_HYDRATED_EVENT` with every key so stores re-read.
 
 A package may place or unplace the capabilities it registered itself through
@@ -7523,6 +7530,12 @@ keeps its fixed Back, title and Close bar. Desktop keeps its two-pane window.
   (see "Shell" below). A compatibility
   route may set `nav: false` and `redirect: { pageId, target? }` so an older
   page id lands on the canonical page without composing a second surface.
+  `words: (locale) => table` gives the page's own texts when a package keeps
+  them outside the shared catalogs: the card of a change an agent asks for
+  names each setting in them.
+- A page an agent can read and, once the person allows it, change is declared
+  beside its routes: [settings tree](settings-tree.md). The card of such a
+  change is one part, `SettingsChange`, in the chat and on an agent's page.
 - `registerItems([{ id, pageId, label, description, keywords, focusTarget }])`
   adds item-level search rows that deep-link to the page and focus the row
   (the row's element carries `data-settings-item={focusTarget}`).

@@ -6,6 +6,7 @@ import {
 } from "@polyth/web-search/client";
 import {
   WEB_SEARCH_REGIONS,
+  webSearchRegionNames,
   type WebSearchSafeSearch,
   type WebSearchSettings,
 } from "@polyth/web-search/settings";
@@ -24,22 +25,6 @@ import {
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { Badge, Notice } from "../../../apps/web/src/components/ui/index.ts";
 import { webSearchCopy, type WebSearchCopy } from "./copy.ts";
-
-type WebSearchRegion = (typeof WEB_SEARCH_REGIONS)[number];
-
-// Region codes are "<country>-<language>" ("uk" is the United Kingdom). Names
-// come from the browser in the reader's language; the language is added only
-// for countries offered in more than one ("Canada (French)").
-function regionLabel(region: WebSearchRegion, locale: string, worldwide: string): string {
-  if (region === "wt-wt") return worldwide;
-  const [country = "", language = ""] = region.split("-");
-  const display = (type: "region" | "language", code: string) => {
-    try { return new Intl.DisplayNames([locale, "en"], { type }).of(code) ?? code; } catch { return code; }
-  };
-  const name = display("region", country === "uk" ? "GB" : country.toUpperCase());
-  const shared = WEB_SEARCH_REGIONS.filter((value) => value.startsWith(`${country}-`)).length > 1;
-  return shared ? `${name} (${display("language", language)})` : name;
-}
 
 const safeOptions = (copy: WebSearchCopy): Array<[WebSearchSafeSearch, string]> => [
   ["strict", copy.safeStrict],
@@ -115,6 +100,7 @@ function useCanManage(): boolean | null {
 export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }) {
   const locale = host.ui.locale.get();
   const copy = webSearchCopy(locale);
+  const regions = webSearchRegionNames(locale, copy.regionWorldwide);
   currentLocale = () => host.ui.locale.get();
   const doc = useSettingsDocument(webSearchSettingsSpec);
   const snapshot = useSyncExternalStore(subscribeLatest, readLatest, readLatest);
@@ -174,7 +160,7 @@ export default function WebSearchSettingsPage({ host }: { host: WebPackageHost }
             ariaLabel={copy.region}
             value={draft.region}
             disabled={locked}
-            options={WEB_SEARCH_REGIONS.map((region) => ({ value: region, label: regionLabel(region, locale, copy.regionWorldwide) }))}
+            options={WEB_SEARCH_REGIONS.map((region) => ({ value: region, label: regions[region] }))}
             onChange={(value: unknown) => doc.set({ region: String(value) as WebSearchSettings["region"] })}
           />
         </Row>

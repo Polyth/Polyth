@@ -36,6 +36,7 @@ export default defineWebPackage((host) => () => {
       // The settings glyph map has no plain clock; CalendarClock is its clock.
       icon: "schedule",
       component: PeakPricingSettings,
+      words: (locale) => createPeakPricingCopy(locale).settings,
       settingsItems: [
         {
           id: "peak-pricing.chip",

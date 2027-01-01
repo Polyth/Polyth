@@ -146,6 +146,7 @@ export const en = {
   "memory.policy.maxRecords": "Max records",
   "memory.policy.maxBytes": "Max bytes",
   "memory.policy.blockWithoutMemory": "Block when memory is unavailable",
+  "memory.policy.exclusions": "Never remembered",
   "memory.policy.otherProjects": "Other projects",
   "memory.policy.crossAsk": "Ask before searching them",
   "memory.policy.crossAllow": "Search them without asking",

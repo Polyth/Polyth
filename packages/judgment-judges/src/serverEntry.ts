@@ -16,7 +16,7 @@ import { currentRoute, routeAsk, routeDecision, routeOptions } from "./routes.ts
 import {
   completedTurns, currentTurnEvidence, isKeepAlive, latestTurnEvidence, mirroredRequestOpen, permissionEvidence, type TurnEvidence,
 } from "./evidence.ts";
-import { createJudge, deleteJudge, neverSaved, noteOutcome, readJudges, reserveCall, seedStarters, updateJudge, usageToday } from "./store.ts";
+import { createJudge, deleteJudge, judgeInput, neverSaved, noteOutcome, readJudges, reserveCall, seedStarters, updateJudge, usageToday } from "./store.ts";
 import { STARTERS } from "./starters.ts";
 import { en, type JudgmentJudgesMessageKey } from "./i18n/en.ts";
 import { judgmentJudgesLocales } from "./i18n/index.ts";
@@ -25,6 +25,7 @@ import {
   validateJudgeInput, type AssessmentAction, type AssessmentData, type BacktestRow, type JudgeDefinition, type JudgeRoutesSnapshot, type JudgesSnapshot,
   type BuiltinJudgeState, type JudgeTrigger, type RequestCheckData, type RequestVerdictData, type RequestVerdictKind,
 } from "./types.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 /** The built-in judges, in the order the Judges page lists them. */
 const BUILTIN_IDS = [...BUILTIN_USES, KEEP_WARM, QUIET_COMMAND].map((use) => use.id);
@@ -466,6 +467,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: localOnlyRemoteAccess(["judges"]),
+    settings: settingsPage,
     async routes(rc) {
       if (rc.path !== "/api/judges" && !rc.path.startsWith("/api/judges/")) return false;
       const space = rc.space, projectId = rc.url.searchParams.get("projectId") ?? "";
@@ -502,8 +504,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (match[2]) return false;
       if (rc.method === "PUT") {
         const body = await bodyOf(rc);
-        await checkJudge(space, body.judge);
-        updateJudge(judgesFile(space), body.revision, id, body.judge, Date.now(), owner(space));
+        // A judge may come back as it was read.
+        const judge = judgeInput(Object(body.judge));
+        await checkJudge(space, judge);
+        updateJudge(judgesFile(space), body.revision, id, judge, Date.now(), owner(space));
         rc.json(200, await snapshot(space, projectId)); return true;
       }
       if (rc.method === "DELETE") {

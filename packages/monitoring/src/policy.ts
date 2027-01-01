@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { atomicWriteSync } from "@polyth/plugins";
+import { askForSetting, atomicWriteSync } from "@polyth/plugins";
 import type { SpaceStorage } from "@polyth/contracts";
 import { DEFAULT_REPEAT_MINUTES, HOST_SIGNALS, type EndpointCheck, type HostSignal, type IncidentRules, type MonitoringOperation, type MonitoringPolicy, type MonitoringWatch } from "./contracts.ts";
 import { parseEndpoints } from "./endpoints.ts";
@@ -189,6 +189,18 @@ export function policyStore(storage: SpaceStorage) {
   };
 }
 
-export function requireAgentAccess(policy: MonitoringPolicy, operation: MonitoringOperation): void {
-  if (!policy.agentAccess[operation]) throw failure("forbidden", `Agent ${operation} access is disabled by Monitoring policy`);
+/** Whether the policy names this log; a service unit's journal comes with the unit. */
+export const approvedLog = (policy: MonitoringPolicy, source: string): boolean => policy.logPaths.includes(source)
+  || (source.startsWith("journal:") && policy.serviceUnits.includes(source.slice("journal:".length)));
+
+/** Refuses an agent what the machine's policy does not allow, and names the
+ *  call that asks the person for it: both settings at once for a log. */
+export function requireAgentAccess(policy: MonitoringPolicy, machine: string, operation: MonitoringOperation, source?: string): void {
+  const path = `monitoring/${machine}`;
+  const missing = operation === "logs" && source !== undefined && !approvedLog(policy, source);
+  if (!policy.agentAccess[operation]) {
+    throw failure("forbidden", `Agent ${operation} access is disabled by Monitoring policy. ${missing
+      ? askForSetting(path, { logs: true, logSources: [...policy.logPaths, source] }) : askForSetting(`${path}/${operation}`, "on")}`);
+  }
+  if (missing) throw failure("forbidden", `Log source is not approved. ${askForSetting(`${path}/logSources`, source, "add")}`);
 }

@@ -93,9 +93,7 @@ async function handle(message, signal) {
     if (!capabilityIds.has(name)) await handle({ jsonrpc: "2.0", method: "tools/list" }, signal);
     // OpenCode puts the native session correlation in _meta, outside model arguments.
     const meta = message.params?._meta;
-    const runtimeSessionId = typeof meta?.sessionID === "string"
-      ? meta.sessionID
-      : typeof meta?.sessionId === "string" ? meta.sessionId : undefined;
+    const runtimeSessionId = [meta?.["ai.opencode/sessionID"], meta?.sessionID, meta?.sessionId].find((id) => typeof id === "string");
     const result = await call("POST", {
       id: capabilityIds.get(name) ?? name,
       arguments: message.params?.arguments ?? {},

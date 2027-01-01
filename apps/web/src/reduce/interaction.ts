@@ -2,6 +2,7 @@
 import type {
   JsonObject,
   SessionEvent,
+  SettingsChangeCard,
 } from "@polyth/contracts";
 import { foldPermissionHold } from "@polyth/session/permission-hold";
 import type { ReduceContext } from "./context.ts";
@@ -49,6 +50,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
               ...(scopeCheck ? { scopeCheck } : {}),
             }
           : undefined;
+        const change = obj(d, "change") as SettingsChangeCard | undefined;
         const scopes = strArr(d, "allowedScopes").filter(
           (s): s is "once" | "session" | "project" => s === "once" || s === "session" || s === "project",
         );
@@ -62,6 +64,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
           time: ev.time,
           ...(ev.producerPlugin === "composer-shell" || d.manual === true ? { manual: true } : {}),
           ...(preview ? { preview } : {}),
+          ...(change ? { change } : {}),
           ...(scopes.length > 0 ? { allowedScopes: scopes } : {}),
           ...(obj(d, "outgoing") ? { outgoing: { undo: str(obj(d, "outgoing")!, "undo") === "later" ? "later" as const : "none" as const } } : {}),
           ...(str(d, "sourceSessionId") ? { sourceSessionId: str(d, "sourceSessionId") } : {}),

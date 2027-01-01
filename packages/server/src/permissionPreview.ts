@@ -1,7 +1,7 @@
 // Server-side permission previews. Generated with secret redaction
 // BEFORE the permission/requested event is appended, so nothing sensitive
 // ever reaches the durable log or the UI.
-import type { JsonObject, PermissionPreview, PermissionScope } from "@polyth/contracts";
+import { settingsChangeLines, settingsChangePlace, type JsonObject, type PermissionPreview, type PermissionScope, type SettingsChangeCard } from "@polyth/contracts";
 import { assessPermissionRisk } from "@polyth/permissions";
 
 export const PERMISSION_ALLOWED_SCOPES: PermissionScope[] = ["once", "session", "project"];
@@ -70,3 +70,10 @@ export function buildPermissionPreview(input: {
   );
   return { title: clip(redactPreviewText(title)), lines, risk, ...(reasons.length ? { reasons } : {}) };
 }
+
+/** The same for a change to Polyth itself: every setting it touches, for a
+ *  surface that lists lines instead of drawing the card. */
+export const settingsChangePreview = (card: SettingsChangeCard): PermissionPreview => ({
+  title: clip(`Change in Polyth: ${settingsChangePlace(card)}`),
+  lines: settingsChangeLines(card).map((line) => clip(redactPreviewText(line))),
+});

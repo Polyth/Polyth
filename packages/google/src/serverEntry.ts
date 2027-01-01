@@ -11,6 +11,7 @@ import { createGoogleConnector, GOOGLE_PACKAGE_ID, type GoogleConnector } from "
 import { createGoogleCalendarSource } from "./calendarSource.ts";
 import { createOAuthFlows, type OAuthFlows } from "./oauth.ts";
 import { googleRoutes } from "./routes.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { createGoogleTools } from "./tools.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
@@ -32,6 +33,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     // OAuth secrets and account administration never leave the trusted ingress.
     remoteAccess: localOnlyRemoteAccess([GOOGLE_PACKAGE_ID]),
+    settings: settingsPage,
     routes: async (rc) => routes ? routes(rc) : false,
     async onEnable() {
       if (connector) return;

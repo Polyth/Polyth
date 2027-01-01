@@ -144,6 +144,7 @@ export const ptBR: MemoryMessages = {
   "memory.policy.maxRecords": "Máx. de registros",
   "memory.policy.maxBytes": "Máx. de bytes",
   "memory.policy.blockWithoutMemory": "Bloquear quando a memória estiver indisponível",
+  "memory.policy.exclusions": "Nunca lembrar",
   "memory.policy.otherProjects": "Outros projetos",
   "memory.policy.crossAsk": "Perguntar antes de buscar neles",
   "memory.policy.crossAllow": "Buscar neles sem perguntar",

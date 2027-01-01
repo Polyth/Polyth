@@ -10,8 +10,8 @@ export function record(value: unknown): value is Record<string, unknown> {
 }
 export const safeId = (value: unknown): value is string => typeof value === "string"
   && /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(value) && !["__proto__", "prototype", "constructor"].includes(value);
-/** Correlation ids are opaque host ids (UUIDs may start with a digit). */
-const correlationId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
+/** Opaque host ids, such as a project's (UUIDs may start with a digit). */
+export const hostId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
 
 /** Reject lossy JSON (including getters/toJSON), cycles and excessive traversal before serialization. */
 export function boundedJson(value: unknown, maxBytes: number): string {
@@ -54,7 +54,7 @@ export function validateRequest<Q extends JudgmentQuestionMap>(request: Judgment
     .some(([key, value]) => !["maxCalls", "maxInputBytes", "maxWallClockMs"].includes(key)
       || !Number.isSafeInteger(value) || (value as number) < 0))) bad();
   if (request.metadata !== undefined && (!record(request.metadata) || Object.entries(request.metadata)
-    .some(([key, value]) => !["projectId", "sessionId", "turnId", "workflowId", "agentId"].includes(key) || !correlationId(value)))) bad();
+    .some(([key, value]) => !["projectId", "sessionId", "turnId", "workflowId", "agentId"].includes(key) || !hostId(value)))) bad();
   const entries = Object.entries(request.questions);
   if (!entries.length || entries.length > limits.maxQuestionsPerCall) bad();
   for (const [id, q] of entries) {

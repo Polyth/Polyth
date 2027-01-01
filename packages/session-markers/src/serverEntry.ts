@@ -4,6 +4,7 @@ import { serverServiceKey, type ServerPackage, type ServerPackageHost } from "@p
 import { createSessionMarkersTool, sessionMarkersSkill } from "./agentTool.ts";
 import { invalidInput, SESSION_MARKERS_PACKAGE_ID, type MarkerAddition } from "./markers.ts";
 import { createSessionMarkersService } from "./service.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export const SESSION_MARKERS_PATH = "/api/session-markers";
 const APPLY_PATH = `${SESSION_MARKERS_PATH}/apply`;
@@ -112,6 +113,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: SESSION_MARKERS_REMOTE_ACCESS,
     routes,
+    settings: settingsPage,
     onEnable() {
       const registry = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       if (registry && capabilities.length === 0) {

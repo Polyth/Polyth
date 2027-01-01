@@ -706,10 +706,12 @@ test("a parent's mirrored subagent request keeps its source and shows its delega
 });
 
 test("permission requested → resolved (and questions close when answered or expired)", () => {
+  const change = { area: "appearance", page: "Appearance", rows: [{ title: "Color mode", before: "system", after: "dark" }] };
   const m = buildModel([
-    ev("permission/requested", { requestId: "r1", permission: "bash", patterns: ["ls *"], tool: "bash" }),
+    ev("permission/requested", { requestId: "r1", permission: "bash", patterns: ["ls *"], tool: "bash", change }),
     ev("question/asked", { requestId: "q1", questions: [{ question: "Continue?" }] }),
   ]);
+  assert.deepEqual(m.permissions[0]?.change, change);
   assert.equal(m.permissions.length, 1);
   assert.equal(m.permissions[0]?.status, "pending");
   assert.equal(m.permissions[0]?.sessionId, "s1");

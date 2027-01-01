@@ -33,6 +33,7 @@ import {
 } from "./index.ts";
 import { SECURE_SAFE_PACKAGE_ID, secureSafeSkill } from "./agentSkill.ts";
 import { createCredentialVaultListAgentTool, createCredentialVaultRequestAgentTool, createCredentialVaultRunAgentTool } from "./agentTool.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const kind = (value: unknown): SecureSafeKind => {
   if (value === "env" || value === "token" || value === "password") return value;
@@ -308,6 +309,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let capabilityRegistrations: Disposable[] | undefined;
   return {
     remoteAccess: localOnlyRemoteAccess(["secure-safe"]),
+    settings: settingsPage,
     routes,
     onEnable() {
       if (capabilityRegistrations) return;

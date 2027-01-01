@@ -381,8 +381,13 @@ function companions() {
       "agents.companion": {
         list: note("list", [agent]),
         page: async (ctx: SpaceContext, id: string, opts: object) => { said.push(["page", ctx.userId, id, opts]); return id === "ag1" ? { agent, feed, older: false, queued: [{ id: "m1", text: "later" }] } : undefined; },
-        say: note("say"), stop: note("stop", 1), setEnabled: note("setEnabled"), settle: note("settle"), seen: note("seen"),
+        say: note("say"), stop: note("stop", 1), setEnabled: note("setEnabled"), seen: note("seen"),
+        settle: async (ctx: SpaceContext, id: string, input: { answer?: string }, allow: (change: unknown) => Promise<unknown>) => {
+          said.push(["settle", ctx.userId, id, input]);
+          if (input.answer) await allow("what it asked for");
+        },
       },
+      "server.settings-tree": { allow: async (rc: { space: SpaceContext }, change: unknown) => { said.push(["allow", rc.space.userId, change]); } },
       "personal-coach.companion": {
         glance: note("glance", day), say: note("coachSay", { sessionId: "coach1" }), act: note("act", { status: "done", message: "Noted" }), mark: note("mark"),
       },
@@ -450,7 +455,7 @@ test("an agent's page and what the person tells it", async () => {
   await call("POST", "/api/watch/agents/ag1/seen");
   assert.deepEqual(said, [
     ["say", "usr_a", "ag1", { text: "go on", clientId: key }], ["say", "usr_a", "ag1", { clientId: key }], ["stop", "usr_a", "ag1"], ["setEnabled", "usr_a", "ag1", false],
-    ["settle", "usr_a", "ag1", { runId: "r1", index: 0, clientId: key, answer: "yes" }],
+    ["settle", "usr_a", "ag1", { runId: "r1", index: 0, clientId: key, answer: "yes" }], ["allow", "usr_a", "what it asked for"],
     ["settle", "usr_a", "ag1", { runId: "r1", index: 1, clientId: key, options: ["A"], text: "and more" }], ["seen", "usr_a", "ag1"],
   ]);
   for (const [path, body] of [["say", { text: "x" }], ["enabled", { on: "yes" }], ["settle", { runId: "r1", index: -1, key }], ["settle", { runId: "r1", index: 0, answer: "maybe", key }]] as const) {

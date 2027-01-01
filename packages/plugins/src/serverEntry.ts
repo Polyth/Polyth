@@ -22,6 +22,7 @@ import type { RepositoryArchiveDownloader } from "./installSources.ts";
 import type { AgentCapabilityContributionRegistry } from "@polyth/contracts";
 import { createPackagesSkill } from "./agentSkill.ts";
 import { createPackagesAgentTool } from "./agentTool.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export { managedPluginRoutes } from "./managedPluginRoutes.ts";
 export { opencodePluginRoutes } from "./opencodePluginRoutes.ts";
@@ -91,6 +92,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: localOnlyRemoteAccess(["plugins"]),
+    settings: settingsPage,
     routes: async (request) => routes
       ? withInstallAuthority(Boolean(request.principal) && hasInstanceOwnerAuthority(request), () => routes!(request))
       : false,

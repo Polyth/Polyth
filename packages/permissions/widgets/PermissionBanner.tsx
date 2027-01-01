@@ -3,7 +3,7 @@ import type { UiSlot } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import type { PendingPermission } from "../../../apps/web/src/reduce.ts";
 import { Icon } from "../../../apps/web/src/icons.tsx";
-import { Button, GlassDock, Separator } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, GlassDock, Separator, SettingsChange, settingsChangeTitle } from "../../../apps/web/src/components/ui/index.ts";
 import { highlight } from "../../../apps/web/src/highlight.ts";
 import { tr, type TranslationKey } from "../../../apps/web/src/i18n/index.ts";
 import { guardedAutoApproveAllowed, guardedMayAllow, useGuardrails } from "../../../apps/web/src/guardrails.ts";
@@ -12,7 +12,7 @@ import { useStore } from "../../../apps/web/src/store.ts";
 import {
   admitAnswerLater, answerLaterKey, deferAnswerLater, isDeferred, takeAnswerLaterFocus, useAnswerLaterVersion,
 } from "@polyth/web-sdk/answer-later";
-import { groupPermissions } from "./groupPermissions.ts";
+import { changesByPlace, groupPermissions } from "./groupPermissions.ts";
 import { confirmFullAccess } from "./fullAccess.ts";
 import { outsideTaskLabel, permissionBlastRadius, riskReasonLabels, sessionWorkspaceRoots, type Translate } from "./blastRadius.ts";
 
@@ -396,6 +396,8 @@ function useScrollEdges() {
 }
 
 const POLICY_SETTLE_MS = 1500;
+/** How long what has just joined a card stands there before a press may allow it. */
+const UNREAD_MS = 700;
 
 /** Send one call per request together; report the ones that failed. */
 async function failedRequests(
@@ -459,8 +461,9 @@ function PermissionRow({ requests, Slot, onLater }: {
   const p = pending[0] ?? requests[0]!;
   const browser = isBrowserRequest(p);
   const isCommand = !browser && isCommandRequest(p);
-  const isMcp = !browser && !isCommand && isMcpRequest(p);
-  const title = requestTitle(p, browser);
+  const isMcp = !browser && !isCommand && !p.change && isMcpRequest(p);
+  const changed = changesByPlace(pending);
+  const title = p.change ? settingsChangeTitle(changed) : requestTitle(p, browser);
   const lines = p.preview !== undefined && p.preview.lines.length > 0 ? p.preview.lines : p.patterns;
   // Auto-Approve never answers a high-risk request, so offering it here would
   // not resolve this card. The person allows or denies it, or opts into Full
@@ -481,6 +484,14 @@ function PermissionRow({ requests, Slot, onLater }: {
   // answers it. Delegating also needs the right to approve.
   const delegated = pending.every((request) => request.delegated || handedOver.has(request.requestId));
   const mayDelegate = mayAllow && origin.delegable && !p.manual;
+  // One press allows every change on the card. One that has just joined them
+  // was not read yet: a press meant for the others must not allow it.
+  const changes = p.change ? requests.length : 0;
+  const [read, setRead] = useState(changes);
+  useEffect(() => {
+    const timer = setTimeout(() => setRead(changes), UNREAD_MS);
+    return () => clearTimeout(timer);
+  }, [changes]);
 
   // A mirrored card belongs to the subagent: only its policy answers it.
   const policySessionId = p.sourceSessionId ?? p.sessionId;
@@ -609,7 +620,7 @@ function PermissionRow({ requests, Slot, onLater }: {
           )}
           {/* The MCP preview already names the server and tool. */}
           {title && !mcpDetails && <strong className="permission-request-title">{title}</strong>}
-          {pending.length > 1 && <span className="permission-request-count">{tr("permissionbanner.requestCount", { count: pending.length })}</span>}
+          {pending.length > 1 && !p.change && <span className="permission-request-count">{tr("permissionbanner.requestCount", { count: pending.length })}</span>}
           {browser && (
             <p className="permission-browser-capabilities">
               {tr("permissionbanner.browserActionCapabilities")}
@@ -647,7 +658,12 @@ function PermissionRow({ requests, Slot, onLater }: {
               )}
             </div>
           )}
-          {lines.length > 0 && (
+          {p.change ? (
+            <>
+              {[...new Set(pending.flatMap(({ change }) => change?.why ?? []))].map((why) => <p key={why} className="permission-why" dir="auto">{why}</p>)}
+              {changed.map((card, index) => <SettingsChange key={index} card={card} />)}
+            </>
+          ) : lines.length > 0 && (
             isCommand ? (
               <CommandPreview lines={lines} />
             ) : isMcp && mcpDetails ? (
@@ -683,7 +699,7 @@ function PermissionRow({ requests, Slot, onLater }: {
         {!held && <Button size="sm" variant="danger" className="permission-deny" aria-label={tr("permissionbanner.deny")} busy={busy === "reject"} disabled={busy !== null} onClick={() => void reply("reject")}>
           <ResponsiveLabel full={tr("permissionbanner.deny")} short={tr("permissionbanner.denyShort")} />
         </Button>}
-        {mayAllow && (!held || held.until === null) && <Button size="sm" variant="primary" className="permission-allow" aria-label={tr("permissionbanner.allowOnce")} busy={busy === "once"} disabled={busy !== null} onClick={() => void reply("once")}>
+        {mayAllow && (!held || held.until === null) && <Button size="sm" variant="primary" className="permission-allow" aria-label={tr("permissionbanner.allowOnce")} busy={busy === "once"} disabled={busy !== null || changes > read} onClick={() => void reply("once")}>
           <ResponsiveLabel full={tr("permissionbanner.allowOnce")} short={tr("permissionbanner.once")} />
         </Button>}
         {mayDelegate && (!delegated || error !== null) && (

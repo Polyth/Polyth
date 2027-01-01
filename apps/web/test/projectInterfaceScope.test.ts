@@ -103,7 +103,8 @@ test("switching to shared starts from the current project and never rewrites pro
   let sharedChanges = 0;
   const off = sync.sharedProjectPresentationPreference.subscribe(() => { sharedChanges += 1; });
   try {
-    sync.chooseProjectInterface("shared", "alpha");
+    // The account says so, as when another device or an agent changed it.
+    scope.projectInterfacePreference.write({ mode: "shared" });
     assert.equal(scope.getProjectInterfaceMode(), "shared");
     assert.deepEqual(sync.sharedProjectPresentationPreference.read(), project);
     assert.ok(hydrated.some((detail) => (detail as { keys: string[] }).keys.includes("capabilityLayout")),
@@ -124,8 +125,8 @@ test("switching to shared starts from the current project and never rewrites pro
     assert.equal(sync.isProjectPresentationSynced("alpha"), true);
 
     // Coming back keeps the shared arrangement for next time.
-    sync.chooseProjectInterface("per-project", "alpha");
-    sync.chooseProjectInterface("shared", "alpha");
+    scope.setProjectInterfaceMode("per-project");
+    scope.setProjectInterfaceMode("shared");
     assert.deepEqual(sync.sharedProjectPresentationPreference.read(), { capabilityLayout: { version: 1, placements: {} } });
 
     // A remote shared snapshot replaces the local copy.

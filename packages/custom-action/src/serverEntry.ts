@@ -9,6 +9,7 @@ import { createActionStore } from "./actionStore.ts";
 import { createRunManager, type RunManager, type RunTerminals, type StartChatInput } from "./runManager.ts";
 import { runningActionsContributor } from "./turnContext.ts";
 import { CUSTOM_ACTION_REMOTE_ACCESS, customActionRoutes } from "./routes.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 /** Create the hand-off chat in the run's project and send its first message.
  *  A chat launched from a session reuses that session's plain worktree, so the
@@ -45,6 +46,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const log = (message: string) => console.warn(message);
   return {
     remoteAccess: CUSTOM_ACTION_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: async (request) => runtime ? runtime.routes(request) : false,
     onEnable() {
       if (runtime) return;

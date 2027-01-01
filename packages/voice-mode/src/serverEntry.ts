@@ -11,6 +11,7 @@
 // /api/voice-mode stays default-deny.
 import { TURN_CONTEXT, localOnlyRemoteAccess, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { BRIEF_PATH, briefRoutes } from "./briefRoutes.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { CORRECTION_MAX_OUTPUT_TOKENS, CORRECTION_PATH, CORRECTION_TIMEOUT_MS, correctionRoutes } from "./correctionRoutes.ts";
 import { VOICE_LIVE_PATH, createVoiceLive, type VoiceLive } from "./liveRoutes.ts";
 import {
@@ -69,6 +70,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     };
   return {
     remoteAccess: VOICE_MODE_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: async (request) => (live && await live.routes(request))
       || (corrections && await corrections(request))
       || (briefs && await briefs(request))

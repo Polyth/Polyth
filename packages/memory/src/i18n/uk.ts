@@ -144,6 +144,7 @@ export const uk: MemoryMessages = {
   "memory.policy.maxRecords": "Максимум записів",
   "memory.policy.maxBytes": "Максимум байтів",
   "memory.policy.blockWithoutMemory": "Блокувати, коли пам’ять недоступна",
+  "memory.policy.exclusions": "Ніколи не запам’ятовувати",
   "memory.policy.otherProjects": "Інші проєкти",
   "memory.policy.crossAsk": "Питати, перш ніж шукати в них",
   "memory.policy.crossAllow": "Шукати в них без запитання",

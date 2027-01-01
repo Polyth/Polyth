@@ -4,7 +4,7 @@ import { exitCodeFor, PolythError } from "./client.ts";
 import { createContext, type Command } from "./context.ts";
 import { createOutput, style, type Output } from "./output.ts";
 import { login, logout, target, whoami } from "./commands/auth.ts";
-import { api, models, open, projects, server, status } from "./commands/admin.ts";
+import { api, models, open, projects, server, settings, status } from "./commands/admin.ts";
 import { service } from "./commands/service.ts";
 import { update } from "./commands/update.ts";
 import { events, on, requests } from "./commands/automation.ts";
@@ -34,7 +34,7 @@ export const GLOBAL_FLAGS: FlagSpec[] = [
 const GROUPS: Array<[string, Command[]]> = [
   ["Sessions", [sessions, show, log, newSession, send, chat, stop, wait, queue, fork, archive, restore, remove]],
   ["Automation", [events, on, requests]],
-  ["Polyth", [status, projects, models, open, api]],
+  ["Polyth", [status, projects, models, settings, open, api]],
   ["Connection", [login, logout, whoami, target]],
   ["This machine", [server, service, update]],
 ];

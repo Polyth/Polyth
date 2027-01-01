@@ -198,6 +198,15 @@ test("workstation: disabling and removing a package that is already present keep
     await withEdition("workstation", () => withoutNetwork(async () => {
       await post(routes, "/api/plugins/com-example-edition/disable", {});
       assert.equal(registry.isEnabled("com-example-edition", storage), false);
+      // The switch itself, as the settings pages of agents use it.
+      const turn = (enabled: unknown) => call(routes, "PATCH", "/api/plugins/com-example-edition", { enabled });
+      await assert.rejects(turn(true), /require permission approval/, "its permissions are approved on its own page");
+      await registry.grant("com-example-edition", ["ui.render"], storage, "user-1");
+      await turn(true);
+      assert.equal(registry.isEnabled("com-example-edition", storage), true);
+      await assert.rejects(turn("off"), { code: "invalid-input" });
+      await turn(false);
+      assert.equal(registry.isEnabled("com-example-edition", storage), false);
       await call(routes, "DELETE", "/api/plugins/com-example-edition", {});
       assert.equal(registry.list(storage).length, 0);
     }));

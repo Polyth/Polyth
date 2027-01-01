@@ -144,6 +144,7 @@ export const bg: MemoryMessages = {
   "memory.policy.maxRecords": "Макс. записи",
   "memory.policy.maxBytes": "Макс. байтове",
   "memory.policy.blockWithoutMemory": "Блокиране, когато паметта е недостъпна",
+  "memory.policy.exclusions": "Никога да не се запомня",
   "memory.policy.otherProjects": "Други проекти",
   "memory.policy.crossAsk": "Питане преди търсене в тях",
   "memory.policy.crossAllow": "Търсене без питане",

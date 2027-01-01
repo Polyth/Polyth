@@ -10,6 +10,7 @@ import {
 import { createTodoAgentTool, todoSkill } from "./agentTool.ts";
 import { TODOS_PACKAGE_ID, todoRuleSection } from "./rule.ts";
 import { createTodoRuleSettingsStore } from "./settingsStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export const TODO_RULE_SETTINGS_PATH = "/api/todos/rule";
 
@@ -76,6 +77,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess([TODOS_PACKAGE_ID]),
     routes,
+    settings: settingsPage,
     async onEnable() {
       const registry = host.services.get(
         serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"),

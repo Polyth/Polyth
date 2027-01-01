@@ -12,9 +12,11 @@ import {
   type HarnessRegistry,
   type JsonObject,
   type RouteHandler,
+  type RouteRequest,
   type SessionEvent,
   type SessionProjection,
   type SessionService,
+  type SettingsAsk,
   type SpaceContext,
 } from "@polyth/contracts";
 import { sessionCacheFacts } from "@polyth/usage/session-cache";
@@ -31,11 +33,13 @@ import {
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
   SERVER_PERSON_NAME,
+  SERVER_SETTINGS_TREE,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   AGENT_EVENT_SOURCES,
   PACKAGE_GUIDES,
   TURN_CONTEXT,
+  UNATTENDED_SETTINGS_ASKS,
   type TurnContextInput,
   type AgentEventSourceDescriptor,
   systemAppendSessionEvent,
@@ -146,6 +150,7 @@ import {
   TOPIC_TIMEOUT_MS,
   topicPrompt,
 } from "./agentTopic.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const cadenceOf = (raw: unknown): ScheduleCadence | undefined => {
   const cadence = raw as Record<string, unknown> | undefined;
@@ -629,6 +634,9 @@ export function scheduleRoutes(deps: {
   /** The owner's side of agent memory, the agent's conversations and how many
    *  runs each had. Without them the memory routes are unavailable. */
   memory?: AgentMemoryOwner;
+  /** Makes a change of Polyth an agent asked for, as the caller who allows it.
+   *  Absent only where no agent can have asked for one. */
+  allowChange?: (rc: RouteRequest, change: SettingsAsk) => Promise<unknown>;
   cells?: (task: ScheduleTask) => CellStore;
   sessionRuns?: (task: ScheduleTask, sessionId: string) => number;
 }): RouteHandler {
@@ -1157,7 +1165,11 @@ export function scheduleRoutes(deps: {
         json(400, { error: "invalid-input", message: "answer must be yes or no" });
         return true;
       }
-      json(200, await view(deps.schedule.setNeedDone(task.id, needMatch[2]!, Number(needMatch[3]), input.done, input.done ? answer : undefined)));
+      const [runId, index] = [needMatch[2]!, Number(needMatch[3])];
+      const need = task.history?.find((run) => run.runId === runId)?.needs?.[index];
+      // The change comes first: what refuses it leaves the request open.
+      if (input.done && answer === "yes" && need?.change && !need.done) await deps.allowChange!(rc, need.change);
+      json(200, await view(deps.schedule.setNeedDone(task.id, runId, index, input.done, input.done ? answer : undefined)));
       return true;
     }
 
@@ -2393,6 +2405,11 @@ export default function registerPackage(
     },
   });
   host.services.provide(AGENTS_SERVICE, facade);
+  // Before agents are first turned on, no session is a run of theirs.
+  host.services.provide(UNATTENDED_SETTINGS_ASKS, {
+    keep: (sessionId, ask) => schedule?.keepChange(sessionId, ask),
+    made: (sessionId, ask) => schedule?.changeMade(sessionId, ask),
+  });
   host.services.provide(AGENTS_COMPANION, createAgentsCompanion({
     schedule: facade,
     projects: (space) => host.forSpace(space).projects,
@@ -2720,6 +2737,7 @@ export default function registerPackage(
   };
   return {
     remoteAccess: localOnlyRemoteAccess(["schedule", "agent-standing"]),
+    settings: settingsPage,
     routes: async (request) => {
       if (standing && await standing(request)) return true;
       return routes ? routes(request) : false;
@@ -2763,6 +2781,7 @@ export default function registerPackage(
         threadSession: threadSessionOf,
         forget: (task, sessionId, options) => librarianOf(task).forget(task, sessionId, options),
         memory: agentMemory,
+        allowChange: async (rc, change) => host.services.get(SERVER_SETTINGS_TREE)!.allow(rc, change),
         cells: (task) => librarianEntry(task).cells,
         sessionRuns: (task, sessionId) => sessionRuns(task, sessionId).runs.length,
       });

@@ -689,6 +689,7 @@ export const fr: AgentsMessages = {
   "agents.closingRun": "A noté ce qu’il faut retenir de la conversation",
   "agents.need.done": "Fait",
   "agents.need.approveMessageValue": "Oui, vas-y : {need}",
+  "agents.need.changedMessageValue": "Autorisé, la modification est déjà faite : {need}. Continue ce pour quoi il la fallait.",
   "agents.need.declineMessageValue": "Non, ne fais pas ceci : {need}. Clos la demande et cherche une autre solution s’il y en a une.",
   "agents.need.declined": "Refusé",
   "agents.need.settled": "Réglé",

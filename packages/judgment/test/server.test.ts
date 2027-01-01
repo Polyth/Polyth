@@ -75,6 +75,10 @@ test("settings persistence survives a new package instance, project values remai
   for (const invalid of [{ enabled: true, limits: { timeoutMs: 0 } }, { enabled: true, scopes: { "bad scope": {} } }, { enabled: true, scopes: { "s.v1": { enabled: false } } }]) {
     assert.throws(() => writeSettings(settingsFile, invalid, 2), /Invalid Judgment/);
   }
+  // Most UUIDs start with a digit: such a project must not make the file unreadable.
+  const uuid = "7111485c-ab2c-403e-9c65-b47e684c88c9";
+  writeSettings(settingsFile, { enabled: false }, 2, uuid);
+  assert.deepEqual(readSettings(settingsFile).projects[uuid], { enabled: false });
 });
 
 test("service disable/re-enable, engine cleanup and settings changes revoke existing runs", async (t) => {

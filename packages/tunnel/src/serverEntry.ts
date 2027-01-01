@@ -40,6 +40,7 @@ import { fallbackServerName, type TunnelServerNameDto } from "./serverName.ts";
 import { deviceBaseLabel, distinctDeviceLabels } from "./deviceLabel.ts";
 import { linkIpcPaths } from "./localIpc.ts";
 import { createLinkTransport } from "./linkTransport.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const OWNER_USER_ID = "usr_owner";
 
@@ -1330,6 +1331,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: TUNNEL_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: handleHost,
     onEnable() {
       eventsEnabled = true;

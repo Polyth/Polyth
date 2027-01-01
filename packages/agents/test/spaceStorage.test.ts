@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject, Project, SessionEvent } from "@polyth/contracts";
-import { RUNTIME_SYSTEM_PRINCIPAL_ID, serverServiceKey } from "@polyth/plugins";
+import { RUNTIME_SYSTEM_PRINCIPAL_ID, serverServiceKey, UNATTENDED_SETTINGS_ASKS, type UnattendedSettingsAsks } from "@polyth/plugins";
 import { createScheduleService, type ScheduleService } from "../src/index.ts";
 import registerPackage from "../src/serverEntry.ts";
 
@@ -125,6 +125,10 @@ test("the package runs a trusted loop on its agent profile and settles from the 
   const pkg = registerPackage(host as never);
   const schedule = services.get(serverServiceKey<ScheduleService>("agents").id) as ScheduleService;
   assert.throws(() => schedule.list(), /not enabled/);
+  const asks = services.get(UNATTENDED_SETTINGS_ASKS.id) as UnattendedSettingsAsks;
+  assert.equal(asks.keep("chat", {
+    action: "set", path: "appearance/theme", value: "dark", projectId: "prj", card: { area: "appearance", page: "Appearance", rows: [] },
+  }), undefined, "with agents off, every chat still asks its person for a change of Polyth");
   await pkg.onEnable!();
   t.after(() => pkg.onDisable!());
 

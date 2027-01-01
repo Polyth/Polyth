@@ -15,6 +15,7 @@ import type { PackageLifecycle } from "./packageLifecycle.ts";
 import { governPackageHost } from "./packageHostAuthority.ts";
 import { governPackageRuntimeHost } from "./packageRuntimeAuthority.ts";
 import type { RouteRegistry } from "./routeRegistry.ts";
+import type { SettingsAreas } from "./settingsTree/areas.ts";
 
 interface PackageDiscoveryDeps {
   /** The workspace packages/ directory to scan. */
@@ -29,22 +30,28 @@ interface PackageDiscoveryDeps {
   hostFor?: (id: string) => ServerPackageHost;
   lifecycle: PackageLifecycle;
   routes: RouteRegistry;
+  /** Where a package's settings page is offered to agents while it is enabled. */
+  settings?: SettingsAreas;
   onError?: (id: string, error: unknown) => void;
 }
 
 export function registerServerPackage(
-  deps: Pick<PackageDiscoveryDeps, "lifecycle" | "routes">,
+  deps: Pick<PackageDiscoveryDeps, "lifecycle" | "routes" | "settings">,
   id: string,
   pkg: ServerPackage,
 ): void {
   let route: Disposable | null = null;
+  let settings: Disposable | undefined;
   deps.lifecycle.register(id, {
     async onEnable() {
       await pkg.onEnable?.();
       if (pkg.routes) route = deps.routes.add(id, pkg.routes, pkg.remoteAccess);
+      if (pkg.settings) settings = deps.settings?.add(id, pkg.settings);
     },
     afterStart: () => pkg.afterStart?.(),
     async onDisable() {
+      await settings?.dispose();
+      settings = undefined;
       await route?.dispose();
       route = null;
       try {
@@ -52,6 +59,7 @@ export function registerServerPackage(
       } catch (error) {
         // A failed disable must not leave the package enabled but routeless.
         if (pkg.routes) route = deps.routes.add(id, pkg.routes, pkg.remoteAccess);
+        if (pkg.settings) settings = deps.settings?.add(id, pkg.settings);
         throw error;
       }
     },
@@ -76,7 +84,7 @@ export interface BundledServerPackage {
 /** Register packages a bundled build supplies, exactly as discovered ones
  *  are: each gets the governed host. Returns the ids that registered. */
 export async function registerBundledPackages(
-  deps: Pick<PackageDiscoveryDeps, "lifecycle" | "routes" | "onError"> & {
+  deps: Pick<PackageDiscoveryDeps, "lifecycle" | "routes" | "settings" | "onError"> & {
     packages: readonly BundledServerPackage[];
     hostFor: (id: string) => ServerPackageHost;
   },

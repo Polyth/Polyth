@@ -35,6 +35,10 @@ test("outside the project only the owner's folders and file types are readable",
     await assert.rejects(files.readRaw(root, path.join(allowed, "id_rsa")), forbidden, "no extension");
     await assert.rejects(files.read(root, path.join(allowed, "notes.md")), forbidden, "type not listed");
     await assert.rejects(files.stat(root, path.join(other, "shot.png")), forbidden, "folder not listed");
+    // It names what the person could allow: only what is missing.
+    const asks = async (file: string) => (await files.stat(root, file).then(() => "", (error: Error) => error.message)).match(/"files\/\w+","value":"[^"]*"/g);
+    assert.deepEqual(await asks(path.join(allowed, "notes.md")), ['"files/extensions","value":"md"']);
+    assert.deepEqual(await asks(path.join(other, "shot.png")), [`"files/folders","value":"${other}"`]);
     // A refusal never reveals whether the file exists.
     await assert.rejects(files.stat(root, path.join(other, "missing.png")), forbidden);
     await assert.rejects(files.stat(root, "/etc/hostname"), forbidden);

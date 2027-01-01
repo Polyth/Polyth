@@ -24,6 +24,9 @@ inspection, command review and infrastructure plan summaries.
 [Monitoring](monitoring.md) owns host diagnostics, bounded log tails and
 project-scoped permissions for system administrator agents.
 
+The [settings tree](settings-tree.md) is how agents read every settings page and,
+once the person allows it, change it: a page is declared beside its routes.
+
 The [`polyth` CLI](cli.md) covers terminal access to a server or Polyth
 Desktop: targets, CLI tokens, the owner-only no-token mode and the
 automation contract (`events`, `on`, `wait`, exit codes).

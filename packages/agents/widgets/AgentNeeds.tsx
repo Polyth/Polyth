@@ -3,11 +3,12 @@
 // acts on, a question, or something only they can do. A pressed answer goes out
 // as their words.
 import { useState, useSyncExternalStore } from "react";
+import type { SettingsChangeCard } from "@polyth/contracts";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import type { ScheduleRunDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { SessionChatChip, TextWithChats } from "../../../apps/web/src/markdown.tsx";
-import { CheckIcon, ExternalLinkIcon, Icon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { CheckIcon, ExternalLinkIcon, Icon, SettingsChange, settingsChangeTitle, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { StandingIcon, StandingReplies, StandingUnder, useStanding, type StandingAnswer } from "@polyth/standing-chat/widgets";
 import type { OpenNeed } from "../src/agentReport.ts";
 import { isToday } from "./agentDates.ts";
@@ -22,6 +23,10 @@ export function useNeeds(run: ScheduleRunDto): RunNeed[] {
   const { agent } = useAgentPage();
   return (agent.history ?? []).find(({ runId }) => runId === run.runId)?.needs ?? run.needs ?? [];
 }
+
+/** A change of Polyth is drawn under its title, so the agent's reason is title enough. */
+export const changeTitle = (card: SettingsChangeCard): string => card.why ?? settingsChangeTitle([card]);
+export const needTitle = ({ change, text }: RunNeed): string => (change ? changeTitle(change.card) : text);
 
 /** What it leads to: a chat, or a page of the web. */
 export function NeedLinks({ need: { url }, pressed = false }: { need: Pick<RunNeed, "url">; /** The page of the web is a button under it. */ pressed?: boolean }) {
@@ -50,8 +55,9 @@ export function NeedWords({ need, id }: { need: RunNeed; /** By which the page l
   return (
     <div className="standing-ask" data-guide="agent:ask" data-holds={id}>
       {!need.done && need.kind !== "question" && <p className="standing-kicker">{tr(need.kind === "decision" ? "agents.need.needsOk" : "agents.needsYou")}</p>}
-      <p className="standing-ask-what" dir="auto"><TextWithChats text={need.text} /></p>
+      <p className="standing-ask-what" dir="auto"><TextWithChats text={needTitle(need)} /></p>
       {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}
+      {need.change && <SettingsChange card={need.change.card} />}
       <NeedLinks need={need} pressed={!need.kind && needs.some((one) => needKey(one) === id)} />
     </div>
   );

@@ -91,6 +91,7 @@ export default defineWebPackage((host) => () => {
     icon: "check",
     order: 80,
     component: () => createElement(TodoRuleSettingsPage, { host }),
+    words: todoStrings,
     settingsItems: [
       {
         id: "todos.rule-enabled",

@@ -266,6 +266,7 @@ export default defineWebPackage((host) => () => {
       nav: false,
       redirect: { pageId: "voice", target: { sectionId: CONVERSATION_SECTION_ID } },
       component: () => null,
+      words: voiceModeStrings,
     }),
     host.slots.register({
       slot: "settings.voice.sections",

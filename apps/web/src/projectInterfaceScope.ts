@@ -46,8 +46,7 @@ export function isSharedProjectInterface(): boolean {
   return mode === "shared";
 }
 
-/** Low-level switch. Settings uses `chooseProjectInterface` (presentation
- * sync), which first seeds an empty shared record from the current project. */
+/** The presentation sync seeds an empty shared record from the current project. */
 export function setProjectInterfaceMode(next: ProjectInterfaceMode): void {
   const parsed = parseProjectInterfaceMode(next);
   if (parsed === mode) return;

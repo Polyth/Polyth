@@ -14,6 +14,7 @@ import {
   type CustomTitleSettings,
 } from "./settings.ts";
 import { createCustomTitleSettingsStore } from "./settingsStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 import {
   buildCustomTitlePrompt,
   buildCustomTitleSystemPrompt,
@@ -374,6 +375,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess([CUSTOM_TITLES_PACKAGE_ID]),
     routes,
+    settings: settingsPage,
     onEnable() {
       enabled = true;
     },

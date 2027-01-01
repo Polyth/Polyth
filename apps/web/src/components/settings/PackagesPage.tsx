@@ -28,7 +28,7 @@ import {
   type PackageFilter,
   type PackageStatusFilter,
 } from "./packageManagement.ts";
-import { getLocale, tr, type TranslationKey } from "../../i18n/index.ts";
+import { localText, tr, type TranslationKey } from "../../i18n/index.ts";
 import { Badge, Button, Checkbox, Dialog, Icon, IconButton, Notice, Select, Spinner, Switch, TextInput, VisuallyHidden } from "../ui/index.ts";
 import { CloseIcon, HelpIcon, LockIcon, SearchIcon } from "../ui/icons.ts";
 import { isImeComposing } from "../input/editorCore.ts";
@@ -98,13 +98,9 @@ const packageDescription = (descriptor: PackageDescriptorDto): string => {
   return key ? tr(key) : descriptor.description;
 };
 
-/** The package's own warning about turning it on, in the interface's
- *  language when it ships one (else its base language, else English). */
-export const enableNoticeText = (descriptor: Pick<PackageDescriptorDto, "enableNotice">, locale: string = getLocale()): string | undefined => {
-  const notice = descriptor.enableNotice;
-  if (!notice) return undefined;
-  return notice[locale] ?? notice[locale.split("-")[0]!] ?? notice.en;
-};
+/** The package's own warning about turning it on. */
+export const enableNoticeText = ({ enableNotice }: Pick<PackageDescriptorDto, "enableNotice">, locale?: string): string | undefined =>
+  enableNotice && localText(enableNotice, locale);
 
 const categoryLabel = (id: string): string => {
   const key = CATEGORY_KEYS[id];

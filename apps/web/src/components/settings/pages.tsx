@@ -76,8 +76,8 @@ import { APPEARANCE_THEMES } from "../../appearanceThemes.ts";
 import ProjectAppearanceDialogCore from "../ProjectAppearanceDialogCore.tsx";
 import ProjectAppearanceDialog from "../ProjectAppearanceDialog.tsx";
 import { listProjectSettings, subscribeProjectSettings } from "../../projectSettings.ts";
-import { SHARED_PRESENTATION_SCOPE, useProjectInterfaceMode, type ProjectInterfaceMode } from "../../projectInterfaceScope.ts";
-import { chooseProjectInterface, copyProjectPresentationToShared } from "../../projectPresentationSync.ts";
+import { SHARED_PRESENTATION_SCOPE, setProjectInterfaceMode, useProjectInterfaceMode, type ProjectInterfaceMode } from "../../projectInterfaceScope.ts";
+import { copyProjectPresentationToShared } from "../../projectPresentationSync.ts";
 import { mobileRailScopeKey, mobileRailSpaceId, parseMobileRail, readMobileRail, writeMobileRail } from "../../composer/mobileRail.ts";
 import { useSpaces } from "../../spaces.ts";
 import { isPackageEnabled, subscribePackages } from "../../packages/registry.ts";
@@ -1771,7 +1771,7 @@ function ProjectInterfaceSection({ activeProject }: { activeProject: Project | u
   };
   const choose = (next: ProjectInterfaceMode) => {
     if (next === "shared" && activeId !== null) copyRail(activeId, true);
-    chooseProjectInterface(next, activeId);
+    setProjectInterfaceMode(next);
   };
   const copyCurrent = () => {
     if (activeId === null) return;

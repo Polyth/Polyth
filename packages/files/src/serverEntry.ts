@@ -23,6 +23,7 @@ import {
   type ServerPackageHost,
 } from "@polyth/plugins";
 import { createFileService, MAX_RAW_BYTES, notFound, uploadStagingPath, type FileService } from "./index.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { planArchive, writeArchive } from "./archive.ts";
 import {
   createExternalReadStore,
@@ -877,6 +878,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let registrations: Disposable[] | undefined;
   return {
     remoteAccess: FILES_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: async (request) => routes ? routes(request) : false,
     onEnable() {
       if (registrations) return;

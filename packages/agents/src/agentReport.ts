@@ -3,7 +3,7 @@
 // headline; `Remember:` lines are durable notes the agent keeps in its
 // memory or its notebook. Pure and browser-safe: the server parses settled runs with it and
 // the editor's preview shows the same instructions the agent receives.
-import { SESSION_MENTION_SCHEME, sessionReferences, withoutSessionLinks } from "@polyth/contracts";
+import { SESSION_MENTION_SCHEME, sessionReferences, settingsChangeLines, settingsChangePlace, withoutSessionLinks, type SettingsAsk } from "@polyth/contracts";
 import type { AgentRunArtifact } from "./index.ts";
 
 /** quiet: nothing worth the person's time (filed silently); update: worth
@@ -35,6 +35,8 @@ export interface AgentNeed {
   /** Where to do it: a web address (http/https), or the chat it is about
    *  (`polyth://session/<id>`). */
   url?: string;
+  /** With a "decision": a change of Polyth that the person's yes makes. */
+  change?: SettingsAsk;
   /** Settled: the person marked it done or answered it (`answer`), or the
    *  agent said it no longer waits (`Resolved:`) and what came of it (`note`). */
   done?: { at: number; by: "user" | "agent"; answer?: NeedAnswer; note?: string };
@@ -154,6 +156,9 @@ const saysMore = (part: string): boolean =>
   /[\p{L}\p{N}]/u.test(chatLinks(part).reduceRight((rest, { from, to }) => rest.slice(0, from) + rest.slice(to), part));
 
 const DASH = /\s[—–-]\s+/g;
+/** Ends the words of a request in a line that names it again: what may hold a
+ *  hyphen of its own. */
+const LONG_DASH = /\s[—–]\s+/g;
 
 /** A line cut at its dashes; one inside a chat's title cuts nothing. */
 function dashParts(line: string, dash = DASH): string[] {
@@ -217,6 +222,21 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
     ...(url && url.length <= URL_LIMIT ? { url } : {}),
   };
 }
+
+/** A change of Polyth an agent asked for, as a request of its report. What it
+ *  changes is in the words, so two asked for the same reason stay two; no long
+ *  dash is, so a `Resolved:` line can name it whole. */
+export const changeNeed = (change: SettingsAsk): AgentNeed => {
+  const { card } = change;
+  const what = clean(`${settingsChangePlace(card)}: ${settingsChangeLines(card).join("; ")}`, NEED_DETAIL_LIMIT);
+  return { text: `${clean(card.why ?? "", NEED_TEXT_LIMIT)} (${what})`.trim().replace(LONG_DASH, ", "), kind: "decision", change };
+};
+
+/** What the agent is told when its request would reach them without a word of why, hours later. */
+export const CHANGE_UNEXPLAINED = "Not asked yet: nobody is here, and they read it later. Call it again with \"why\": one short sentence to them, in their language, on what it gives them.";
+
+/** What the agent is told once its request is on the report. */
+export const CHANGE_KEPT = "Asked. The request is on your page, and you are woken with the answer. Go on without it. Write no \"Needs you\" or \"Needs your OK\" line for it: it is there already.";
 
 /** "<question> — <answer> | <answer> | <answer>"; the answers are optional. */
 function parseQuestion(raw: string, many: boolean): AgentNeed | undefined {
@@ -387,14 +407,14 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (settled) {
       protocolAt.add(index);
       // The request's own words, and after a dash what was settled.
-      const [words = "", ...rest] = dashParts(settled[1]!, /\s[—–]\s+/g);
+      const [words = "", ...rest] = dashParts(settled[1]!, LONG_DASH);
       const value = clean(words, NEED_TEXT_LIMIT);
       const note = clean(rest.join(" — "), RESOLVED_NOTE_LIMIT);
       if (value && resolved.length < RESOLVED_PER_RUN && !resolved.some((known) => known.text === value)) resolved.push({ text: value, ...(note ? { note } : {}) });
       return;
     }
     const kept = NOT_RESOLVED_LINE.exec(line);
-    const open = kept && clean(dashParts(kept[1]!, /\s[—–]\s+/g)[0] ?? "", NEED_TEXT_LIMIT);
+    const open = kept && clean(dashParts(kept[1]!, LONG_DASH)[0] ?? "", NEED_TEXT_LIMIT);
     // Of anything else these are words of the report itself.
     if (open && requests.some((words) => sameNeed(words, open))) {
       protocolAt.add(index);
@@ -492,7 +512,8 @@ interface NeedSource {
 /** What still waits for the person across an agent's reports, newest first.
  *  A request asked again in a later report is one request (its newest
  *  wording, its first date); one settled anywhere is settled. What the agent
- *  closed itself it may ask anew; that the person did something it may not know. */
+ *  closed itself it may ask anew; that the person did something it may not know.
+ *  A change of Polyth they allowed was made: asked anew, it was taken back since. */
 export function openNeeds(history: readonly NeedSource[] | undefined, now: number, limit = OPEN_NEEDS_SHOWN): OpenNeed[] {
   const open: OpenNeed[] = [];
   /** When each was last asked. */
@@ -503,7 +524,8 @@ export function openNeeds(history: readonly NeedSource[] | undefined, now: numbe
     const at = run.finishedAt ?? run.startedAt;
     run.needs.forEach((need, index) => {
       if (need.done) {
-        settled.push({ text: need.text, until: need.done.by === "agent" ? need.done.at : Infinity });
+        const anew = need.done.by === "agent" || (need.change && need.done.answer === "yes");
+        settled.push({ text: need.text, until: anew ? need.done.at : Infinity });
         return;
       }
       const known = open.find((item) => sameNeed(item.text, need.text));
@@ -571,12 +593,13 @@ export function answerable(history: readonly TalkRun[] | undefined, runId: strin
 }
 
 /** Of those, the ones its final message says nothing of: neither closed, nor
- *  kept open, nor asked again. */
+ *  kept open, nor asked again. Not a change of Polyth, which waits on: a press
+ *  makes it, so nobody may take it for answered. */
 export function unsaidOf(asked: readonly OpenNeed[], text: string | undefined): OpenNeed[] {
   if (!asked.length) return [];
   const { resolved, unresolved, needs } = parseAgentReport(text, { requests: asked.map((need) => need.text) });
   const said = [...resolved.map((one) => one.text), ...unresolved, ...needs.map((need) => need.text)];
-  return asked.filter((need) => !said.some((words) => sameNeed(words, need.text)));
+  return asked.filter((need) => !need.change && !said.some((words) => sameNeed(words, need.text)));
 }
 
 /** An agent, as far as its open requests and the talk about them go. */
@@ -711,7 +734,7 @@ export const REPORT_INSTRUCTIONS = [
   "- quiet: nothing new that deserves the user's time; the run is filed silently.",
   "- update: a result worth reading.",
   "- alert: something needs the user's attention soon.",
-  "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link becomes the button they press to do it, so give it whenever there is a place for it: the address of the very page, not of the site, or the link of the chat it is about; a chat with work to integrate gets the buttons to review and integrate it). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, open <what> with the action in 3 to 6 words, without numbers, paths or internal names (details go after the dash: <what> alone is listed in the user's morning notification), and never use it for something you can do yourself.",
+  "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link becomes the button they press to do it, so give it whenever there is a place for it: the address of the very page, not of the site, or the link of the chat it is about; a chat with work to integrate gets the buttons to review and integrate it). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, open <what> with the action in 3 to 6 words, without numbers, paths or internal names (details go after the dash: <what> alone is listed in the user's morning notification), and never use it for something you can do yourself, nor for a setting of Polyth (access turned off for you, a switch, a limit): ask for that with the polyth_settings tool, and one press of the user's makes the change.",
   "When you only wait for the user's yes or no and will then do the work yourself (a risky upgrade, an irreversible or outward-facing step), write it as \"Needs your OK: <what you will do once they agree> — <why it needs them> — <link>\" instead: the user answers with one tap and you are woken with their answer. They read this line alone above the two buttons, so <what you will do> names the very step a yes starts, as short as the other one. Never use it for something the user has to do themselves.",
   "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
   "When a request you made earlier no longer waits (the user answered it in any words, did it, put it off, or it stopped mattering), close it with a line \"Resolved: <the same words> — <what was settled, in a few words>\": the request leaves the user's list and shows what you wrote after the dash.",
@@ -731,4 +754,4 @@ Your run in this conversation is not finished, and the user has not been notifie
 
 /** The same protocol, as a reminder in a continuing session. */
 export const REPORT_REMINDER =
-  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <one short sentence, at most 12 words>\" (in the user's language, as you would text them, not a title, or the question itself when you need them; their phone shows it under your name and it opens your message, so do not repeat it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what, 3 to 6 words> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words> — <what was settled>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\"; when they ask you to look after something from now on, add \"Look after: <what>\", and \"Let go: <the same words>\" once they no longer want it.";
+  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <one short sentence, at most 12 words>\" (in the user's language, as you would text them, not a title, or the question itself when you need them; their phone shows it under your name and it opens your message, so do not repeat it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what, 3 to 6 words> — <why> — <link>\" lines for what only the user can do themselves (never a setting of Polyth: ask for that with the polyth_settings tool, and their press makes the change), \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words> — <what was settled>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\"; when they ask you to look after something from now on, add \"Look after: <what>\", and \"Let go: <the same words>\" once they no longer want it.";

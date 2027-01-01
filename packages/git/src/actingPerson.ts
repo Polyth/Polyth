@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { AuthPrincipal, SpaceContext } from "@polyth/contracts";
 import type { SourceControlCommitIdentity } from "@polyth/contracts/source-control";
 import type { ConnectionOrigin, PeopleHost } from "@polyth/plugins/people";
+import { askForSetting } from "@polyth/plugins";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
 
 export interface GitActor {
@@ -58,7 +59,7 @@ export const gitIdentityRequired = (): Error =>
 export const gitAccountRequired = (reason: string, host?: string): Error => refusal(
   GIT_ACCOUNT_REQUIRED,
   reason === "not-a-member" ? "You are no longer a member of this Space."
-    : reason === "service-not-allowed" ? `No account may be used for ${host ?? "this remote"} here: agents may not use the Space service account. Connect your GitHub/GitLab account, or ask a Space admin to allow it.`
+    : reason === "service-not-allowed" ? `No account may be used for ${host ?? "this remote"} here: agents may not use the Space service account. Connect your GitHub/GitLab account, or ask a Space admin to allow it. ${askForSetting("git/agentsMayUseService", "on")}`
     : reason === "ssh" ? `${host ?? "This remote"} signs in with this server's SSH keys, which only the instance owner may use. Connect your GitHub/GitLab account and use the HTTPS remote.`
     : `Connect your GitHub/GitLab account${host ? ` for ${host}` : ""} in Profile → Accounts and turn it on for this Space.`,
   { reason },

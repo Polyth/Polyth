@@ -17,6 +17,7 @@ export default defineWebPackage((host) => () => {
       group: "Workspace",
       icon: "schedule",
       component: LimitWindowsSettings,
+      words: createCopy,
       settingsItems: [
         {
           id: "limit-windows.plan",

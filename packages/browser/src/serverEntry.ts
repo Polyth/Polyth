@@ -58,6 +58,7 @@ import { createProjectPages } from "./projectPages.ts";
 import { isBrowserArtifactId } from "./artifacts.ts";
 import { forgetBrowserHistory, readBrowserHistory, recordBrowserVisit } from "./history.ts";
 import { createLocalServerFinder, type LocalServerFinder } from "./localServers.ts";
+import { settingsPage } from "./settingsPage.ts";
 import {
   allowBrowserVaultFill,
   clearBrowserVaultFillApprovals,
@@ -863,6 +864,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
   let pageRelease: Disposable | undefined;
   return {
     remoteAccess: BROWSER_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: async (request) => routes ? routes(request) : false,
     onEnable() {
       const capabilities = host.services.require(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));

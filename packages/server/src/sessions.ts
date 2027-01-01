@@ -40,7 +40,7 @@ import type {
   RuntimeSession, SendResult, SessionDebugEndpointDto, SessionEvent, SessionFolderDto, SessionForkedData, SessionIsolation, SessionOrganizePatch, SessionProjection, SessionRef, SessionWorkspace, MemoryNarrowing,
   SessionService, SessionPersistence, SessionWorkspaceSelection, UserTurnInput, WorkspaceMutationScope, WorkspaceContext,
   Project, SessionMoveBlock, SessionMoveInput, SessionProjectMove, SessionProjectMovedData,
-  SessionPerson, SessionPersonScope, TurnAdmission,
+  SessionPerson, SessionPersonScope, TurnAdmission, RequestAs, SettingsChangeCard,
   PersonAccessDecisionResult, PersonAccessOutcome, PersonAccessRequest, PersonAccessResolvedData,
   PersonChatRequest, PersonChatRequestDecisionResult, PersonChatRequestResolvedData, PersonLeftData, PersonMessageAdmission,
   PersonMessageResult, SessionMentionCandidateDto, ChatMentionCandidateDto,
@@ -110,6 +110,7 @@ import {
   type AboutAnswer, type AboutReader, type HoldClock, type OutgoingAnswer, type OutgoingCall, type OutgoingEditor, type OutgoingHold,
 } from "./sessions/outgoingHold.ts";
 import { personApprovedToolError, personApprovedToolLabel, personApprovedToolOf } from "./sessions/personApprovedTools.ts";
+import { SETTINGS_TOOL_ID } from "./settingsTree/tool.ts";
 import { CHECKPOINT_AFTER_BUDGET_MS, createCheckpoints } from "./sessions/checkpoints.ts";
 import { liveBackgroundWork } from "@polyth/contracts";
 import { isolationBlocksUserMutation, isolationNeedsRecovery, isManagedIsolationBranch, normalizeIsolation, publishedIsolationMerge, sessionFinishedByMerge } from "@polyth/contracts";
@@ -177,7 +178,7 @@ import {
   latestConfirmedEpochResetOrdinal as latestConfirmedEpochResetOrdinalOf,
   restartRecoveredOperationIds as restartRecoveredOperationIdsOf,
 } from "./operationAdmission.ts";
-import { buildPermissionPreview, PERMISSION_ALLOWED_SCOPES } from "./permissionPreview.ts";
+import { buildPermissionPreview, PERMISSION_ALLOWED_SCOPES, settingsChangePreview } from "./permissionPreview.ts";
 import { secretRunOutput } from "./secretRunOutput.ts";
 import {
   foreignRoomAttachment, isChatInboxPath, MAX_TURN_ATTACHMENTS, mergeAttachmentInputs, roomChatDirectory,
@@ -666,6 +667,10 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
     about?: AboutReader;
     /** Lets a person change its arguments before it goes. */
     edit?: OutgoingEditor;
+    /** A change to Polyth itself: its card, and what makes it, run as whoever
+     *  allows it and before their answer is recorded. What `make` throws goes
+     *  to them and leaves the card open. */
+    change?: { card: SettingsChangeCard; make(as: RequestAs): Promise<void> };
   }): Promise<"allow" | "deny" | "permission-required" | OutgoingAnswer>;
   /** Show the protected Credential Vault form for one package tool call in
    * the canonical session that owns it, and resolve once the person saves or
@@ -1620,6 +1625,9 @@ export function createSessionService(deps: {
     close(): void;
     /** Present for a call that leaves a matter: it is held before it runs. */
     outgoing?: OutgoingCall;
+    /** Makes the change this card shows; `making` while it does. */
+    make?: (as: RequestAs) => Promise<void>;
+    making?: Promise<void>;
   }>();
   /** Asked to be written differently, until the agent's next call of that tool in this turn. */
   const askedAgain = new Map<string, { requestId: string; tool: string; words: string; versions: PermissionInputVersion[] }>();
@@ -14792,6 +14800,7 @@ export function createSessionService(deps: {
           resolve: finish,
           close: abort,
           ...(outgoing ? { outgoing } : {}),
+          ...(input.change ? { make: input.change.make } : {}),
         });
         input.signal?.addEventListener("abort", abort, { once: true });
         if (input.signal?.aborted) abort();
@@ -14810,11 +14819,11 @@ export function createSessionService(deps: {
             permission: "package-tool",
             patterns: [input.toolId],
             tool: input.toolName,
-            preview: withScopeCheckReason(buildPermissionPreview({
+            preview: (input.change ? settingsChangePreview(input.change.card) : withScopeCheckReason(buildPermissionPreview({
               ...request,
               always: vaultRunKeysLine(request),
               workspaceRoots: await permissionWorkspaceRoots(await store.projection(projection.id)),
-            }), scopeOutcome) as unknown as JsonObject,
+            }), scopeOutcome)) as unknown as JsonObject,
             // A Vault run card is answered once. It reaches a person only
             // when its keys' levels left it, so `manual` keeps clients from
             // hiding it as if their auto-accept flags would answer it. The
@@ -14825,7 +14834,7 @@ export function createSessionService(deps: {
               : vaultRunPermission(request)
               ? { allowedScopes: ["once"], manual: true, ...(metadata ? { metadata } : {}) }
               : personApprovedToolOf(request.patterns)
-                ? { allowedScopes: ["once"], manual: true }
+                ? { allowedScopes: ["once"], manual: true, ...(input.change ? { change: input.change.card as unknown as JsonObject } : {}) }
                 : { allowedScopes: [...PERMISSION_ALLOWED_SCOPES] }),
           }, { ignorable: true, producerPlugin: input.owner });
           await syncToolWatchdogsForRequests(projection.id);
@@ -18896,6 +18905,20 @@ export function createSessionService(deps: {
     async replyPermission(sessionId, requestId, reply, scope, person) {
       const asked = pendingAgentToolPermissions.get(requestId);
       if (reply === "reject" && asked?.sessionId === sessionId) takeBackHold(asked.outgoing?.hold);
+      if (asked?.sessionId === sessionId && (asked.making || (asked.make && reply !== "reject"))) {
+        // Outside the lock: the change may be to this very chat. One press
+        // makes it; a second one, and a late refusal, wait for its outcome.
+        if (!asked.making) {
+          await assertTurnPerson(sessionId, SETTINGS_TOOL_ID, person);
+          if (!person?.request) throw Object.assign(new Error("open Polyth to allow this change"), { code: "forbidden" });
+        }
+        asked.making ??= asked.make!(person!.request!).catch((error: unknown) => {
+          asked.making = undefined;
+          throw error;
+        });
+        await asked.making;
+        reply = "once";
+      }
       await withSessionLock(sessionId, async () => {
         const forwarded = (await logFacts(sessionId)).openPermissions.get(requestId)?.data as
           { sourceSessionId?: unknown; patterns?: unknown } | undefined;

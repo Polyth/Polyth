@@ -26,6 +26,7 @@ import { parsePolicy } from "./policy.ts";
 import { recommendPolicy } from "./recommend.ts";
 import { chainKeys, formatBrief, resolveRoles, sameModelKey, type CandidateFact, type RoutingFacts } from "./resolve.ts";
 import { personFile, readPolicyFile, resetPolicy, savePolicy } from "./store.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const UNAVAILABLE_TEXT =
@@ -358,6 +359,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess([ORCHESTRATION_PACKAGE_ID]),
     routes,
+    settings: settingsPage,
     onEnable() { active = true; },
     onDisable() { active = false; },
   };

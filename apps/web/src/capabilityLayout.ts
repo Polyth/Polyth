@@ -128,14 +128,9 @@ export function parseCapabilityLayout(raw: string | null): CapabilityLayoutRecor
     for (const [id, value] of Object.entries(data.placements)) {
       if (Object.keys(placements).length >= MAX_PLACEMENT_OVERRIDES) break;
       const placement = value as Partial<PlacementOverride> | undefined;
-      if (
-        placement
-        && isTier(placement.tier)
-        && typeof placement.rank === "number"
-        && Number.isFinite(placement.rank)
-      ) {
-        placements[id] = { tier: placement.tier, rank: placement.rank };
-      }
+      // One that says only where it goes, as an agent writes it, goes last there.
+      const rank = placement?.rank ?? Number.MAX_SAFE_INTEGER;
+      if (isTier(placement?.tier) && Number.isFinite(rank)) placements[id] = { tier: placement.tier, rank };
     }
     const defaults = {
       ...(typeof data.defaults === "number" && Number.isInteger(data.defaults) && data.defaults > 0

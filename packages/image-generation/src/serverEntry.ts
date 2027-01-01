@@ -12,6 +12,7 @@ import { imageGenerationRoutes } from "./routes.ts";
 import { ImageGenerationRuntime } from "./runtime.ts";
 import { IMAGE_GENERATION_PACKAGE_ID } from "./settings.ts";
 import { createImageSettingsStore } from "./settingsStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
   const settings = createImageSettingsStore((space) => host.spaceStorage(space));
@@ -26,6 +27,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let registrations: Disposable[] | undefined;
 
   return {
+    settings: settingsPage,
     routes: imageGenerationRoutes({ settings, models: () => eligibleImageModels(source) }),
     remoteAccess: localOnlyRemoteAccess([IMAGE_GENERATION_PACKAGE_ID]),
     onEnable() {

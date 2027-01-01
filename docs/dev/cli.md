@@ -93,7 +93,7 @@ Turning it off ends live channels (`refreshPrincipal`).
 `polyth help` lists them; `polyth help <command>` shows options. Groups:
 sessions (`sessions`, `show`, `log [-f]`, `new`, `send`, `chat`, `stop`,
 `wait`, `queue`, `fork`, `archive`, `restore`, `rm`), automation (`events`,
-`on`, `requests`), Polyth (`status`, `projects`, `models`, `open`, `api`),
+`on`, `requests`), Polyth (`status`, `projects`, `models`, `settings`, `open`, `api`),
 connection (`login`, `logout`, `whoami`, `target`), this machine (`server
 status|logs|start|restart|setup-claim|break-glass`, only for a local checkout's
 socket; Desktop manages its own server, except `polyth --target desktop server
@@ -111,6 +111,12 @@ are left out unless asked. Rows then show isolation state, labels and the last
 error. The one parser is `parseSessionFind` (`packages/contracts/src/sessionFind.ts`),
 shared with the agent `polyth` tool's `session.find` and polyth-mcp's
 `session.find`; markers stay with `polyth_session_markers`.
+
+`polyth settings` reads, finds and changes every setting of Polyth and its
+packages by path (`polyth settings set appearance/mode dark`): the same
+[settings tree](settings-tree.md) agents use, over `POST /api/settings/tree`.
+Each setting is read and saved as the signed-in person, so it needs what the
+page itself needs. The control socket speaks for no person and is refused.
 
 Projects resolve by id, name or path, defaulting to the project that contains
 the working directory. Sessions resolve by full id, a unique ≥ 4-character
@@ -161,6 +167,7 @@ Not the `polyth` CLI above, and not for people. In a chat that runs on this mach
 polyth-tools list
 polyth-tools describe polyth
 polyth-tools call polyth '{"action":"session.messages","parameters":{"sessionId":"<id>"}}'
+polyth-tools call polyth_settings '{"action":"read","path":"appearance"}'
 echo '{"query":"release"}' | polyth-tools call memory_search -
 ```
 

@@ -83,6 +83,9 @@ export function seedStarters(file: string, starters: ReadonlyArray<{ starter: st
   return write(file, { version: 1, revision: 1, judges });
 }
 
+/** What a person writes in a judge, without what this store keeps about it. */
+export const judgeInput = ({ id: _id, createdAt: _c, updatedAt: _u, ownerUserId: _o, starter: _s, ...input }: JudgeDefinition): JudgeInput => input;
+
 /** The judge as saved, apart from its switch: what decides whether it is still its starter. */
 const content = (judge: JudgeInput) => JSON.stringify({ ...judge, enabled: false });
 
@@ -94,8 +97,8 @@ export function updateJudge(file: string, expectedRevision: unknown, id: string,
   const existing = current.judges.find((judge) => judge.id === id);
   if (!existing) throw notFound();
   // Turning a starter on or off keeps it a starter; any other change makes it the person's own judge.
-  const { id: _id, createdAt: _c, updatedAt: _u, ownerUserId: _o, starter, ...before } = existing;
-  const stillStarter = starter && content(before) === content(valid) ? { starter } : {};
+  const { starter } = existing;
+  const stillStarter = starter && content(judgeInput(existing)) === content(valid) ? { starter } : {};
   return write(file, { ...current, revision: current.revision + 1,
     judges: current.judges.map((judge) => (judge.id === id ? { ...valid, id, createdAt: existing.createdAt, updatedAt: now, ...owner(ownerUserId), ...stillStarter } : judge)) });
 }

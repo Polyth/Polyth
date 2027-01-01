@@ -10,7 +10,7 @@ import type { AgentMemory } from "./agentMemory.ts";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { AttachmentRef, HarnessSelection, HarnessSnapshot, ModelRef, TokenUsage, TurnAdmission } from "@polyth/contracts";
+import type { AttachmentRef, HarnessSelection, HarnessSnapshot, ModelRef, SettingsAsk, TokenUsage, TurnAdmission } from "@polyth/contracts";
 import { harnessSignInExpiry } from "@polyth/contracts";
 import { atomicWriteSync, type AgentEventSubscription } from "@polyth/plugins";
 import {
@@ -28,6 +28,9 @@ import { opensDay } from "./agentMorning.ts";
 import { addDuty, changeDuty, dropDuty, relayDuties, setDuties, type AgentDuty } from "./agentDuties.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
 import {
+  CHANGE_KEPT,
+  CHANGE_UNEXPLAINED,
+  changeNeed,
   openNeeds,
   sameNeed,
   answerable,
@@ -1278,6 +1281,14 @@ export interface ScheduleService {
   /** Settle (or reopen) a request; `answer` records that the person said
    *  go ahead or declined, rather than did it themselves. */
   setNeedDone(id: string, runId: string, index: number, done: boolean, answer?: NeedAnswer): ScheduleTask;
+  /** Keeps a change of Polyth that the run at work in this session asks for,
+   *  as a request of its report, and says what to tell the agent. Nothing when
+   *  no agent works there, or when the person who just wrote to it can answer
+   *  at once. */
+  keepChange(sessionId: string, change: SettingsAsk): string | undefined;
+  /** The agent asked for a change again in this session, where somebody was
+   *  there to allow it: the request that waits on its page is answered too. */
+  changeMade(sessionId: string, change: SettingsAsk): void;
   /** The person stops the runs in progress: marks them and returns their
    *  sessions, which the caller aborts. Their waiting messages are held. */
   requestStop(id: string): string[];
@@ -1365,6 +1376,13 @@ export function reportNotifies(
   if (effective === "off" || run.status !== "ok") return false;
   return run.signal === "alert" || (effective === "updates" && run.signal === "update");
 }
+
+/** Whether a request is for this very change: however its path and value were
+ *  written, its card shows the same. */
+const asksFor = (change: SettingsAsk) => {
+  const shown = ({ card: { area, list, item, rows } }: SettingsAsk): string => JSON.stringify([area, list, item, rows]);
+  return (need: AgentNeed): boolean => !!need.change && shown(need.change) === shown(change);
+};
 
 const err = (message: string, code = "invalid-input"): Error =>
   Object.assign(new Error(message), { code });
@@ -2231,12 +2249,16 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (artifacts.length) rec.artifacts = artifacts;
     else delete rec.artifacts;
     const signal = report.signal ?? (ok ? "update" : undefined);
-    if (signal) rec.signal = signal;
+    // What it asked to change while it ran stays before what the report asks,
+    // and is never filed silently.
+    const changes = (rec.needs ?? []).filter((need) => need.change);
+    if (signal) rec.signal = signal === "quiet" && changes.some((need) => !need.done) ? "update" : signal;
     else delete rec.signal;
     const headline = report.headline ?? (signal && signal !== "quiet" ? headlineFrom(report.body) : undefined);
     if (headline) rec.headline = headline;
     else delete rec.headline;
-    if (report.needs.length) rec.needs = report.needs;
+    const needs = [...changes, ...report.needs];
+    if (needs.length) rec.needs = needs;
     else delete rec.needs;
     // Asking the person again for what already waits, with the same figures,
     // is not news: filed quietly, so it neither lights up nor notifies.
@@ -3533,6 +3555,24 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       t.updatedAt = now();
       save();
       return t;
+    },
+    keepChange(sessionId, change) {
+      const [task, run] = tasks.flatMap((one) => runsIn(one, sessionId)
+        .flatMap((rec): Array<[ScheduleTask, ScheduleRunRecord]> => rec.status === "running" ? [[one, rec]] : []))[0] ?? [];
+      if (!task || !run || withPerson(run) || targetModeOf(task) === "existing-session") return undefined;
+      if (!change.card.why) return CHANGE_UNEXPLAINED;
+      if (![...openNeeds(task.history, now(), Number.MAX_SAFE_INTEGER), ...(run.needs ?? [])].some(asksFor(change))) {
+        run.needs = [...(run.needs ?? []), changeNeed(change)];
+        save();
+      }
+      return CHANGE_KEPT;
+    },
+    changeMade(sessionId, change) {
+      for (const task of tasks) {
+        if (!runsIn(task, sessionId).length) continue;
+        const need = openNeeds(task.history, now(), Number.MAX_SAFE_INTEGER).find(asksFor(change));
+        if (need) this.setNeedDone(task.id, need.runId, need.index, true, "yes");
+      }
     },
     setFeedback(id, runId, feedback) {
       const t = mustGet(id);

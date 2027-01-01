@@ -299,7 +299,8 @@ const runtimeSessionId = (value: unknown): string | undefined =>
 const runtimeSessionIdFromMeta = (value: unknown): string | undefined => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const meta = value as Record<string, unknown>;
-  return runtimeSessionId(meta.sessionID) ?? runtimeSessionId(meta.sessionId);
+  // OpenCode 2 names its key after itself, as MCP asks of `_meta`.
+  return runtimeSessionId(meta["ai.opencode/sessionID"]) ?? runtimeSessionId(meta.sessionID) ?? runtimeSessionId(meta.sessionId);
 };
 
 /**

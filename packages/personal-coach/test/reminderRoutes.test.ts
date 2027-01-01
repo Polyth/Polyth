@@ -98,6 +98,10 @@ test("reminder settings round-trip through the coach moments, with no Schedule",
     eveningWrapUp: { enabled: false, minuteOfDay: 1260 },
     timeZone: "Europe/Kyiv",
   });
+  // What it answers may be sent back as it is, with one thing changed.
+  const answered = (reread.value as { settings: { dailyCheckIn: object } }).settings;
+  const sentBack = await invoke(h.route, h.ctx, "PUT", { ...answered, dailyCheckIn: { enabled: true, minuteOfDay: 545 } });
+  assert.deepEqual((sentBack.value as { settings: unknown }).settings, { ...answered, dailyCheckIn: { enabled: true, minuteOfDay: 545 } });
   h.coach.close();
 });
 

@@ -3583,9 +3583,10 @@ test("MCP permission requests render with human-readable server, tool, and param
 
 test("permission decisions remain a single row in narrow containers", async () => {
   const css = await readFile(new URL("../../../packages/permissions/widgets/styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.perm-banner \.perm-actions\s*\{\s*display:\s*grid;\s*min-width:\s*0;\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(css, /\.perm-banner \.perm-actions\s*\{\s*display:\s*flex;\s*min-width:\s*0;\s*justify-content:\s*flex-end;/);
+  assert.match(css, /\.perm-banner \.perm-actions > \.ui-btn\s*\{\s*flex:\s*1 1 0;/);
   const compact = css.slice(css.indexOf("@container permission-banner (max-width: 420px)"));
-  assert.doesNotMatch(compact, /grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(compact, /flex-basis:\s*calc\(\(100% - var\(--space-2\)\) \/ 2\);/);
 });
 
 test("pending approval banners stay pinned while the conversation scrolls", async () => {

@@ -120,6 +120,18 @@ test("account sync merges pending edits and keeps device navigation and images l
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(saves.length, writesBeforeEcho, "an inbound effort snapshot does not echo back");
 
+    const { getSessionDefaults } = await import("../src/sessionDefaults.ts");
+    for (const defaultAgent of ["plan", undefined]) {
+      const sessionDefaults = { ...(serverSettings.sessionDefaults as object), defaultAgent };
+      serverSettings = JSON.parse(JSON.stringify({ ...serverSettings, sessionDefaults })) as typeof serverSettings;
+      revision += 1;
+      sync.applyRemoteClientSettings({ revision, updatedAt: revision, settings: serverSettings });
+      sync.flushSettingsSync();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(getSessionDefaults().defaultAgent, defaultAgent);
+    }
+    assert.equal(saves.length, writesBeforeEcho, "a default cleared elsewhere is cleared here, not sent back");
+
     // The model each harness last ran travels the same way, as a preference id
     // a client that predates it keeps instead of erasing.
     rememberHarnessModel("codex", { providerID: "openai", modelID: "account-last", name: "Account last" });

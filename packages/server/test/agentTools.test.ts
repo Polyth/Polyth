@@ -140,13 +140,18 @@ test("agent tool MCP HTTP transport stays loopback-only and uses the same scoped
   assert.equal(executed, 0);
 
   decision = "allow";
+  await call({
+    jsonrpc: "2.0", id: 4, method: "tools/call",
+    params: { name: "polyth_browser", arguments: { action: "open" }, _meta: { "ai.opencode/sessionID": "ses-v2" } },
+  });
+  assert.equal(resolvedRuntimeSessionId, "ses-v2");
   const allowed = await call({
     jsonrpc: "2.0", id: 4, method: "tools/call",
     params: { name: "polyth_browser", arguments: { action: "open" }, _meta: { sessionID: "ses-a" } },
   });
   assert.equal(resolvedRuntimeSessionId, "ses-a");
   assert.equal((((allowed?.body.result as Record<string, unknown>)?.isError)), undefined);
-  assert.equal(executed, 1);
+  assert.equal(executed, 2);
   assert.deepEqual((allowed?.body.result as Record<string, unknown>)?.structuredContent, { tabId: "tab-1" });
 
   const remoteIngress = await call({ jsonrpc: "2.0", id: 5, method: "tools/list", params: {} }, false);
@@ -497,6 +502,8 @@ test("agent-tools MCP publishes native tool names and maps calls back to capabil
   try {
     const listed = await request(1, "tools/list") as { result: { tools?: Array<{ name?: string }> } };
     assert.equal(listed.result.tools?.[0]?.name, "polyth_browser");
+    await request(3, "tools/call", { name: "polyth_browser", arguments: {}, _meta: { "ai.opencode/sessionID": "ses-runtime-v2" } });
+    assert.equal(invokedRuntimeSessionId, "ses-runtime-v2");
     const called = await request(2, "tools/call", {
       name: "polyth_browser",
       arguments: { action: "browser.open" },

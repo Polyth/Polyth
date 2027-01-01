@@ -86,6 +86,8 @@ import {
   SERVER_ACCOUNT_ACCESS,
   SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_JOINED_SPACES,
+  SERVER_SETTINGS_TREE,
+  UNATTENDED_SETTINGS_ASKS,
   isJoinedSpaceId,
   SERVER_PERSON_DATA_VOLUME,
   type WorkspaceCheckpointService,
@@ -155,6 +157,8 @@ import { contextRoutes } from "./routes/context.ts";
 import { orgRoutes } from "./routes/org.ts";
 import { sessionRetentionRoutes } from "./routes/sessionRetention.ts";
 import { settingsRoutes } from "./routes/settings.ts";
+import { settingsTreeRoute } from "./routes/settingsTree.ts";
+import { createServerSettingsTree } from "./settingsTree/server.ts";
 import { opencodePendingRoutes } from "./routes/opencodePending.ts";
 import { browseRoutes } from "./routes/browse.ts";
 import { iconifyRoutes } from "./routes/iconify.ts";
@@ -2368,6 +2372,20 @@ export async function boot(opts: BootOptions = {}) {
     behavior,
     isInstanceOwner: isInstanceOwnerAccount,
   })) capabilityContributions.register("polyth", tool);
+  // Every settings page, for agents to read and, once the person allows it,
+  // change (settings-tree.md). Packages add theirs as they are enabled.
+  const settingsTree = createServerSettingsTree({
+    handler: () => httpHandlerRef!,
+    personSpace: (userId, spaceId) => userId
+      ? spaceGateway.resolver.forUser(userId, spaceId)
+      // A pre-canonical installation has one person; elsewhere nobody is meant.
+      : canonicalSecurity() ? undefined : spaceGateway.resolveInternal(spaceId),
+    isInstanceOwner: isInstanceOwnerAccount,
+    requestPermission: (request) => requestAgentToolPermission!(request),
+    unattended: () => services.get(UNATTENDED_SETTINGS_ASKS),
+  });
+  services.provide(SERVER_SETTINGS_TREE, settingsTree.service);
+  capabilityContributions.register("polyth", settingsTree.tool);
   refreshSafeBehavior = async () => {
     try {
       await reconcileLive();
@@ -3321,6 +3339,7 @@ export async function boot(opts: BootOptions = {}) {
       hostFor,
       lifecycle: packageLifecycle,
       routes: routeRegistry,
+      settings: settingsTree.areas,
       onError: (id, error) => console.error(`[polyth] server package "${id}" failed to load`, error),
     })
     : registerDiscoveredPackages({
@@ -3330,6 +3349,7 @@ export async function boot(opts: BootOptions = {}) {
       hostFor,
       lifecycle: packageLifecycle,
       routes: routeRegistry,
+      settings: settingsTree.areas,
       onError: (id, error) => console.error(`[polyth] server package "${id}" failed to load`, error),
     }));
   startTimeline.mark("package code");
@@ -4095,6 +4115,7 @@ export async function boot(opts: BootOptions = {}) {
       },
     }),
     watchClaimRoutes(auth),
+    settingsTreeRoute(settingsTree.tree),
     accountDeletionRoutes({ erase: erasePerson }),
     privateDataRoutes({
       erase: erasePerson,

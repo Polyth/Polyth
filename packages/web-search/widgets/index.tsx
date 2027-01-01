@@ -1,6 +1,7 @@
 import "./styles.css";
 import { createElement } from "react";
 import { defineWebPackage } from "@polyth/web-sdk";
+import { webSearchRegionNames } from "@polyth/web-search/settings";
 import { webSearchCopy } from "./copy.ts";
 import WebSearchSettingsPage from "./WebSearchSettingsPage.tsx";
 
@@ -15,6 +16,10 @@ export default defineWebPackage((host) => () => {
       icon: "telescope",
       order: 10,
       component: () => createElement(WebSearchSettingsPage, { host }),
+      words: (locale) => {
+        const words = webSearchCopy(locale);
+        return { ...words, ...webSearchRegionNames(locale, words.regionWorldwide) };
+      },
       settingsItems: [
         { id: "web-search.enabled", pageId: "web-search", label: copy.enabled, description: copy.enabledDescription, keywords: ["web", "search", "internet", "enable"], focusTarget: "web-search.enabled" },
         { id: "web-search.provider", pageId: "web-search", label: copy.provider, description: copy.providerDescription, keywords: ["exa", "parallel", "firecrawl", "bing", "tavily", "provider"], focusTarget: "web-search.provider" },

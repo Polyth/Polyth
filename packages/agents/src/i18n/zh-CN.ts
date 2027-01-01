@@ -689,6 +689,7 @@ export const zhCN: AgentsMessages = {
   "agents.closingRun": "已记下对话中需要记住的内容",
   "agents.need.done": "已完成",
   "agents.need.approveMessageValue": "可以，去做：{need}",
+  "agents.need.changedMessageValue": "我允许，更改已经完成：{need}。请继续原来的工作。",
   "agents.need.declineMessageValue": "不，不要这样做：{need}。关闭这个请求，如果有其他办法就换一种。",
   "agents.need.declined": "已拒绝",
   "agents.need.settled": "已解决",

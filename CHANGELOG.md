@@ -7,6 +7,33 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — agents set Polyth up for you
+
+### Added
+
+- Agents can change Polyth itself: its look, buttons, chat, notifications,
+  models, permissions and the settings of its packages. Say what you want in
+  your own words. A card shows what becomes of each setting and what that opens
+  up, and **Allow** makes the change. No rule, Auto-approve or Full access
+  allows one without you.
+- An agent that meets something turned off asks you to turn it on, instead of
+  sending you to Settings. A scheduled run leaves the request on the agent's
+  page: **Go ahead** makes the change, and the agent goes on with its work.
+- `polyth settings` finds, reads and changes the same settings from the command
+  line.
+
+### Fixed
+
+- Two OpenCode chats at work in one folder could not use any tool of Polyth:
+  OpenCode 2 names the chat behind a call in a new way.
+- Without borders, a long permission request did not show that it goes on below
+  its edge.
+- A session default cleared on one device came back from another.
+- One project with an id that starts with a digit made all Judgment settings
+  unreadable.
+
+---
+
 ## Unreleased — an agent tells you once, when it is done
 
 ### Fixed

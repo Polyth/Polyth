@@ -82,6 +82,7 @@ export function createHttpHandler(deps: HttpDeps): HttpHandler {
   if (!identityHttp) return createCoreHttpHandler(coreDeps);
   const core = createCoreHttpHandler({
     ...coreDeps,
+    entry: () => handler,
     ...(identityHttp.shellStatus ? { shellStatus: identityHttp.shellStatus.bind(identityHttp) } : {}),
   });
   /** The account and device of a Link device its owner granted full access;
@@ -96,7 +97,7 @@ export function createHttpHandler(deps: HttpDeps): HttpHandler {
     return userId && principal.kind === "paired-device" ? { userId, deviceId: principal.deviceId } : undefined;
   };
 
-  return async (req, res, ingress: RequestIngress) => {
+  const handler: HttpHandler = async (req, res, ingress) => {
     const path = requestPath(req);
     // Desktop/native readiness probes must not need a browser credential. The
     // response contains no tenant data and cannot mutate authority.
@@ -155,6 +156,7 @@ export function createHttpHandler(deps: HttpDeps): HttpHandler {
       deps.admission?.leave();
     }
   };
+  return handler;
 }
 
 /** Keep callers that use the convenience server constructor on the same

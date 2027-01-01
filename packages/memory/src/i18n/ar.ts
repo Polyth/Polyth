@@ -144,6 +144,7 @@ export const ar: MemoryMessages = {
   "memory.policy.maxRecords": "الحد الأقصى للسجلات",
   "memory.policy.maxBytes": "الحد الأقصى للبايتات",
   "memory.policy.blockWithoutMemory": "الحجب عندما تكون الذاكرة غير متاحة",
+  "memory.policy.exclusions": "لا يُحفظ أبدًا",
   "memory.policy.otherProjects": "مشاريع أخرى",
   "memory.policy.crossAsk": "السؤال قبل البحث فيها",
   "memory.policy.crossAllow": "البحث فيها دون سؤال",

@@ -29,6 +29,7 @@ register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: SessionPermissions } = await import("../widgets/SessionPermissions.tsx");
+const { default: PermissionBanner } = await import("../widgets/PermissionBanner.tsx");
 const { setSessions } = await import("../../../apps/web/src/store.ts");
 
 type Fixture = { id: string; sessionId: string; seq: number; time: number; v: number; type: string; data: Record<string, unknown> };
@@ -138,6 +139,35 @@ test("an answer goes to the session and the card leaves at the click", async () 
     assert.deepEqual(decisions, [{ url: "/api/sessions/answered/permission/r1", body: { reply: "once" } }]);
     assert.ok(!view.container.querySelector(".perm-actions"), "not offered a second time");
   } finally { await view.unmount(); }
+});
+
+test("the settings a chat wants to change are one card with one decision", async () => {
+  const decisions = serve(session("answered"));
+  const ask = (requestId: string, title: string) => ({
+    sessionId: "answered", requestId, status: "pending", permission: "package-tool", tool: "polyth_settings", patterns: [title], allowedScopes: ["once"],
+    preview: { title: "polyth_settings", lines: [title] },
+    change: { area: "appearance", page: "Appearance", why: `To see ${title}`, rows: [{ title, before: 1, after: 2 }] },
+  }) as const;
+  const container = dom.document.createElement("div");
+  dom.document.body.append(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  const show = (...permissions: unknown[]) => act(async () => root.render(createElement(PermissionBanner, { permissions: permissions as never })));
+  const texts = (selector: string) => [...container.querySelectorAll(selector)].map((one) => one.textContent);
+  const allow = () => container.querySelector(".permission-allow") as unknown as HTMLButtonElement;
+  try {
+    await show(ask("a", "Color mode"));
+    assert.deepEqual(texts(".permission-request-title"), ["Agent wants to change a setting of Polyth"]);
+    assert.equal(allow().disabled, false);
+
+    await show(ask("a", "Color mode"), ask("b", "Messages"));
+    assert.deepEqual(texts(".permission-request-title"), ["Agent wants to change settings of Polyth: 2"]);
+    assert.deepEqual([texts(".ui-settings-change").length, texts("dt"), texts(".permission-why")], [1, ["Color mode", "Messages"], ["To see Color mode", "To see Messages"]]);
+    assert.equal(allow().disabled, true, "what has just joined was not read yet");
+    await act(async () => { await delay(750); });
+    await act(async () => { allow().click(); await delay(20); });
+    assert.deepEqual(decisions, ["a", "b"].map((id) => ({ url: `/api/sessions/answered/permission/${id}`, body: { reply: "once" } })));
+    assert.equal(container.querySelector(".perm-actions"), null);
+  } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
 test("a refused answer brings the card back with the server's reason", async () => {

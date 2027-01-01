@@ -58,9 +58,9 @@ const rejects = async (promise: Promise<unknown>, code: string, message?: RegExp
 
 test("pre-checks fail before any paid call", async () => {
   const cases: Array<[string, Options, Partial<ToolExecutionContext>, string, string | RegExp]> = [
-    ["off", { settings: { enabled: false, model } }, {}, "forbidden", "Image generation is off. An admin can turn it on in Settings → Images."],
-    ["no model", { settings: { enabled: true } }, {}, "unavailable", "No image model is chosen. An admin picks one in Settings → Images."],
-    ["unavailable", { eligible: false }, {}, "unavailable", "The chosen image model is not available right now. An admin can pick another in Settings → Images."],
+    ["off", { settings: { enabled: false, model } }, {}, "forbidden", 'Image generation is off. An admin can turn it on in Settings → Images. Ask the person to allow it: polyth_settings {"action":"set","path":"image-generation/enabled","value":"on"}.'],
+    ["no model", { settings: { enabled: true } }, {}, "unavailable", 'No image model is chosen. An admin picks one in Settings → Images. Ask the person to allow it: polyth_settings {"action":"set","path":"image-generation/model","value":"opencode::google/gemini-2.5-flash-image"}.'],
+    ["unavailable", { eligible: false }, {}, "unavailable", 'The chosen image model is not available right now. An admin can pick another in Settings → Images. Ask the person to allow it: polyth_settings {"action":"set","path":"image-generation/model","value":"opencode::google/gemini-2.5-flash-image"}.'],
     ["remote", { remote: true }, {}, "unsupported", "Image generation does not work in remote (SSH) projects yet."],
     ["no space", {}, { spaceId: undefined as never }, "forbidden", /Space/],
     ["foreign project", {}, { projectId: "other" }, "forbidden", /no longer available/],

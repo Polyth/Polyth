@@ -26,6 +26,7 @@ import { agentLive } from "./agentLive.ts";
 import { agentAttention } from "./agentFailure.ts";
 import { useAgentSignInNotice } from "./agentSignIn.tsx";
 import { agentStream, agentStatusLine, journalSignature, letterIs, statusAsks, stepDoing } from "./agentStanding.ts";
+import { needTitle } from "./AgentNeeds.tsx";
 import { settleNeed } from "./agentNeeds.ts";
 import { useStore, setUiError } from "../../../apps/web/src/store.ts";
 import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
@@ -334,7 +335,7 @@ export default function AgentScreen({
     if (!settled) throw new Error("not settled");
     const text = verdict === "said"
       ? tr("agents.need.answerMessageValue", { need: need.text, answer: shown })
-      : tr(verdict === "yes" ? "agents.need.approveMessageValue" : "agents.need.declineMessageValue", { need: need.text });
+      : tr(verdict === "no" ? "agents.need.declineMessageValue" : need.change ? "agents.need.changedMessageValue" : "agents.need.approveMessageValue", { need: need.text });
     try {
       return await post(text, { clientId: id, shown });
     } catch (cause) {
@@ -470,7 +471,7 @@ export default function AgentScreen({
       if (id === "settings") {
         const width = widths.find(({ id: width }) => width === chatWidth);
         return settings({
-          ...(column ? {} : { who: { status: agentStatusLine(agent, needs), working: !!running } }),
+          ...(column ? {} : { who: { status: agentStatusLine(agent, needs.map(needTitle)), working: !!running } }),
           actions: (
             <AgentActions
               agent={agent} live={live} busy={busy} guard={guard} onReview={() => setTab("conversation")}
@@ -622,7 +623,7 @@ export default function AgentScreen({
   // It has just been asked for other words, and its record does not say so yet.
   const [first, ...others] = live.waiting;
   const asking = !!aim?.asked && first?.request.requestId === aim.asked && !others.length;
-  const statusText = asking ? tr("agents.status.rewriting") : agentStatusLine(agent, needs);
+  const statusText = asking ? tr("agents.status.rewriting") : agentStatusLine(agent, needs.map(needTitle));
   const inStatus = !asking && statusAsks(agent, needs) ? { inStatus: tr("agents.status.waitingAnswer") } : {};
   const waits = (live.waiting.length > 0 && !asking) || blocked || needs.length > 0;
   const zone = stream.getState().timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;

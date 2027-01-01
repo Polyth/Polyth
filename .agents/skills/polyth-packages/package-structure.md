@@ -188,6 +188,7 @@ fact in two places is a defect even if they currently agree.
 | Widget catalog (id, title, description, slots, sizes, audience, flags) | one data module, e.g. `src/widgetCatalog.ts`, or the manifest `widgets` array | `polyth-plugin.json` `widgets` (generated or test-compared), server `Plugin.manifest.widgets`, web `WidgetPlugin.widgets` (catalog spread + `render`/`settingsRender`) |
 | Module id → component map | one `modules` record | managed `entries.ui` exports it; workspace web entry derives `render` from it |
 | Contributions / settings pages (id, label, group, icon, order) | one data module | manifest `contributions`, workspace `host.settings.registerPage` |
+| What agents may read and change on the settings page | `src/settingsPage.ts` ([settings tree](../../../docs/dev/settings-tree.md)) | `settings` of the server entry |
 | Server wiring (service, routes, watches, agent tools, skill, disposal) | one `createPackageRuntime(host-neutral deps)` returning `{ start, dispose }` | thin workspace `serverEntry.ts` and thin managed `managedEntry.ts` adapters translating their host shape only |
 | Display descriptor (name, description, icon, category) | one location, ideally the manifest | `package.json` `polyth.descriptor` (sync check) |
 

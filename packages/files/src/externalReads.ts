@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { mkdirSync, readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { atomicWriteSync } from "@polyth/plugins";
+import { askForSetting, atomicWriteSync } from "@polyth/plugins";
 
 export interface ExternalReadPolicy {
   /** Absolute folders; a file must sit inside one of them. */
@@ -64,14 +64,23 @@ const allowed = (policy: ExternalReadPolicy, folders: readonly string[], file: s
   policy.extensions.includes(path.extname(file).slice(1).toLowerCase())
   && folders.some((folder) => within(folder, file));
 
-const forbidden = (shown: string): Error => Object.assign(
-  new Error(`Reading ${shown} is not allowed: files outside the project open only from the folders and file types in Settings → File editor`),
+const forbidden = (shown: string, asks: readonly string[] = []): Error => Object.assign(
+  new Error([`Reading ${shown} is not allowed: files outside the project open only from the folders and file types in Settings → File editor`, ...asks].join(". ")),
   { code: "forbidden" },
 );
 
+/** What the person could allow for the file to open. It names only the path that was asked for. */
+const asksFor = (policy: ExternalReadPolicy, folders: readonly string[], file: string): string[] => {
+  const extension = path.extname(file).slice(1).toLowerCase();
+  return [
+    ...(folders.some((folder) => within(folder, file)) ? [] : [askForSetting("files/folders", path.dirname(file), "add")]),
+    ...(!extension || policy.extensions.includes(extension) ? [] : [askForSetting("files/extensions", extension, "add")]),
+  ];
+};
+
 /** Lexical check, for hosts where the real path cannot be resolved (SSH). */
 export function assertExternalReadPath(policy: ExternalReadPolicy, file: string, shown = file): void {
-  if (!allowed(policy, policy.folders, file)) throw forbidden(shown);
+  if (!allowed(policy, policy.folders, file)) throw forbidden(shown, asksFor(policy, policy.folders, file));
 }
 
 /** Resolve an absolute path outside the project, or refuse it. The request is
@@ -81,7 +90,8 @@ export function assertExternalReadPath(policy: ExternalReadPolicy, file: string,
 export async function resolveExternalRead(policy: ExternalReadPolicy, file: string, shown = file): Promise<string> {
   const realFolders = await Promise.all(policy.folders.map((folder) => realpath(folder).catch(() => folder)));
   const requested = path.resolve(file);
-  if (!allowed(policy, [...policy.folders, ...realFolders], requested)) throw forbidden(shown);
+  const folders = [...policy.folders, ...realFolders];
+  if (!allowed(policy, folders, requested)) throw forbidden(shown, asksFor(policy, folders, requested));
   let real: string;
   try {
     real = await realpath(requested);

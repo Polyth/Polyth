@@ -16,6 +16,7 @@ import { autoKeepWarmUntil } from "./autoPolicy.ts";
 import { createKeepWarmController, KEEP_ALIVE_PROMPT, KEEP_WARM_MAX_MINUTES } from "./keepWarm.ts";
 import { KEEP_WARM_PACKAGE_ID } from "./settings.ts";
 import { createKeepWarmSettingsStore } from "./settingsStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const TICK_MS = 5_000;
 
@@ -184,6 +185,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess([KEEP_WARM_PACKAGE_ID]),
     routes,
+    settings: settingsPage,
     onEnable() {
       generation++;
       const admitted = generation;

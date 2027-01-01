@@ -144,6 +144,7 @@ export const zhCN: MemoryMessages = {
   "memory.policy.maxRecords": "最大记录数",
   "memory.policy.maxBytes": "最大字节数",
   "memory.policy.blockWithoutMemory": "记忆不可用时阻止运行",
+  "memory.policy.exclusions": "永不记住",
   "memory.policy.otherProjects": "其他项目",
   "memory.policy.crossAsk": "搜索前先询问",
   "memory.policy.crossAllow": "无需询问直接搜索",

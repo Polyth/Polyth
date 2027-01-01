@@ -181,6 +181,18 @@ export {
   type SessionRuntimeBinding,
 } from "./serverPackage.ts";
 export {
+  accountSettings,
+  askForSetting,
+  SERVER_SETTINGS_TREE,
+  UNATTENDED_SETTINGS_ASKS,
+  type ServerSettingsTree,
+  type SettingsArea,
+  type SettingsDocument,
+  type SettingsField,
+  type SettingsRows,
+  type UnattendedSettingsAsks,
+} from "./settingsTree.ts";
+export {
   SPACE_SECURE_SAFE,
   type SpaceSecureSafeRegistry,
 } from "./pluginRouteShared.ts";

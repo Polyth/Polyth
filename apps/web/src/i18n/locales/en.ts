@@ -258,6 +258,9 @@ export const en = {
   "common.more": "More",
   "common.next": "Next",
   "common.none": "None",
+  "common.on": "On",
+  "common.off": "Off",
+  "common.notSet": "Not set",
   "common.pause": "Pause",
   "common.refresh": "Refresh",
   "common.remove": "Remove",
@@ -5108,6 +5111,16 @@ export const en = {
   "settings.users.privateDataEraseBody": "Their private chats, Only me rooms, personal notes and connected accounts are deleted for good. This can’t be undone.",
   "settings.users.privateDataErased": "{name}’s private data was erased.",
   "settings.users.privateDataEraseIncomplete": "Some of this person’s private data couldn’t be erased. Try again.",
+  "settingschange.asks": "Agent wants to change a setting of Polyth",
+  "settingschange.asksSeveral": "Agent wants to change settings of Polyth: {count}",
+  "settingschange.spends": "This spends money or model limits.",
+  "settingschange.sends": "Some of your data will go to an outside service.",
+  "settingschange.accounts": "Agents will be able to act from the connected accounts.",
+  "settingschange.reads": "Agents will see what is there, and it may be private.",
+  "settingschange.runs": "This runs code on the server.",
+  "settingschange.unasked": "Agents will do more without asking you.",
+  "settingschange.deletes": "What is deleted cannot be brought back.",
+  "settingschange.people": "Other people may get to see chats.",
 } as const;
 
 export type AppMessageKey = keyof typeof en;

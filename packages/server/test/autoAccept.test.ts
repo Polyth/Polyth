@@ -9,11 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createStore } from "@polyth/session";
-import type { AgentRuntime, Project, ProjectService, RuntimeEvent } from "@polyth/contracts";
+import type { AgentRuntime, Project, ProjectService, RequestAs, RuntimeEvent } from "@polyth/contracts";
 import { createApprovalDefaultsService, createAutoAcceptStore, type ApprovalDefaultsService, type PermissionRule, type PermissionScopeCheck, type PermissionService } from "@polyth/permissions";
 import { createSessionService, GUARDED_SPACE_AUTO_APPROVE_MESSAGE, type Broadcaster } from "../src/sessions.ts";
 import { secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata } from "../src/behaviorTools.ts";
+import { SETTINGS_TOOL_ID, SETTINGS_TOOL_NAME } from "../src/settingsTree/tool.ts";
 
 type Emit = (sessionId: string, ev: RuntimeEvent) => void;
 
@@ -1719,8 +1720,19 @@ test("only the turn's own person approves a Credential Vault run, and never for 
   assert.equal(await second, "deny");
 });
 
+type PersonAsk = Pick<Parameters<ReturnType<typeof harness>["sessions"]["requestAgentToolPermission"]>[0], "toolId" | "toolName" | "metadata" | "change">;
+const BEHAVIOR_CHANGE: PersonAsk = {
+  toolId: BEHAVIOR_UPDATE_TOOL_ID,
+  toolName: "polyth_behavior_update",
+  metadata: behaviorUpdateApprovalMetadata({ action: "add", text: "Reply in Ukrainian." }),
+};
+
 /** Ask a global-instructions change in a session where `ann` sent the turn. */
-const behaviorChangeSession = async (opts: Parameters<typeof harness>[0], level: "off" | "on" | "all") => {
+const behaviorChangeSession = async (
+  opts: Parameters<typeof harness>[0],
+  level: "off" | "on" | "all",
+  tool = BEHAVIOR_CHANGE,
+) => {
   const h = harness(opts);
   const { id } = await h.sessions.create({ projectId: "p1", title: "T" });
   await h.store.patchProjection!(id, (current) => ({ ...current, actor: { userId: "ann" } }));
@@ -1733,10 +1745,8 @@ const behaviorChangeSession = async (opts: Parameters<typeof harness>[0], level:
     projectId: "p1",
     cwd,
     harnessId: "opencode",
-    toolId: BEHAVIOR_UPDATE_TOOL_ID,
-    toolName: "polyth_behavior_update",
     owner: "polyth",
-    metadata: behaviorUpdateApprovalMetadata({ action: "add", text: "Reply in Ukrainian." }),
+    ...tool,
   });
   const openCard = async () => {
     await flush();
@@ -1762,6 +1772,49 @@ test("a global-instructions change always waits for a person: Full access and al
     await sessions.replyPermission(id, (card.data as { requestId: string }).requestId, "reject", undefined, { userId: "ann" });
     assert.equal(await pending, "deny");
   }
+});
+
+test("a change to Polyth is made once, by the request of the person who allows it, before the agent hears of it", async () => {
+  const made: unknown[] = [];
+  let refuse = true;
+  const card = { area: "appearance", page: "Appearance", why: "Темніше", rows: [{ title: "Theme", before: "light", after: "dark" }] };
+  const { sessions, store, id, ask, openCard } = await behaviorChangeSession({ permission: "allow" }, "all", {
+    toolId: SETTINGS_TOOL_ID,
+    toolName: SETTINGS_TOOL_NAME,
+    change: {
+      card,
+      async make(request) {
+        await flush();
+        if (refuse) throw Object.assign(new Error("another device may"), { code: "forbidden" });
+        made.push(request);
+      },
+    },
+  });
+  const request = (async () => ({ status: 200, body: {} })) as RequestAs;
+  const pending = ask();
+  const open = (await openCard())!.data as { requestId: string; manual?: boolean; allowedScopes?: string[]; change?: unknown; preview?: { title: string; lines: string[] } };
+  assert.deepEqual(open.change, card);
+  assert.deepEqual([open.manual, open.allowedScopes], [true, ["once"]], "Full access and allow rules never answer it");
+  assert.deepEqual(open.preview?.lines, ["Theme: light → dark"]);
+
+  const allow = (who: { userId: string; request?: RequestAs }) => sessions.replyPermission(id, open.requestId, "always", undefined, who);
+  await assert.rejects(allow({ userId: "bea", request }), { code: "forbidden" }, "not their turn");
+  await assert.rejects(allow({ userId: "ann" }), { code: "forbidden" }, "no request to make it with");
+  await assert.rejects(allow({ userId: "ann", request }), /another device may/);
+  assert.ok(await openCard(), "a refused change leaves the card open");
+
+  refuse = false;
+  const presses = await Promise.allSettled([allow({ userId: "ann", request }), allow({ userId: "ann", request })]);
+  assert.ok(presses.some(({ status }) => status === "fulfilled"));
+  assert.deepEqual(made, [request], "two presses make it once");
+  assert.equal(await pending, "allow");
+  assert.equal((await store.events(id)).filter((event) => event.type === "permission/resolved").length, 1);
+
+  const second = ask();
+  const next = (await openCard())!.data as { requestId: string };
+  await sessions.replyPermission(id, next.requestId, "reject", undefined, { userId: "ann", request });
+  assert.equal(await second, "deny");
+  assert.equal(made.length, 1, "declined, it is not made");
 });
 
 test("only the turn's own person approves a global-instructions change, once, and never through a parent", async () => {

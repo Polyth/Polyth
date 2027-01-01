@@ -1,6 +1,7 @@
 import { DEFAULT_OPENCODE_RUNTIME_POLICY, type RouteHandler } from "@polyth/contracts";
 import { localOnlyRemoteAccess, SERVER_OPENCODE_RUNTIME_POLICY, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { createOpenCodeRuntimePolicyStore } from "./runtimePolicyStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
   const store = createOpenCodeRuntimePolicyStore((space) => host.spaceStorage(space));
@@ -40,6 +41,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess(["opencode"]),
     routes,
+    settings: settingsPage,
     onEnable() { enabled = true; changed(); },
     onDisable() { enabled = false; changed(); },
   };

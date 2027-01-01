@@ -92,14 +92,14 @@ export function statusAsks(agent: ScheduleTaskDto, needs: readonly unknown[]): "
 }
 
 /** The status line, in the order the page answers first: waiting, working, failed, paused, next wake.
- *  What a report asked is named: it may stand in an earlier day, among the words of that report. */
-export function agentStatusLine(agent: ScheduleTaskDto, needs: readonly { text: string }[], now = Date.now()): string {
+ *  What a report asked is named by its title: it may stand in an earlier day, among the words of that report. */
+export function agentStatusLine(agent: ScheduleTaskDto, needs: readonly string[], now = Date.now()): string {
   const live = agentLive(agent);
   if (live.phase === "review") return tr("agents.reviewNeeded");
   const asks = statusAsks(agent, needs);
   if (asks === "request") return tr("agents.status.waitingAnswer");
   if (asks === "need") {
-    const what = needs[0]!.text;
+    const what = needs[0]!;
     return needs.length === 1 ? tr("agents.status.waitingForValue", { what }) : tr("agents.status.waitingForManyValue", { count: needs.length, what });
   }
   if (letterIs(live.running, "rewriting")) return tr("agents.status.rewriting");

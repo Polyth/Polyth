@@ -58,6 +58,7 @@ import type { TrustedServerPluginHost } from "./trustedServerEntry.ts";
 import type { PairedSocketRegistry } from "./pairedSockets.ts";
 import type { PeopleHost } from "./personConnections.ts";
 import { packageScopedSecureSafe } from "./opaqueNamespace.ts";
+import type { SettingsArea } from "./settingsTree.ts";
 
 const err = (code: string, message: string) => Object.assign(new Error(message), { code });
 
@@ -75,6 +76,8 @@ export function localOnlyRemoteAccess(routeScopes: readonly string[]): RemoteAcc
 export interface ServerPackage {
   routes?: RouteHandler;
   remoteAccess?: RemoteAccessPolicy;
+  /** Its settings page for agents; there while the package is enabled. */
+  settings?: SettingsArea;
   /** The server start waits for this, one package after another: register here,
    *  and leave checks and upkeep to `afterStart`. */
   onEnable?: () => void | Promise<void>;
@@ -2083,6 +2086,9 @@ export async function loadServerPackage(
         `registerPackage for "${discovered.id}" returned a non-function "${field}"`,
       );
     }
+  }
+  if (pkg.settings !== undefined && (!pkg.settings || typeof pkg.settings !== "object" || typeof pkg.settings.title !== "string")) {
+    throw err("invalid-input", `registerPackage for "${discovered.id}" returned invalid settings`);
   }
   if (pkg.remoteAccess !== undefined) {
     if (!pkg.remoteAccess || typeof pkg.remoteAccess !== "object" || Array.isArray(pkg.remoteAccess)) {

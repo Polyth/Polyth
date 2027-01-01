@@ -48,6 +48,7 @@ import { createHarnessUpdateChecker, harnessUpdateStatus, type HarnessUpdateChec
 import { createHarnessAutoUpdater, type AutoUpdateRelease, type HarnessAutoUpdater } from "./autoUpdate.ts";
 import { editionUnavailable, workstationEdition } from "./edition.ts";
 import { pruneHarnessVersions, type HarnessVersionPrune } from "./versionStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const HARNESS_REMOTE_ACCESS = localOnlyRemoteAccess(["harnesses"]);
 
@@ -1508,6 +1509,7 @@ export default function registerPackage(host: ServerPackageHost) {
     return {
         routes: harnessRoutes(host, installs, { installContainment, updateChecker, autoUpdates, nativeHistory: skeletons }),
         remoteAccess: HARNESS_REMOTE_ACCESS,
+        settings: settingsPage,
         onEnable() {
             active = true;
             // The workstation edition runs no updater, so it schedules none.

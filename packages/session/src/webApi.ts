@@ -77,6 +77,7 @@ import type {
   SessionMovePreview,
   SessionMoveResult,
   SessionProjection,
+  SettingsAsk,
   SessionRef,
   ShellTurnResult,
   SpaceMemberDto,
@@ -752,7 +753,7 @@ export interface ScheduleRunDto {
   timeline?: Array<{ at: number; text: string; kind?: "wait" | "resume"; until?: number }>;
   /** Once finished: what the report says only the person can do. `done`:
    *  settled by the person, or by a later report of the agent (`note`: how). */
-  needs?: Array<{ text: string; kind?: "decision" | "question"; options?: string[]; many?: boolean; detail?: string; url?: string; done?: { at: number; by: "user" | "agent"; answer?: "yes" | "no"; note?: string } }>;
+  needs?: Array<{ text: string; kind?: "decision" | "question"; change?: SettingsAsk; options?: string[]; many?: boolean; detail?: string; url?: string; done?: { at: number; by: "user" | "agent"; answer?: "yes" | "no"; note?: string } }>;
   /** Why a run that did not finish ended. `person`: someone stopped it;
    *  `cut`: its turn was cut under it and its own continuations ran out;
    *  `route`: its model refused (sign-in, quota, the model itself);

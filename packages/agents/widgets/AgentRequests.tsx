@@ -4,18 +4,19 @@
 // is the form for a key. Typed words are an answer to a question, never a
 // permission and never a key.
 import { useRef, useState, type ReactNode } from "react";
-import { withoutSessionLinks, type JsonObject } from "@polyth/contracts";
+import { withoutSessionLinks, type JsonObject, type SettingsChangeCard } from "@polyth/contracts";
 import { api, type ScheduleRunDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { guardedMayAllow, guardedMayAlways, useGuardrails } from "../../../apps/web/src/guardrails.ts";
 import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
-import { ExternalLinkIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { ExternalLinkIcon, SettingsChange } from "../../../apps/web/src/components/ui/index.ts";
 import {
   permissionWords, quickAsk, StandingForm, StandingIcon, StandingMishap, StandingReplies, StandingTurn, StandingUnder, StandingWait, StandingYou, useChatLog, useNow, useStanding,
   type StandingAnswer, type StandingEntryProps,
 } from "@polyth/standing-chat/widgets";
 import { shortDuration, type AgentLive } from "./agentLive.ts";
 import { timeOf } from "./agentDates.ts";
+import { changeTitle } from "./AgentNeeds.tsx";
 import { useAgentPage } from "./agentPage.tsx";
 
 type Waiting = NonNullable<ScheduleRunDto["waiting"]>[number];
@@ -42,6 +43,8 @@ interface AskedRequest {
   /** The question a press can answer. */
   quick: ReturnType<typeof quickAsk>;
   words: PermissionWords | undefined;
+  /** The change of Polyth it asks for. */
+  change: SettingsChangeCard | undefined;
   /** What a press can answer; empty for what takes more than that. */
   answers: readonly StandingAnswer[];
   answer(answer: StandingAnswer): void;
@@ -84,7 +87,7 @@ export function useRequest(requestId: string, waits?: AgentLive["waiting"][numbe
     ];
   }
   return {
-    request, sessionId, question, quick, words, answers, failed,
+    request, sessionId, question, quick, words, change: permission?.change, answers, failed,
     reading: feed === "loading",
     answered: said.get(requestId),
     resolved: (permission ?? model.secrets.find((one) => one.requestId === requestId))?.status === "resolved",
@@ -105,7 +108,7 @@ export function RequestView({ entry }: StandingEntryProps) {
   const { requestId } = entry.data as { requestId: string };
   const shown = useRequest(requestId);
   if (!shown) return null;
-  const { request, sessionId, question, quick, words, answers, answered } = shown;
+  const { request, sessionId, question, quick, words, change, answers, answered } = shown;
   const mine = answered && <StandingYou entry={{ id: `${entry.id}:answer`, kind: "you", at: entry.at, text: answered }} />;
   const note = requestNote(agent, request, now || Date.now());
   const label = `${tr(request.kind === "question" ? "agents.requestQuestion" : "agents.requestPermission")}, ${labels.time(entry.at)}`;
@@ -134,30 +137,30 @@ export function RequestView({ entry }: StandingEntryProps) {
   }
 
   if (!words && shown.reading) return <StandingWait lines={2} />;
-  if (shown.resolved || answered) return words ? <><Asked words={words} entry={entry} label={label} />{mine}</> : null;
+  if (shown.resolved || answered) return words ? <><Asked words={words} change={change} entry={entry} label={label} />{mine}</> : null;
   if (!words || !answers.length) return card("session.permission.requests");
   return (
     <>
-      <Asked words={words} entry={entry} label={label} note={note}><StandingReplies own={false} answers={answers} onAnswer={shown.answer} /></Asked>
+      <Asked words={words} change={change} entry={entry} label={label} note={note}><StandingReplies own={false} answers={answers} onAnswer={shown.answer} /></Asked>
       {mishap}
     </>
   );
 }
 
 /** A permission as a question: "May I push the branch?" */
-export const mayWords = ({ title }: PermissionWords): string =>
-  (title ? tr("standing.matter.mayI", { what: title }) : tr("standing.matter.mayIDo"));
+export const requestTitle = ({ words, change }: Pick<AskedRequest, "words" | "change">): string => (change ? changeTitle(change)
+  : words?.title ? tr("standing.matter.mayI", { what: words.title }) : tr("standing.matter.mayIDo"));
 
 /** Every line of what it would do: what is asked for is never shortened. */
 export const factLines = ({ facts }: PermissionWords): string =>
   facts.map(({ name, value }) => (name ? `${name}: ${value}` : value)).join("\n");
 
-function Asked({ words, entry, label, note, children }: { words: PermissionWords; entry: StandingEntryProps["entry"]; label: string; note?: string; children?: ReactNode }) {
+function Asked({ words, change, entry, label, note, children }: Pick<AskedRequest, "change"> & { words: PermissionWords; entry: StandingEntryProps["entry"]; label: string; note?: string; children?: ReactNode }) {
   const lines = factLines(words);
   return (
     <StandingTurn entry={entry} text={[words.title, lines].filter(Boolean).join("\n")} label={label} always {...(note ? { note } : {})}>
-      <p dir="auto">{mayWords(words)}</p>
-      {lines && <pre className="standing-command" dir="ltr">{lines}</pre>}
+      <p dir="auto">{requestTitle({ words, change })}</p>
+      {change ? <SettingsChange card={change} /> : lines && <pre className="standing-command" dir="ltr">{lines}</pre>}
       {words.risky && <p className="standing-ask-why">{tr("standing.matter.risky")}</p>}
       {children}
     </StandingTurn>

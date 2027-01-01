@@ -3747,6 +3747,37 @@ const pt: Table = {
 
 export const MONITORING_TABLES: Readonly<Record<string, Table>> = { de, fr, pl, "pt-BR": ptBR, it, es, "zh-CN": zhCN, bg, ar, pt };
 
+/** What the settings page names (`../src/settingsPage.ts`), for the card of a change an agent asks for. */
+const SETTINGS: Table = {
+  "Monitoring": "Моніторинг",
+  "What agents can read": "Що можуть читати агенти",
+  "Host metrics": "Показники хоста",
+  "Process names": "Назви процесів",
+  "Service status": "Стан служб",
+  "Logs": "Логи",
+  "Log sources": "Джерела логів",
+  "Services": "Служби",
+  "Memory in use": "Використання пам’яті",
+  "Load per CPU core": "Навантаження на ядро CPU",
+  "Disk in use": "Використання диска",
+  "Watch memory": "Стежити за пам’яттю",
+  "Watch load": "Стежити за навантаженням",
+  "Watch disk": "Стежити за диском",
+  "Watch services": "Стежити за службами",
+  "Wait before warning": "Чекати перед попередженням",
+  "Same problem within": "Та сама проблема протягом",
+  "Hand incidents to the Monitoring agent": "Передавати інциденти агенту моніторингу",
+  "Addresses": "Адреси",
+  "Hide Monitoring in this project": "Сховати Моніторинг у цьому проєкті",
+  "Servers": "Сервери",
+  "Connection": "З’єднання",
+  "Name": "Назва",
+};
+export function monitoringSettingsWords(locale: string): Table {
+  const t = monitoringWords(locale);
+  return Object.fromEntries(Object.entries(SETTINGS).map(([english, ukrainian]) => [english, t(english, ukrainian)]));
+}
+
 /** Exact locale first, then its language (`zh` → `zh-CN`); English when neither exists. */
 export function monitoringWords(locale: string): Words {
   const language = locale.split("-")[0]!.toLowerCase();

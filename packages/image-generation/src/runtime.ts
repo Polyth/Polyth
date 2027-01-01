@@ -10,6 +10,7 @@ import type {
 } from "@polyth/contracts";
 import { imageError, imageErrorCode, type ImageErrorCode } from "./errors.ts";
 import { eligibleImageModels, type ImageModelOption, type ImageModelSource } from "./models.ts";
+import { askForSetting } from "@polyth/plugins";
 import { sameImageModel } from "./settings.ts";
 import type { ImageSettingsStore } from "./settingsStore.ts";
 
@@ -149,13 +150,13 @@ export class ImageGenerationRuntime {
     if (!project) throw imageError("forbidden", "the active project is no longer available in this Space");
 
     const state = this.#deps.settings.read(space);
-    if (!state.settings.enabled) throw imageError("forbidden", "Image generation is off. An admin can turn it on in Settings → Images.");
+    if (!state.settings.enabled) throw imageError("forbidden", `Image generation is off. An admin can turn it on in Settings → Images. ${askForSetting("image-generation/enabled", "on")}`);
     const chosen = state.settings.model;
-    if (!chosen) throw imageError("unavailable", "No image model is chosen. An admin picks one in Settings → Images.");
+    if (!chosen) throw imageError("unavailable", `No image model is chosen. An admin picks one in Settings → Images. ${askForSetting("image-generation/model", "opencode::google/gemini-2.5-flash-image")}`);
     const eligible = await eligibleImageModels(this.#deps.models);
     const model: ImageModelOption | undefined = eligible.find((item) => sameImageModel(item, chosen));
     if (!model) {
-      throw imageError("unavailable", "The chosen image model is not available right now. An admin can pick another in Settings → Images.");
+      throw imageError("unavailable", `The chosen image model is not available right now. An admin can pick another in Settings → Images. ${askForSetting("image-generation/model", "opencode::google/gemini-2.5-flash-image")}`);
     }
     if (project.remote) throw imageError("unsupported", "Image generation does not work in remote (SSH) projects yet.");
 

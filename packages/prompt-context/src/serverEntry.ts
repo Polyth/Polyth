@@ -10,6 +10,7 @@ import {
 import { firstRequestTokens, reportTotals } from "./report.ts";
 import { chatSourceRows, createChatOverridesStore, normalizeChatOverrides } from "./chat.ts";
 import { createContextPolicyStore } from "./store.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { subagentRule } from "./subagents.ts";
 import {
   CONTEXT_CHAT_PATH,
@@ -180,6 +181,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess([CONTEXT_PACKAGE_ID]),
     routes,
+    settings: settingsPage,
     onEnable() {
       // Resolved here, not at registration: the host provides it during boot.
       installed ??= host.services.get(CONTEXT_SOURCES)?.setPolicy(CONTEXT_PACKAGE_ID, policy);

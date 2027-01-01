@@ -55,6 +55,7 @@ import { listenEndpointKey, speakEndpointKey } from "./voiceHealth.ts";
 import { createSayScheduler } from "./sayScheduler.ts";
 import { synthesizeSayClip } from "./saySpeech.ts";
 import { createSayAgentTool, deliverSayJob } from "./sayTool.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 interface VoiceEngineSettings {
   baseUrl: string;
@@ -920,6 +921,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let capabilities: Disposable[] = [];
   return {
     remoteAccess: DICTATION_REMOTE_ACCESS,
+    settings: settingsPage,
     routes: async (request) => routes ? routes(request) : false,
     onEnable() {
       const dictationRoute = dictationRoutes(dictation, () => {

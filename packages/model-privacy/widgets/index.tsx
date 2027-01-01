@@ -47,6 +47,7 @@ export default defineWebPackage((host) => () => {
       group: "Engineering",
       icon: "shield",
       component: ModelPrivacySettings,
+      words: (locale) => createModelPrivacyCopy(locale).settings,
       settingsItems: [
         {
           id: "model-privacy.marks",

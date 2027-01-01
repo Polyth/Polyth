@@ -37,6 +37,7 @@ import { resolveQuotaRuntime } from "./opencodeAuth.ts";
 import { buildModelRouting, DEFAULT_ROUTING_WINDOW_DAYS, ROUTING_CATALOG_MAX_AGE_MS } from "./routing.ts";
 import { parseAlertLedger, type UsageAlertLedger } from "./alertLedger.ts";
 import { mergePersonAlertLedgers, readPersonAlertLedgers, type AlertLedgerSlot } from "./alertLedgerStore.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 const stringList = (value: unknown, max = 128): string[] | undefined => {
   if (value === undefined) return undefined;
@@ -472,6 +473,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess(["usage"]),
     routes: usageRoutes(analytics, host, limits, codingPlan),
+    settings: settingsPage,
     onEnable() {
       accounts = harnessAccounts;
       limits.start();

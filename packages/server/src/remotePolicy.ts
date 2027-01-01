@@ -238,6 +238,9 @@ export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["POST"], path: "/api/spaces/:id/activate", capability: REMOTE_CAPABILITY.coreSessionsControl, mutation: true },
     { methods: ["GET"], path: "/api/settings/client", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: false },
     { methods: ["PUT"], path: "/api/settings/client", capability: REMOTE_CAPABILITY.coreSessionsControl, mutation: true },
+    // Opens nothing by itself: each setting is read and saved by a request of
+    // the same device, which its own rule must allow.
+    { methods: ["POST"], path: "/api/settings/tree", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: true, maxBodyBytes: 256 * 1024 },
     // A device's own launch timings (routes/launchTimelines.ts): it writes and
     // reads only the records of the person it is paired as, so reporting them
     // needs no more than the right to read that person's sessions.

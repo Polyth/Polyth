@@ -14,6 +14,7 @@ export default defineWebPackage((host) => () => {
       icon: "image",
       order: 11,
       component: () => createElement(ImageSettingsPage, { host }),
+      words: imageCopy,
       settingsItems: [
         { id: "image-generation.enabled", pageId: "image-generation", label: copy.enabled, description: copy.enabledDescription, keywords: ["image", "images", "picture", "generate", "photo", "illustration", "gemini", "dall-e"], focusTarget: "image-generation.enabled" },
         { id: "image-generation.model", pageId: "image-generation", label: copy.model, description: copy.modelHint, keywords: ["image", "model", "gemini", "openai", "openrouter"], focusTarget: "image-generation.model" },

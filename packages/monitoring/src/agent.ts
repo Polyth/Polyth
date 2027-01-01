@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { atomicWriteSync, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import type { SpaceStorage } from "@polyth/contracts";
-import { SYSTEM_ADMIN_RULES, type MonitoringAgentState } from "./contracts.ts";
+import { DENIED_RULE, SYSTEM_ADMIN_RULES, type MonitoringAgentState } from "./contracts.ts";
 
 /** One agent, as much of it as Monitoring reads. */
 export interface AgentLike {
@@ -14,6 +14,7 @@ export interface AgentLike {
   projectId: string;
   spaceId?: string;
   title?: string;
+  prompt?: string;
   enabled: boolean;
   tripped?: unknown;
   lastSessionId?: string;
@@ -24,6 +25,7 @@ export interface MonitoringAgents {
   list(projectId?: string): AgentLike[];
   get(id: string): AgentLike | undefined;
   create(input: Record<string, unknown>): AgentLike;
+  update(id: string, patch: { prompt: string }): AgentLike;
   runNow(id: string, opts?: { input?: string }): Promise<unknown>;
   agentForSession(sessionId: string): { agentId: string } | undefined;
 }
@@ -43,6 +45,9 @@ const CHARTER = [
   "Keep what lasts in your notebook: what is normal for each machine, recurring problems and what fixed them.",
   "End every report with one line that starts with `Summary:` (keep that word in English) and gives the finding in one sentence, in the language you answer in.",
 ].join("\n");
+
+/** DENIED_RULE in charters made before an agent could ask for a permission. */
+const OLD_DENIED_RULE = "Never bypass a denied Monitoring operation using shell, SSH, files or another agent. Do not change your own access policy.";
 
 /** What a new Monitoring agent is. Its owner is the person it acts for. */
 export function responderInput(spaceId: string, projectId: string, ownerUserId: string | undefined, locale?: string): Record<string, unknown> {
@@ -137,6 +142,10 @@ export function createResponders(host: ServerPackageHost) {
     }
     const agent = service.get(record.agentId);
     if (!agent || agent.spaceId !== spaceId) return { state: "removed", agentId: record.agentId, service };
+    // The charter is the person's; only the package's own old rule in it is replaced, word for word.
+    if (agent.prompt?.includes(OLD_DENIED_RULE)) {
+      try { service.update(agent.id, { prompt: agent.prompt.replace(OLD_DENIED_RULE, DENIED_RULE) }); } catch { /* tried again next time */ }
+    }
     // Paused, tripped, or a person took Monitoring's wake off it: Monitoring does not wake it.
     return { state: agent.enabled && !agent.tripped && hasWake(agent) ? "active" : "paused", agent, agentId: agent.id, service };
   };

@@ -35,6 +35,7 @@ import { PackageGlyph } from "./settings/packageIcons.tsx";
 import PackageTourOverlay from "./PackageTourOverlay.tsx";
 import { openPackageTour } from "../packages/onboarding/controller.ts";
 import { settingsPageToPackageId } from "../packages/onboarding/pageMap.ts";
+import { settingsPageIcon } from "../packages/settingsPage.ts";
 import { getPackageOnboarding, subscribePackageOnboardings } from "../packages/onboarding/registry.ts";
 import { useModalSurface } from "./a11y/Dialog.tsx";
 import { tr } from "../i18n/index.ts";
@@ -230,25 +231,8 @@ const GROUP_LABELS: Record<NavGroup, string> = {
   System: tr("settingsview.system"),
 };
 
-// The host's own pages' glyphs; a package's page wears the icon it declares.
-const HOST_PAGE_ICONS: Readonly<Record<string, string>> = {
-  general: "settings",
-  appearance: "palette",
-  chat: "chat",
-  notifications: "bell",
-  sessions: "layers",
-  behavior: "brain",
-  projects: "files",
-  packages: "package",
-  users: "user",
-  spaces: "layout-grid",
-  "command-line": "terminal",
-  about: "info",
-  desktop: "network",
-};
-
 function SettingsNavIcon({ pageId, icon }: { pageId: string; icon?: string }) {
-  return <PackageGlyph icon={HOST_PAGE_ICONS[pageId] ?? icon ?? "settings"} size={16} strokeWidth={1.8} />;
+  return <PackageGlyph icon={settingsPageIcon(pageId, icon)} size={16} strokeWidth={1.8} />;
 }
 
 // Package pages register asynchronously after boot. Until the first boot has

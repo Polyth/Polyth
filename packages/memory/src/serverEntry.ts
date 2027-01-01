@@ -11,6 +11,7 @@ import { JUDGMENT_SERVICE } from "@polyth/judgment/server";
 import { createMemoryRuntimeService, createMemoryService, erasePersonMemory, openEverySpace, personMemoryBytes, memoryRoutes, registerMemoryTool, type ScopedMemorySource } from "./service.ts";
 import { createSpaceMemoryStores } from "./spaceStore.ts";
 import { REFLECT_DURABILITY_DESCRIPTOR, unregisterReflectDurability } from "./reflectService.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
   // One database per Space, in this package's own directory. A store is opened
@@ -32,6 +33,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     // Explicit local-only inventory; paired devices remain default-deny.
     remoteAccess: { routeScopes: ["memory"], http: [] },
     routes: memoryRoutes(host, service),
+    settings: settingsPage,
     onEnable() {
       tool = registerMemoryTool(host, service);
       const judgment = host.services?.get ? host.services.get(JUDGMENT_SERVICE) : undefined;

@@ -18,6 +18,7 @@ import {
 } from "@polyth/harness-runtime/remote-host";
 import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
+import { settingsPage } from "./settingsPage.ts";
 import { COMMANDCODE_BRIDGE_SOURCE } from "./bridgeSource.ts";
 import { createCommandCodeSmallModelRunner } from "./smallModel.ts";
 import {
@@ -488,6 +489,7 @@ export default function registerPackage(host: ServerPackageHost) {
   });
   return {
     remoteAccess: localOnlyRemoteAccess(["backend-commandcode"]),
+    settings: settingsPage,
     routes: accounts.routes,
     onEnable: accounts.onEnable,
     onDisable: accounts.onDisable,

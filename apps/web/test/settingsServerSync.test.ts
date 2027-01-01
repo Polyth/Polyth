@@ -119,7 +119,7 @@ test("client settings round-trip through the server and apply on inbound frames"
   // Session defaults ride along so server-side small-model generation (commit
   // messages, next-action, task brief) honours the model the user picked.
   assert.match(settingsSync, /sessionDefaults:\s*getSessionDefaults\(\)/);
-  assert.match(settingsSync, /setSessionDefaults\(parseSessionDefaults\(JSON\.stringify\(mergedDefaults\)\)\)/);
+  assert.match(settingsSync, /replaceSessionDefaults\(parseSessionDefaults\(JSON\.stringify\(mergedDefaults\)\)\)/);
 
   // Model-picker state is part of the same server-owned account blob. Existing
   // local prefs only seed an older/empty server record; after that the server

@@ -11,6 +11,7 @@ import type {
 } from "@polyth/contracts";
 import { roleAtLeast } from "@polyth/contracts";
 import {
+  askForSetting,
   atomicWriteSync,
   resolveConnectionOwner,
   type ConnectionOrigin,
@@ -867,7 +868,7 @@ export function createTaskTrackerManagement(options: TaskTrackerManagementOption
       return `The person this turn acts for is not a member of this Space, so no ${name} account can be used.`;
     }
     if (reason === "service-not-allowed") {
-      return `This turn acts for no one, and this Space doesn't let agents use its shared ${name} account. A Space admin can allow it in Tasks settings.`;
+      return `This turn acts for no one, and this Space doesn't let agents use its shared ${name} account. A Space admin can allow it in Tasks settings. ${askForSetting("task-trackers/agentsMayUseService", "on")}`;
     }
     return `No ${name} account is available to this agent. Connect your ${name} account in Tasks settings and turn it on for this Space; agents use the account of the person who sent the message.`;
   };

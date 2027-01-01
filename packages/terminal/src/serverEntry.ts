@@ -28,6 +28,7 @@ import {
   type ServerPackageHost,
   type WsAttachAuth,
 } from "@polyth/plugins";
+import { settingsPage } from "./settingsPage.ts";
 import { createTerminalService, type TerminalService } from "./index.ts";
 import { materializeCompositeWorkspace } from "./compositeWorkspace.ts";
 import { createTerminalContainmentLedger } from "./containmentLedger.ts";
@@ -475,6 +476,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: TERMINAL_REMOTE_ACCESS,
     routes: async (request) => routes ? routes(request) : false,
+    settings: settingsPage,
     onEnable() {
       wsEnabled = true;
       routes ??= terminalRoutes({

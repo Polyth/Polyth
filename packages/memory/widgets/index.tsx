@@ -3,6 +3,7 @@ import { defineWebPackage } from "@polyth/web-sdk";
 import MemoryOverviewPage from "./MemoryOverviewPage.tsx";
 import MemorySettings from "./MemorySettings.tsx";
 import { ChatMemoryScope, InvitationNotice, ShareOffer, type Notify } from "./MyNotes.tsx";
+import { reflectStrings } from "./reflectStrings.ts";
 import { MemoryUiContext, type MemoryUi } from "./ui.tsx";
 
 export default defineWebPackage((host) => () => {
@@ -53,6 +54,7 @@ export default defineWebPackage((host) => () => {
   const unregisterPage = host.settings.registerPage({
     id: "memory",
     packageId: "memory",
+    words: reflectStrings,
     label: translate("memory.name"),
     group: "Workspace",
     icon: "brain",

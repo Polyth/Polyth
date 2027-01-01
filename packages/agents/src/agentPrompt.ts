@@ -234,12 +234,15 @@ interface ComposeOptions {
 
 /** What it already asked for: so it neither asks again nor forgets to close
  *  what was settled. Of what the person's words now may answer (`asked`) it
- *  says either way, for only it can tell whether they did. */
+ *  says either way, for only it can tell whether they did. No words make a
+ *  change of Polyth, so on a yes it asks for it again and they get a button. */
 function requestLines(open: readonly OpenNeed[], asked: readonly OpenNeed[], zone: string | undefined): string[] {
   const answers = (need: OpenNeed): boolean => asked.some(({ runId, index }) => runId === need.runId && index === need.index);
+  const note = (need: OpenNeed): string => `${answers(need) ? "; what the user wrote now may answer it" : ""}${
+    need.change ? "; a yes in words does not make this change: on one, call polyth_settings again, which gives them the button" : ""}`;
   return [
     "Still waiting for the user, from your earlier reports (do not ask again; if one is settled or no longer matters, close it with \"Resolved: <the same words> — <what was settled, in a few words>\"):",
-    ...open.map((need) => `- ${need.text} (since ${formatWhen(need.since, zone).slice(0, 10)}${answers(need) ? "; what the user wrote now may answer it" : ""})`),
+    ...open.map((need) => `- ${need.text} (since ${formatWhen(need.since, zone).slice(0, 10)}${note(need)})`),
     ...(open.some(answers) ? [
       "Only you can tell whether it did, so your final message says so of each: an answer in any words, a no or a \"later\" settles it (that Resolved line); if they wrote about something else or asked you something back, add a line \"Not resolved: <the same words>\".",
     ] : []),

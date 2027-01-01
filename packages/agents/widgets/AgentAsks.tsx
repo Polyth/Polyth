@@ -7,15 +7,15 @@ import { withoutSessionLinks } from "@polyth/contracts";
 import { useNow, useStanding } from "@polyth/standing-chat/widgets";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
-import { Button, buttonClassName, CheckIcon, ChevronRightIcon, Icon, IconButton, SendIcon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, buttonClassName, CheckIcon, ChevronRightIcon, Icon, IconButton, SendIcon, SettingsChange, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { OpenNeed } from "../src/agentReport.ts";
 import { AgentCards, type CardControls } from "./AgentCards.tsx";
 import { agentAttention } from "./agentFailure.ts";
-import { NeedLanded, NeedLinks } from "./AgentNeeds.tsx";
+import { NeedLanded, NeedLinks, needTitle } from "./AgentNeeds.tsx";
 import { useNotice } from "./agentNotice.ts";
 import { settledWords } from "./needSettled.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
-import { factLines, mayWords, requestNote, useRequest } from "./AgentRequests.tsx";
+import { factLines, requestNote, requestTitle, useRequest } from "./AgentRequests.tsx";
 import { isToday, timeOf, whenOf } from "./agentDates.ts";
 import { asksOf, keepDeck, nextAsk, sameAsk, type Ask } from "./agentTasks.ts";
 import { useGoing, useNeedWays } from "./needWays.ts";
@@ -31,13 +31,13 @@ export function useAsks(): readonly Ask[] {
   return useMemo(() => asksOf({ live, attention: agentAttention(agent), needs, answered }), [agent, live, needs, answered]);
 }
 
-const titleOf = (ask: Ask): string => (ask.kind === "need" ? withoutSessionLinks(ask.need.text)
+const titleOf = (ask: Ask): string => (ask.kind === "need" ? withoutSessionLinks(needTitle(ask.need))
   : ask.kind === "request" ? ask.waits.request.title
     : tr(ask.notice.kind === "route" ? "agents.attention.routeTitle" : "agents.attention.approvalMissed"));
 
 function RequestTitle({ ask }: { ask: Extract<Ask, { kind: "request" }> }) {
   const shown = useRequest(ask.waits.request.requestId, ask.waits);
-  return <>{shown?.quick?.prompt ?? (shown?.words && shown.answers.length ? mayWords(shown.words) : titleOf(ask))}</>;
+  return <>{shown?.quick?.prompt ?? (shown && shown.answers.length ? requestTitle(shown) : titleOf(ask))}</>;
 }
 
 /** What it asks, in one line of plain words. */
@@ -152,9 +152,10 @@ function NeedCard({ need, count, told }: { need: OpenNeed; count: string | null;
     <>
       <Said
         kind={tr(need.kind === "decision" ? "agents.need.needsOk" : need.kind === "question" ? "agents.requestQuestion" : "agents.tasks.needsDoing")} count={count}
-        title={<TextWithChats text={need.text} />} why={need.detail && <TextWithChats text={need.detail} />}
+        title={<TextWithChats text={needTitle(need)} />} why={need.detail && <TextWithChats text={need.detail} />}
         from={{ at: run?.finishedAt ?? run?.startedAt ?? need.since, onOpen: () => { told.controls.leave(); told.onRun(need.runId); } }}
       >
+        {need.change && <SettingsChange card={need.change.card} />}
         <NeedLinks need={need} pressed={!need.kind && !going && told.waits} />
       </Said>
       {going || !told.waits ? (
@@ -205,7 +206,7 @@ function RequestCard({ ask, count, told }: { ask: Extract<Ask, { kind: "request"
         kind={tr(request.kind === "question" ? "agents.requestQuestion" : request.kind === "permission" ? "agents.need.needsOk" : "agents.tasks.needsDoing")} count={count}
         title={<RequestTitle ask={ask} />} why={press?.risky && tr("standing.matter.risky")}
       >
-        {facts && <pre className="agent-card-facts" dir="ltr">{facts}</pre>}
+        {shown?.change ? <SettingsChange card={shown.change} /> : facts && <pre className="agent-card-facts" dir="ltr">{facts}</pre>}
         {told.waits && <p className="agent-card-note">{requestNote(agent, request, now || Date.now())}</p>}
       </Said>
       {!told.waits ? <Given words={shown?.answered ?? tr("agents.need.done")} /> : (

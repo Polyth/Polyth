@@ -19,7 +19,7 @@ const catalogs: Partial<Record<Locale, TranslationCatalog>> = {
     {},
     appEn,
     projectCompositionLocales.en,
-    ...packageEnCatalogs,
+    ...Object.values(packageEnCatalogs),
   ) as TranslationCatalog,
 };
 
@@ -170,6 +170,27 @@ export function tr(key: TranslationKey, params: TranslationParams = {}): string 
     const value = params[name];
     return value === undefined || value === null ? match : String(value);
   });
+}
+
+/** A text that carries its own languages: in the interface's, in its base
+ *  language or in English. */
+export const localText = (texts: Readonly<Record<string, string>>, locale: string = getLocale()): string =>
+  texts[locale] ?? texts[locale.split("-")[0]!] ?? texts.en!;
+
+let keyOfText: Map<string, string> | undefined;
+
+/** The person's words for an English text, found by that very text; absent
+ *  when no catalog has it. Of several keys the package's own comes first,
+ *  then the common ones, a settings page's and the rest of the shell's. */
+export function trText(english: string, packageId = ""): string | undefined {
+  if (!keyOfText) {
+    const keys = Object.keys(catalogs.en!).reverse();
+    const first = ["settings.", "common."].flatMap((group) => keys.filter((key) => key.startsWith(group)));
+    keyOfText = new Map([...keys, ...first].map((key) => [catalogs.en![key as TranslationKey], key]));
+  }
+  const own = Object.entries(packageEnCatalogs[packageId] ?? {}).find(([, text]) => text === english);
+  const key = own?.[0] ?? keyOfText.get(english);
+  return key && tr(key as TranslationKey);
 }
 
 // Building an Intl formatter costs far more than formatting with one, and

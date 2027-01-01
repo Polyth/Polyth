@@ -1,6 +1,6 @@
 // The agents and coach packages' services for a small screen, resolved lazily
 // by key with local structural types: either package may be absent.
-import type { SpaceContext } from "@polyth/contracts";
+import type { SettingsAsk, SpaceContext } from "@polyth/contracts";
 import { serverServiceKey } from "@polyth/plugins";
 
 export interface AgentNeedLike {
@@ -59,7 +59,7 @@ export interface AgentsCompanionLike {
   setEnabled(space: SpaceContext, id: string, enabled: boolean): Promise<void>;
   settle(space: SpaceContext, id: string, input: {
     runId: string; index: number; answer?: "yes" | "no"; options?: string[]; text?: string; clientId: string; language?: string;
-  }): Promise<void>;
+  }, /** Makes a change of Polyth an agent asked for, as the caller. */ allow: (change: SettingsAsk) => Promise<unknown>): Promise<void>;
   seen(space: SpaceContext, id: string): Promise<void>;
 }
 

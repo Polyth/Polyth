@@ -144,6 +144,7 @@ export const it: MemoryMessages = {
   "memory.policy.maxRecords": "Record massimi",
   "memory.policy.maxBytes": "Byte massimi",
   "memory.policy.blockWithoutMemory": "Blocca quando la memoria non è disponibile",
+  "memory.policy.exclusions": "Mai ricordare",
   "memory.policy.otherProjects": "Altri progetti",
   "memory.policy.crossAsk": "Chiedi prima di cercarli",
   "memory.policy.crossAllow": "Cerca senza chiedere",

@@ -26,6 +26,7 @@ import {
   type ServerPackageHost,
 } from "@polyth/plugins";
 import { createCommandService, type CommandService, type WriteScope } from "./index.ts";
+import { settingsPage } from "./settingsPage.ts";
 import {
   extensionCommandId,
   type SlashCommand,
@@ -447,6 +448,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let toolRegistrations: Disposable[] = [];
   return {
     remoteAccess: localOnlyRemoteAccess(["commands"]),
+    settings: settingsPage,
     onEnable() {
       if (capabilityRegistration) return;
       const registry = host.services.require(

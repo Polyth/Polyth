@@ -15,7 +15,7 @@ import {
   REMOTE_PROCESSES_COMMAND, remoteFileCommand, runLocal, serviceCommand,
 } from "./collect.ts";
 import { historyStore, machineIdOf, type HistoryStore } from "./history.ts";
-import { activeEndpoints, failure, incidentAgent, policyStore, publicPolicy, requireAgentAccess, validHostLogPath, validJournalSource, validLogPath, watching } from "./policy.ts";
+import { activeEndpoints, approvedLog, failure, incidentAgent, policyStore, publicPolicy, requireAgentAccess, validHostLogPath, validJournalSource, validLogPath, validLogSource, watching } from "./policy.ts";
 import { createEndpointMonitor } from "./endpoints.ts";
 import { createResponders, type Responders } from "./agent.ts";
 import type { Reading } from "./alerts.ts";
@@ -176,14 +176,14 @@ export function createMonitoringService(host: ServerPackageHost, responders: Res
     }
     return machine;
   };
-  const access = async (ctx: ToolExecutionContext, operation?: MonitoringOperation, machine?: unknown) => {
+  const access = async (ctx: ToolExecutionContext, operation?: MonitoringOperation, machine?: unknown, source?: string) => {
     if (!ctx.spaceId || !ctx.sessionId || !ctx.projectId) throw failure("forbidden", "Monitoring requires a scoped canonical session");
     const space = host.systemSpaceContext(ctx.spaceId);
     const session = await host.forSpace(space).sessions.snapshot(ctx.sessionId);
     if (session.projectId !== ctx.projectId || session.spaceId !== space.spaceId) throw failure("not-found", "Monitoring session not found");
     const projectId = await machineFor(space, ctx, machine);
     const prepared = await prepare(space, projectId);
-    if (operation) requireAgentAccess(prepared.policy, operation);
+    if (operation) requireAgentAccess(prepared.policy, projectId, operation, source);
     ctx.signal?.throwIfAborted();
     return { space, projectId, ...prepared };
   };
@@ -365,10 +365,7 @@ export function createMonitoringService(host: ServerPackageHost, responders: Res
     },
     async logs(space: SpaceContext, projectId: string, source: string): Promise<LogTail> {
       const { epoch, project, policy } = await prepare(space, projectId);
-      // Service units are approved journal sources too, as before.
-      const approved = policy.logPaths.includes(source)
-        || (source.startsWith("journal:") && policy.serviceUnits.includes(source.slice("journal:".length)));
-      if (!approved) throw failure("forbidden", "Log source is not approved");
+      if (!approvedLog(policy, source)) throw failure("forbidden", "Log source is not approved");
       let result: LogTail;
       if (validJournalSource(source)) {
         result = boundedTail(project.remote ? await remoteExec(project, journalSourceCommand(source)) : await runLocal("journalctl", journalArgs(source)), source);
@@ -405,7 +402,11 @@ export function createMonitoringService(host: ServerPackageHost, responders: Res
       if (action !== "metrics" && action !== "services" && action !== "logs" && action !== "processes" && action !== "history" && action !== "endpoints") throw failure("invalid-input", "Unknown Monitoring action");
       // History and address checks are readings: they need the metrics grant, not a new one.
       const operation: MonitoringOperation = action === "history" || action === "endpoints" ? "metrics" : action;
-      const { space, epoch, project, policy, projectId } = await access(ctx, operation, input.machine);
+      const source = validLogSource(input.source) ? input.source : undefined;
+      if (action === "logs" && !source) {
+        throw failure("invalid-input", "Name a log source: journal, kernel, journal:<unit>.service, a project .log file or a file under /var/log");
+      }
+      const { space, epoch, project, policy, projectId } = await access(ctx, operation, input.machine, source);
       let result: unknown;
       if (action === "history") {
         result = await this.history(space, projectId, input.range ?? "1h");
@@ -420,12 +421,11 @@ export function createMonitoringService(host: ServerPackageHost, responders: Res
         if (!project.remote && platform() !== "linux") throw failure("unsupported", "Service probes require Linux with systemd");
         result = { sampledAt: Date.now(), services: await collectServices(project, policy) };
       } else {
-        if (typeof input.source !== "string") throw failure("invalid-input", "An approved log source is required");
-        result = await this.logs(space, projectId, input.source);
+        result = await this.logs(space, projectId, source!);
       }
       // Revocation/disable while a probe is running must suppress its result.
       const after = policyStore(host.spaceStorage(space)).get(projectId);
-      requireAgentAccess(after, operation);
+      requireAgentAccess(after, projectId, operation);
       if (projectId !== ctx.projectId && !ownServer(space, ctx, projectId) && !incidentAgent(after)) throw failure("not-found", "That machine does not hand its incidents to the Monitoring agent");
       current(epoch);
       ctx.signal?.throwIfAborted();

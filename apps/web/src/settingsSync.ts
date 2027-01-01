@@ -46,7 +46,7 @@ import { getUiSettings, parseUiSettings, setUiSettings, subscribeUiSettings, typ
 import {
   getSessionDefaults,
   parseSessionDefaults,
-  setSessionDefaults,
+  replaceSessionDefaults,
   subscribeSessionDefaults,
 } from "./sessionDefaults.ts";
 import {
@@ -734,7 +734,7 @@ function applyRemote(dto: ClientSettingsDto): void {
     if (isObject(mergedProduct) && !sameJson(mergedProduct, before.product)) updateSettings(normalizeSettings(mergedProduct));
     if (isObject(mergedUi) && !sameJson(mergedUi, before.ui)) setUiSettings(parseUiSettings(JSON.stringify(mergedUi), getUiSettings()));
     if (isObject(mergedDefaults) && !sameJson(mergedDefaults, before.sessionDefaults)) {
-      setSessionDefaults(parseSessionDefaults(JSON.stringify(mergedDefaults)));
+      replaceSessionDefaults(parseSessionDefaults(JSON.stringify(mergedDefaults)));
     }
     if (isObject(mergedModels) && !sameJson(mergedModels, before.modelPrefs)) {
       replaceModelPrefs(parseModelPrefs(JSON.stringify(mergedModels)));
@@ -915,7 +915,7 @@ function undoFor(previousJson: string, sentJson: string): (() => void) | undefin
     const ui = back("ui");
     if (isObject(ui) && !sameJson(ui, now.ui)) setUiSettings(parseUiSettings(JSON.stringify(ui), getUiSettings()));
     const defaults = back("sessionDefaults");
-    if (isObject(defaults) && !sameJson(defaults, now.sessionDefaults)) setSessionDefaults(parseSessionDefaults(JSON.stringify(defaults)));
+    if (isObject(defaults) && !sameJson(defaults, now.sessionDefaults)) replaceSessionDefaults(parseSessionDefaults(JSON.stringify(defaults)));
     const models = back("modelPrefs");
     if (isObject(models) && !sameJson(models, now.modelPrefs)) replaceModelPrefs(parseModelPrefs(JSON.stringify(models)));
     const preferences = back("preferences");

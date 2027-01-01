@@ -6,6 +6,7 @@ import { createMonitoringAlerts } from "./alerts.ts";
 import { localMetrics } from "./collect.ts";
 import { createHistorySampler } from "./history.ts";
 import { createResponders } from "./agent.ts";
+import { settingsPage } from "./settingsPage.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
   const responders = createResponders(host);
@@ -23,6 +24,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   return {
     remoteAccess: localOnlyRemoteAccess(["monitoring"]),
     routes: monitoringRoutes(service, alerts),
+    settings: settingsPage,
     onEnable() {
       dispose();
       try {

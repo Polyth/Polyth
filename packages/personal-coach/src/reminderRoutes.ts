@@ -19,6 +19,14 @@ const integer = (value: unknown, name: string, min: number, max: number): number
   return n;
 };
 
+const CHECK_INS = [["dailyCheckIn", "daily"], ["weeklyReview", "weekly"], ["eveningWrapUp", "evening"]] as const;
+
+/** The check-ins as the form sends them, flat; they may also come as this route answers them. */
+const flatCheckIns = (input: Record<string, unknown>): Record<string, unknown> => Object.assign({}, input, ...CHECK_INS.map(([name, short]) => {
+  const one = input[name] as { enabled?: unknown; day?: unknown; minuteOfDay?: unknown } | undefined;
+  return one && typeof one === "object" ? { [name]: one.enabled, [`${short}Day`]: one.day, [`${short}MinuteOfDay`]: one.minuteOfDay } : {};
+}));
+
 const rhythmOf = (store: { profile(): { rhythm?: string } }): { rhythm?: string } => {
   const rhythm = store.profile().rhythm;
   return rhythm ? { rhythm } : {};
@@ -70,7 +78,7 @@ export function personalCoachReminderRoutes(
     if (profile.onboardingState !== "complete") {
       throw fail("conflict", "Finish Personal Coach setup before enabling scheduled check-ins");
     }
-    const input = await request.body();
+    const input = flatCheckIns(await request.body());
     const current = readMomentSettings(store);
     const settings: CoachReminderSettings = {
       timeZone: profile.timeZone,

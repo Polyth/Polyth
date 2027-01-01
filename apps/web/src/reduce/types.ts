@@ -9,6 +9,7 @@ import type {
   PermissionHoldCancelledData,
   RateLimitScope,
   SessionPerson,
+  SettingsChangeCard,
   TokenUsage,
   WorkflowRunDto,
 } from "@polyth/contracts";
@@ -308,6 +309,8 @@ export interface PendingPermission {
     /** Auto-Approve's Judgment second opinion held the request (`outside-task`): its chance, 0..1. */
     scopeCheck?: { probability: number };
   };
+  /** A change of Polyth's own settings, which allowing it makes. */
+  change?: SettingsChangeCard;
   allowedScopes?: Array<"once" | "session" | "project">;
   /** It reaches somebody outside: `once` holds it for ten seconds first. */
   outgoing?: OutgoingEffect;

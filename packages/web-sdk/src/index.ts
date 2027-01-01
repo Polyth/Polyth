@@ -1180,6 +1180,10 @@ export interface SettingsPageDefinition {
   redirect?: SettingsPageRedirect;
   component: ComponentType<{ settingsTarget?: SettingsNavigationTarget }>;
   settingsItems?: SettingsSearchItem[];
+  /** The page's words by name, for each locale, when a package keeps them out
+   *  of the shared catalogs: a change an agent asks for names a setting in
+   *  English, and the person reads it in these. */
+  words?: (locale: string) => object;
 }
 
 export interface WebStoreSnapshot {

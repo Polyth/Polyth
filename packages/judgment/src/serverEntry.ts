@@ -6,6 +6,7 @@ import { createJudgmentRuntime } from "./runtime.ts";
 import { createJudgmentConcurrency } from "./concurrency.ts";
 import { JudgmentExecutionError } from "./errors.ts";
 import { JUDGMENT_SERVICE, type JudgmentEngineContribution, type JudgmentServerContext, type JudgmentService } from "./server.ts";
+import { settingsPage } from "./settingsPage.ts";
 import { readSettings, writeSettings } from "./settingsStore.ts";
 import { resolveTarget } from "./config.ts";
 import { record } from "./validation.ts";
@@ -172,6 +173,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: localOnlyRemoteAccess(["judgment"]),
+    settings: settingsPage,
     async routes(rc) {
       if (!rc.path.startsWith("/api/judgment/")) return false;
       const ctx: JudgmentServerContext = { space: rc.space, projectId: rc.url.searchParams.get("projectId") ?? "" };

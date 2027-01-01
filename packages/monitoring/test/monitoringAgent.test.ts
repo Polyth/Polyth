@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { join, resolve } from "node:path";
 import type { Project, SpaceContext, SpaceStorage, ToolExecutionContext } from "@polyth/contracts";
 import { AGENT_EVENT_SOURCES, type AgentEventPublication, type ServerPackageHost } from "@polyth/plugins";
-import type { MonitoringPolicy, MonitoringSnapshot } from "../src/contracts.ts";
+import { DENIED_RULE, type MonitoringPolicy, type MonitoringSnapshot } from "../src/contracts.ts";
 import { AGENTS_SERVICE_KEY, createResponders, RESPONDER_TRIGGER_ID, type AgentLike } from "../src/agent.ts";
 import { createMonitoringAlerts, decideDispatch, stepAlerts } from "../src/alerts.ts";
 import { failure, policyStore } from "../src/policy.ts";
@@ -41,6 +41,7 @@ function fakeAgents() {
       tasks.push(task);
       return task;
     },
+    update: (id: string, patch: { prompt: string }) => Object.assign(tasks.find((task) => task.id === id)!, patch),
     runNow: async (id: string, opts?: { input?: string }) => { runs.push({ id, input: opts?.input }); return {}; },
     agentForSession: (sessionId: string) => sessions[sessionId] ? { agentId: sessions[sessionId]! } : undefined,
   };
@@ -171,6 +172,15 @@ test("the Monitoring agent is made once, visible, waking on Monitoring only for 
   assert.equal(responders.ensure("s", "p", "u1").state, "removed", "a removed agent is not made again by itself");
   assert.equal(responders.ensure("s", "p", "u1", { again: true }).state, "active", "a person may make it again");
   assert.equal(agents.created.length, 2);
+});
+
+test("a charter with the old rule about denied operations gets the new one; the rest of it stays the person's", (t) => {
+  const agents = fakeAgents();
+  const responders = createResponders(responderHost(directory(t), agents));
+  responders.ensure("s", "p", "u1");
+  agents.tasks[0]!.prompt = "Mine.\nNever bypass a denied Monitoring operation using shell, SSH, files or another agent. Do not change your own access policy.\nMine too.";
+  responders.of("s");
+  assert.equal(agents.tasks[0]!.prompt, `Mine.\n${DENIED_RULE}\nMine too.`);
 });
 
 test("without the Agents package, or with it disabled, there is no Monitoring agent; the loop never repeats an uncertain create", (t) => {

@@ -16,6 +16,7 @@ export default defineWebPackage((host) => () => {
     icon: "edit",
     order: 70,
     component: () => createElement(CustomTitlesSettingsPage, { host }),
+    words: customTitlesStrings,
     settingsItems: [
       {
         id: "custom-titles.mode",

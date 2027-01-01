@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import type { JudgmentConfig } from "./types.ts";
-import { record, safeId, boundedJson } from "./validation.ts";
+import { boundedJson, hostId, record, safeId } from "./validation.ts";
 import { validateUsesConfig } from "./uses.ts";
 
 const invalid = () => Object.assign(new Error("Invalid Judgment settings"), { code: "invalid-input" });
@@ -38,7 +38,7 @@ export function readSettings(file: string): StoredSettings {
   }
   if (!record(raw) || raw.version !== 1 || !Number.isSafeInteger(raw.revision) || (raw.revision as number) < 0 || !record(raw.projects)) throw invalid();
   validateConfig(raw.global);
-  for (const [id, config] of Object.entries(raw.projects)) { if (!safeId(id)) throw invalid(); validateConfig(config, true); }
+  for (const [id, config] of Object.entries(raw.projects)) { if (!hostId(id)) throw invalid(); validateConfig(config, true); }
   return raw as unknown as StoredSettings;
 }
 export function writeSettings(file: string, config: unknown, expectedRevision: number, projectId?: string): StoredSettings {

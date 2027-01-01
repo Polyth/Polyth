@@ -689,6 +689,7 @@ export const bg: AgentsMessages = {
   "agents.closingRun": "Записа какво да запомни от разговора",
   "agents.need.done": "Готово",
   "agents.need.approveMessageValue": "Да, направи го: {need}",
+  "agents.need.changedMessageValue": "Разрешавам, промяната вече е направена: {need}. Продължи с това, за което беше нужна.",
   "agents.need.declineMessageValue": "Не, не прави това: {need}. Затвори молбата и потърси друг начин, ако има.",
   "agents.need.declined": "Отказано",
   "agents.need.settled": "Решено",

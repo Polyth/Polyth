@@ -27,6 +27,22 @@ export const WEB_SEARCH_REGIONS = [
 ] as const;
 
 export type WebSearchRegion = (typeof WEB_SEARCH_REGIONS)[number];
+
+/** Every region by its name in the reader's language. A code is
+ *  "<country>-<language>" ("uk" is the United Kingdom); the language is added
+ *  only for countries offered in more than one ("Canada (French)"). */
+export function webSearchRegionNames(locale: string, worldwide: string): Record<WebSearchRegion, string> {
+  const display = (type: "region" | "language", code: string): string => {
+    try { return new Intl.DisplayNames([locale, "en"], { type }).of(code) ?? code; } catch { return code; }
+  };
+  return Object.fromEntries(WEB_SEARCH_REGIONS.map((region) => {
+    const [country = "", language = ""] = region.split("-");
+    const name = display("region", country === "uk" ? "GB" : country.toUpperCase());
+    const shared = WEB_SEARCH_REGIONS.filter((value) => value.startsWith(`${country}-`)).length > 1;
+    return [region, region === "wt-wt" ? worldwide : shared ? `${name} (${display("language", language)})` : name];
+  })) as Record<WebSearchRegion, string>;
+}
+
 /** `keyless` is the free chain: each service in `WEB_SEARCH_KEYLESS_CHAIN`, in order. */
 export type WebSearchProviderChoice = "auto" | "keyless" | "tavily";
 export type WebSearchProviderId = "exa" | "parallel" | "firecrawl" | "tavily" | "bing";

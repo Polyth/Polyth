@@ -286,6 +286,14 @@ test("approval defaults route: a project's level is the Space's own project, rai
   assert.deepEqual(Object.keys((read.sent.body as { projects: Record<string, unknown> }).projects), ["p1"]);
 });
 
+test("approval defaults route: a private room has no level of its own", async () => {
+  const service = freshService();
+  const room = { id: "room", parentProjectId: "p1" } as Project;
+  const routes = approvalDefaultsRoutes(service, () => ({ list: async () => [], get: async () => room }));
+  await assert.rejects(routes(routeRequest({ method: "PUT", path: `${APPROVAL_DEFAULTS_PATH}/projects/room`, body: { level: "routine" } }).request), { code: "invalid-input" });
+  assert.deepEqual(service.get("a").projects, {});
+});
+
 test("approval defaults route: the whole record saves against its revision (Settings autosave)", async () => {
   const service = freshService();
   const routes = approvalDefaultsRoutes(service, spaceProjects(["p1", "p2"]));
@@ -338,9 +346,12 @@ test("approval defaults route: the whole record saves against its revision (Sett
   assert.equal(service.level("a"), "routine");
   assert.equal(service.level("a", "p1"), "off");
 
-  // An unchanged record is not rewritten.
+  // An unchanged record is not rewritten, nor is it in the shape it was read in.
   const before = service.revision("a");
   await routes(whole({ level: "routine", projects: { p1: "off" }, expectedRevision: before }).request);
+  const read = routeRequest({ method: "GET" });
+  await routes(read.request);
+  await routes(whole(read.sent.body as Record<string, unknown>).request);
   assert.equal(service.revision("a"), before);
 });
 

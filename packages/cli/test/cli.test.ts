@@ -279,6 +279,29 @@ test("a new chat sends its first prompt with the create, and only falls back on 
   assert.equal(older.posts[1]!.body.text, "hello");
 });
 
+test("settings are read, found and changed in the words given", async () => {
+  const { settings } = await import("../src/commands/admin.ts");
+  const asked: unknown[] = [];
+  const client = {
+    get: async () => [{ id: "p1", name: "P", path: "/elsewhere" }, { id: "p2", name: "Q", path: "/nowhere" }],
+    post: async (path: string, body: unknown) => { asked.push([path, body]); return { text: "Done." }; },
+  };
+  const ctx = { o: { json: false, out() {} }, client: () => client } as unknown as Parameters<typeof settings.run>[0];
+  const run = (...argv: string[]) => settings.run(ctx, parseArgs(argv, settings.flags ?? []));
+  await run();
+  await run("appearance/mode", "-p", "P");
+  await run("find", "dark", "theme");
+  await run("set", "chat/width", "wide");
+  await assert.rejects(run("set"), UsageError);
+  await assert.rejects(run("-p", "nowhere"), UsageError);
+  assert.deepEqual(asked, [
+    { action: "read", path: "" },
+    { action: "read", path: "appearance/mode", projectId: "p1" },
+    { action: "find", path: "dark theme" },
+    { action: "set", path: "chat/width", value: "wide" },
+  ].map((body) => ["/api/settings/tree", body]));
+});
+
 test("sessions with filters sends one finder line and prints what each row was found with", async () => {
   const { sessions } = await import("../src/commands/sessions.ts");
   const reads: Array<{ path: string; query: Record<string, unknown> }> = [];

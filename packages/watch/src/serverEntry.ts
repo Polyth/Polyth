@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { RemoteAccessPolicy, RouteHandler, RouteRequest, SaidMessage, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { REMOTE_CAPABILITY } from "@polyth/contracts";
-import { SERVER_SESSION_WAITS, serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
+import { SERVER_SESSION_WAITS, SERVER_SETTINGS_TREE, serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { accountScopedClientOperationId, sessionIdForCreateOperation } from "@polyth/session/create-operation";
 import { fitBlocks, parseBlocks } from "./blocks.ts";
 import {
@@ -388,7 +388,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       runId: text(body.runId, 200), index: whole(body.index), clientId: keyOf(body.key),
       ...(answer ? { answer } : {}), ...(options?.length ? { options: options as string[] } : {}),
       ...(body.text !== undefined ? { text: text(body.text, TEXT_MAX) } : {}), ...(language ? { language } : {}),
-    });
+    }, async (change) => host.services.get(SERVER_SETTINGS_TREE)!.allow(rc, change));
     return { ok: true };
   };
 

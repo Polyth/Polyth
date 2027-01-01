@@ -386,7 +386,7 @@ test("the web shell uses only its own and framework translation keys", async () 
  *  `panelDefaultRanks`), so these name only the host's own ids. */
 const HOST_PLACEMENT_TABLES: ReadonlyArray<{ file: string; start: string }> = [
   { file: "apps/web/src/components/SettingsView.tsx", start: "const HOST_PAGE_PLACEMENT" },
-  { file: "apps/web/src/components/SettingsView.tsx", start: "const HOST_PAGE_ICONS" },
+  { file: "apps/web/src/packages/settingsPage.ts", start: "const HOST_PAGE_ICONS" },
   { file: "apps/web/src/railIcons.ts", start: "export const RAIL_ICONS" },
   { file: "apps/web/src/workspacePanel.ts", start: "export function defaultPanelWidgetsFor" },
 ];

@@ -42,6 +42,7 @@
 }
 .standing[data-kind="agent"] :where(.standing-ask) {
   display: grid;
+  align-self: stretch;
   gap: var(--space-1);
   justify-items: start;
 }

@@ -17,6 +17,7 @@ import {
   PROVIDER_NAMES,
   reduceTaskLifecycle,
 } from "./index.ts";
+import { askForSetting } from "@polyth/plugins";
 import { TASK_TRACKER_PROVIDERS, type TaskTrackerPreferences } from "./types.ts";
 
 export const TASK_TRACKERS_PACKAGE_ID = "task-trackers";
@@ -187,7 +188,7 @@ export function createTaskAgentTools(deps: TaskAgentToolDeps): AgentCapabilityCo
       }
       if (target) {
         if (!deps.preferences(ctx.spaceId!).statusUpdates) {
-          fail("Status updates are turned off in Task tracker settings");
+          fail(`Status updates are turned off in Task tracker settings. ${askForSetting("task-trackers/statusUpdates", "on")}`);
         }
         const previous = await trackers.getTask(provider, linked.taskId);
         const needle = target.toLocaleLowerCase();
