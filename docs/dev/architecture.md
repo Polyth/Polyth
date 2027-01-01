@@ -273,6 +273,8 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
     What it waited on is not stopped. The agent's history still says that
     Polyth will wake it, so the chat's next turn is told once, in a
     `<polyth-cancelled-waits>` block (`packages/server/src/cancelledWaits.ts`).
+    Results that were held only for the cancelled chat wake this one at once,
+    after that end is in the log (`notify.waitCancelled`).
     What the agent cancels itself has no `by` and is not told.
 
   Covered by `packages/server/test/nativeBackgroundTasks.test.ts` and, for the

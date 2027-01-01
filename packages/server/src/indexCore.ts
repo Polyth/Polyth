@@ -3650,6 +3650,15 @@ export async function boot(opts: BootOptions = {}) {
           console.error("[polyth] session watch kick failed", error);
         });
       },
+      waitCancelled(sessionId) {
+        // Results held for the chat it no longer waits for go out, and its own
+        // watchers stop counting on what it had armed.
+        void sessionWatches.kick(sessionId)
+          .then(() => sessionWatches.kickTarget(sessionId))
+          .catch((error) => {
+            console.error("[polyth] session watch kick failed", error);
+          });
+      },
       pauseEnded(sessionId, outcome) {
         // Its watchers hear a Stop as the end; wakes held for it go out.
         void sessionWatches.kick(sessionId)

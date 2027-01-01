@@ -49,6 +49,7 @@ function rig(t: TestContext) {
     dispose: async () => {},
   } as unknown as AgentRuntime;
   const owners = createSessionWaitOwners();
+  const cancelled: ((sessionId: string) => void)[] = [];
   const sessions = createSessionService({
     store,
     projects: {
@@ -59,6 +60,10 @@ function rig(t: TestContext) {
     permissions: { evaluate: () => "allow" } as unknown as PermissionService,
     broadcast: { event() {}, projection() {} },
     queue: store,
+    notify: {
+      attention() {}, turnStopped() {},
+      waitCancelled: (sessionId: string) => { for (const tell of cancelled) tell(sessionId); },
+    },
     releaseWait: owners.release,
   } as never);
   t.after(async () => { sessions.dispose(); await store.close(); });
@@ -77,7 +82,7 @@ function rig(t: TestContext) {
     sessions.recordWait!(id, { op: "armed", wait: { kind: "file", since: 1, ...wait } });
   const waits = async (id: string) => (await store.projection(id))?.waits?.map((wait) => wait.id) ?? [];
   const ends = async (id: string) => (await store.events(id)).filter((event) => event.type === "session/wait-ended").map((event) => event.data);
-  return { store, sessions, owners, say, arm, waits, ends };
+  return { store, sessions, owners, cancelled, say, arm, waits, ends };
 }
 
 test("the owner lets go before the chat stops showing the wait, and the log names the person", async (t) => {
@@ -161,6 +166,39 @@ test("a cancelled watch on another chat does not wake this one when that chat en
   await watches.kick(source);
   assert.deepEqual(woken, []);
   assert.match(await r.say(target, "go on"), new RegExp(`- the end of session "${source}" \\(watch "${watch.id}"\\)`));
+});
+
+test("a result that waited only for the cancelled chat goes out at once, after the log names the person", async (t) => {
+  const r = rig(t);
+  const space = { spaceId: SPACE, spaceSlug: "home", userId: "usr_olia", role: "owner", deployment: "local-trusted", storageDir: "/tmp" } as SpaceContext;
+  const [quick, slow, lead] = await Promise.all(["Quick", "Slow", "Lead"].map(async (title) => (await r.sessions.create({ projectId: "p", title })).id)) as [string, string, string];
+  const wakes: { text: string; told: unknown[] }[] = [];
+  const watches = createSessionWatchCoordinator({
+    store: r.store,
+    sessions: () => ({
+      recordWait: r.sessions.recordWait,
+      send: async (_id: string, { text }: { text: string }) => { wakes.push({ text, told: await r.ends(lead) }); return { turnId: "t" }; },
+    }) as unknown as SessionService,
+    broadcast: { event() {} },
+  });
+  t.after(() => watches.close());
+  // As the host composes it (indexCore.ts).
+  r.owners.register(({ spaceId, sessionId, id }) => r.store.deleteSessionWatch(id, { spaceId, targetSessionId: sessionId }));
+  r.cancelled.push((sessionId) => void watches.kick(sessionId).then(() => watches.kickTarget(sessionId)));
+  await watches.create(space, { sourceSessionId: quick, targetSessionId: lead, once: true });
+  const rest = await watches.create(space, { sourceSessionId: slow, targetSessionId: lead, once: true });
+  await r.store.upsertProjection({ ...(await r.store.projection(slow))!, status: "working" });
+  await r.store.append(quick, "assistant/message", { partId: "p", text: "The quick part is done." });
+  await r.store.append(quick, "turn/stopped", { reason: "completed" });
+  await watches.kick(quick);
+  assert.deepEqual(wakes, [], "the quick one waits for the slow one");
+
+  await r.sessions.cancelWait!(lead, rest.id, { userId: "usr_olia" });
+  await waitUntil(() => wakes.length > 0);
+  assert.equal(wakes.length, 1);
+  assert.match(wakes[0]!.text, new RegExp(quick));
+  assert.ok((wakes[0]!.told as { id: string; by?: string }[]).some((end) => end.id === rest.id && end.by === "person"), "the turn it starts can be told of the cancelled wait");
+  assert.deepEqual(await r.waits(lead), []);
 });
 
 test("the chat's next turn is told of a cancelled wait, once, past a keep-alive", async (t) => {

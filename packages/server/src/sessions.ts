@@ -1284,6 +1284,9 @@ export function createSessionService(deps: {
     /** A pause ended (`session/pause-ended`): the session was continued or
      *  stopped for good. Wakes held for it, and waits on it, can move on. */
     pauseEnded?(sessionId: string, outcome: "continued" | "stopped"): void;
+    /** A person cancelled one of the chat's waits (`cancelWait`), and its log
+     *  says so. Wakes that waited along with it can move on. */
+    waitCancelled?(sessionId: string): void;
     /** A started chat could not start (`SESSION_START_FAILED_EVENT` is durable). */
     startFailed?(sessionId: string): void;
     /** The chat was archived (`session/archived` is durable). */
@@ -15066,6 +15069,8 @@ export function createSessionService(deps: {
         { op: "ended", id: waitId, outcome: "cancelled" },
         { by: "person", ...(userId ? { byUserId: userId } : {}) },
       ));
+      // Only now: the turn this may start is the one that is told of it.
+      deps.notify?.waitCancelled?.(sessionId);
     },
 
     releaseRuntimeIfIdle(sessionId) {
