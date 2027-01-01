@@ -1627,6 +1627,9 @@ export interface WorkflowRunNodeDto {
   needsDecision?: WorkflowReviewDecisionRequestDto;
   /** Review units only: how the open blockers were settled. */
   decision?: WorkflowReviewDecision;
+  /** Review units only: what the person asked of the extra round they granted,
+   * until the gate reviews again. */
+  decisionNote?: string;
   /** Executors only: blockers deliberately left unchanged in the latest round. */
   disputes?: WorkflowDisputeDto[];
   activity?: string;
@@ -1938,6 +1941,20 @@ export interface SessionOrigin {
   /** Who started it, as people know it: the agent's name, "Monitoring".
    * Plain text, at most 80 characters. */
   label: string;
+  /** The owning package's own id of it (the agent's id), so that what its
+   * sessions open leads back to it. */
+  id?: string;
+}
+
+/** The chat an agent worked in when it opened another one that stands on its
+ * own (no `parentId` leads back). Ids only: who may read the opened chat need
+ * not be able to read that one. */
+export interface SessionOpener {
+  sessionId: string;
+  /** The `source` and `id` of that chat's `SessionOrigin`, when an automation
+   * worked there. */
+  source?: string;
+  id?: string;
 }
 
 /** A well-formed origin, or null. The label is trimmed, single-line and cut
@@ -1948,7 +1965,16 @@ export function normalizeSessionOrigin(value: unknown): SessionOrigin | null {
   if (!SESSION_ORIGIN_WAKES.includes(raw.wake as SessionOriginWake)) return null;
   const label = typeof raw.label === "string" ? raw.label.replace(/\s+/g, " ").trim().slice(0, 80).trim() : "";
   if (!label) return null;
-  return { source: raw.source, wake: raw.wake as SessionOriginWake, label };
+  const id = typeof raw.id === "string" && SESSION_ORIGIN_ID.test(raw.id) ? raw.id : undefined;
+  return { source: raw.source, wake: raw.wake as SessionOriginWake, label, ...(id ? { id } : {}) };
+}
+
+const SESSION_ORIGIN_ID = /^[\w.:-]{1,128}$/;
+
+/** `source:id` of a `SessionSummaryQuery.openedBy` filter, as HTTP carries it. */
+export function parseSessionOpener(value: string): { source: string; id: string } | null {
+  const [, source, id] = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(value) ?? [];
+  return source && id && SESSION_ORIGIN_ID.test(id) ? { source, id } : null;
 }
 
 export interface CreateSessionInput {
@@ -1972,6 +1998,9 @@ export interface CreateSessionInput {
   /** Internal seam: the automation that starts this session when no person
    * does. HTTP session-create must not accept it. See `SessionProjection.origin`. */
   origin?: SessionOrigin;
+  /** Internal seam: an agent opens this chat as one of its own. HTTP
+   * session-create must not accept it. See `SessionProjection.openedBy`. */
+  openedBy?: SessionOpener;
   /** Internal seam: an agent delegates this chat (`agent.spawn`). HTTP
    * session-create must not accept it. See `SessionProjection.delegated`. */
   delegated?: true;
@@ -3712,6 +3741,10 @@ export interface SessionProjection {
    * creation by trusted server code, never accepted over HTTP and never
    * inherited by forks or delegated children. Absent on ordinary chats. */
   origin?: SessionOrigin;
+  /** The agent that opened this chat without filing it under its own, as every
+   * chat an automation opens. Set once at creation by trusted server code,
+   * never beside `parentId` and never inherited by forks. */
+  openedBy?: SessionOpener;
   /** An agent opened this chat with `agent.spawn`, so its answer is read by an
    * agent and it starts with less text. Set once at creation by trusted server
    * code, always beside `parentId`; a fork does not keep it. A child without
@@ -4478,7 +4511,7 @@ export interface SessionReplayPage {
  * the correct icon before it is opened: without `resume`, `runtimeControl`
  * and `harnessTransition` a summary row misreads a provider-limit pause as a
  * failure and a dormant owned epoch as an unexpected runtime change. */
-export const SESSION_SUMMARY_FIELDS = ["id", "spaceId", "projectId", "parentId", "forkOf", "purpose", "directPeople", "origin", "title", "titleSource", "status", "createdAt", "updatedAt", "lastTurnAt", "model", "agent", "resolvedHarnessId", "folderId", "labelIds", "pinned", "branch", "worktreeId", "worktreePath", "autoAcceptSetting", "autoAccept", "autoAcceptAll", "attention", "resume", "paused", "waits", "runtimeControl", "harnessTransition", "historyImport", "backgroundWork", "goal", "isolationSummary", "isolationMerge", "sharing", "draftPreview", "repositoryScope"] as const satisfies readonly (keyof SessionProjection)[];
+export const SESSION_SUMMARY_FIELDS = ["id", "spaceId", "projectId", "parentId", "forkOf", "purpose", "directPeople", "origin", "openedBy", "title", "titleSource", "status", "createdAt", "updatedAt", "lastTurnAt", "model", "agent", "resolvedHarnessId", "folderId", "labelIds", "pinned", "branch", "worktreeId", "worktreePath", "autoAcceptSetting", "autoAccept", "autoAcceptAll", "attention", "resume", "paused", "waits", "runtimeControl", "harnessTransition", "historyImport", "backgroundWork", "goal", "isolationSummary", "isolationMerge", "sharing", "draftPreview", "repositoryScope"] as const satisfies readonly (keyof SessionProjection)[];
 
 /** Unread top-level chats per project the rail query returns; enough to show "9+". */
 export const RAIL_STATUS_UNREAD_PER_PROJECT = 10;
@@ -4523,6 +4556,13 @@ export interface SessionSummaryQuery {
   /** Only chats filed directly in this session folder (`SessionFolderDto.id`),
    *  not in its subfolders. At most `SESSION_FOLDER_ID_MAX` characters. */
   folderId?: string;
+  /** Only chats opened by this automation's sessions (`SessionProjection.openedBy`),
+   *  in any project of the Space. */
+  openedBy?: { source: string; id: string };
+  /** Internal, never read from HTTP: only the chats delegated from one of these
+   *  (at most 100), archived ones too unless `archived` says otherwise. A fork
+   *  is a chat of its own and never one of them. */
+  parentIds?: readonly string[];
   /** Internal, never read from HTTP: the Project's current repository ids,
    *  which the route reads from the gateway-scoped project. A subset listing
    *  every one of them is the whole Project and does not match. */
@@ -8179,6 +8219,12 @@ export const UI_SLOTS = [
   // where a link opened the chat from, and a delegated child's Back to its
   // parent, and then mounts no contribution.
   "session.header.back",
+  // A sign at the top inline-end corner of the open chat, for a package page
+  // about that chat (`PageDefinition.chat`). Context: sessionId and
+  // presentation ("corner" over the transcript, "island" among the phone
+  // header's actions). Render one large `IconButton` or nothing; the chat
+  // keeps its pinned message clear of it.
+  "session.header.corner",
   "sidebar.footer",
   // `composer.voice`: the mic of a composer with one field, beside its Send.
   "composer.leading", "composer.execution", "composer.trailing", "composer.voice", "modelPicker.header", "contextRail.tabs",

@@ -2869,6 +2869,13 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
   ): Promise<StartSessionResult> =>
     withSession(sessionId, () => createIsolatedSessionLocked(input, sessionId, undefined, requester));
 
+  /** A commit its target lacks, or an uncommitted change. */
+  const holdsChanges = async (isolation: SessionIsolation): Promise<boolean> => {
+    let targetHead = isolation.baseCommit;
+    try { targetHead = await git.revParse(isolation.targetPath, isolation.targetBranch); } catch { /* keep base */ }
+    return git.hasUniqueChanges(isolation.worktreePath, targetHead);
+  };
+
   // Callers hold withSession(sessionId).
   const discardLocked = async (sessionId: string, options: { returned?: boolean } = {}): Promise<SessionProjection> => {
     const { session, isolation } = await load(sessionId);
@@ -2876,6 +2883,8 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     assertNotBusy(session);
     assertOp(isolation.state, "discard");
     await assertNoPendingDelegations(session, isolation);
+    // Whoever reads the log later is told whether work went with the checkout.
+    const changes = options.returned ? undefined : await holdsChanges(isolation).catch(() => undefined);
     isolationLog("discard", { sessionId, projectId: session.projectId });
     const pending = transitionIsolation(withoutTargetRepair(isolation), { phase: "rebind-pending" });
     const pendingSession = await persist(sessionId, pending);
@@ -2893,6 +2902,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     await notice(sessionId, "isolation/discarded", {
       targetBranch: isolation.targetBranch,
       ...(options.returned ? { returned: true } : {}),
+      ...(changes !== undefined ? { changes } : {}),
     });
     return finishCleanup(sessionId);
   };
@@ -2913,9 +2923,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
         else if (source.status === "unowned") state = source.reason === "marker-corrupt" ? "corrupt" : "unowned";
         else {
           revision = await git.fingerprint(isolation.worktreePath);
-          let targetHead = isolation.baseCommit;
-          try { targetHead = await git.revParse(isolation.targetPath, isolation.targetBranch); } catch { /* keep base */ }
-          hasChanges = await git.hasUniqueChanges(isolation.worktreePath, targetHead);
+          hasChanges = await holdsChanges(isolation);
           if (state === "merge-ready" && !hasChanges) state = "active";
         }
       } catch {
@@ -4140,9 +4148,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           return discardLocked(sessionId, { returned: true });
         }
         await assertOwnedSource(sessionId, isolation);
-        let targetHead = isolation.baseCommit;
-        try { targetHead = await git.revParse(isolation.targetPath, isolation.targetBranch); } catch { /* keep base */ }
-        if (await git.hasUniqueChanges(isolation.worktreePath, targetHead)) {
+        if (await holdsChanges(isolation)) {
           throw unpublished(err("conflict", "the isolated workspace has changes; integrate or delete them instead"));
         }
         isolationLog("return-unchanged", { sessionId, projectId: session.projectId });

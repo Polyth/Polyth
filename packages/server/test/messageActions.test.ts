@@ -487,6 +487,7 @@ test("a whole-session fork taken mid-turn closes the copied turn, tools and requ
   fake.emit(id, { type: "tool/started", callId: "c1", tool: "bash", input: { command: "sleep 60" } });
   fake.emit(id, { type: "question/asked", requestId: "q1", questions: [] });
   await flush();
+  await store.append(id, "ask/opened", { requestId: "limit:1", source: "some-package" }, { ignorable: true });
   const before = await store.events(id);
   const openTurn = before.findLast((e) => e.type === "turn/started")!;
 
@@ -501,11 +502,12 @@ test("a whole-session fork taken mid-turn closes the copied turn, tools and requ
   assert.deepEqual(childEvents.slice(0, before.length).map((e) => e.type), before.map((e) => e.type));
   const tail = childEvents.slice(before.length);
   assert.deepEqual(tail.map((e) => e.type), [
-    "tool/error", "question/expired", "turn/stopped", "session/snapshot-imported", "session/forked",
+    "tool/error", "question/expired", "ask/closed", "turn/stopped", "session/snapshot-imported", "session/forked",
   ]);
   assert.equal((tail[0]!.data as { callId?: string }).callId, "c1");
   assert.deepEqual(tail[1]!.data, { requestId: "q1", reason: "forked" });
-  assert.deepEqual(tail[2]!.data, { turnId: (openTurn.data as { turnId: string }).turnId, reason: "aborted" });
+  assert.deepEqual(tail[2]!.data, { requestId: "limit:1", reason: "forked" });
+  assert.deepEqual(tail[3]!.data, { turnId: (openTurn.data as { turnId: string }).turnId, reason: "aborted" });
   const child = await store.projection(result.id);
   assert.equal(child?.status, "idle");
   assert.equal(child?.backendSessionId, undefined);

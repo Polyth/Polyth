@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { SessionOpener } from "@polyth/contracts";
 import { createStore } from "../src/index.ts";
 
 test("forward pages select the earliest contiguous suffix; newest windows keep their old meaning", async () => {
@@ -79,6 +80,55 @@ test("summaries list one folder's own chats, in its Space only, paged by cursor"
     assert.equal(rest.complete, true);
     assert.deepEqual((await store.summaries!({ spaceId: "b", folderId: "folder-1" })).sessions.map((row) => row.id), ["foreign"]);
     assert.equal((await store.summaries!({ spaceId: "a", folderId: "absent" })).sessions.length, 0);
+  } finally { await store.close(); }
+});
+
+test("summaries list the chats one automation opened, across projects and in its Space only", async () => {
+  const store = createStore(":memory:");
+  try {
+    const row = (id: string, spaceId: string, projectId: string, openedBy?: SessionOpener) =>
+      store.upsertProjection({ id, spaceId, projectId, title: id, status: "idle", createdAt: 1, updatedAt: 1, ...(openedBy ? { openedBy } : {}) });
+    await row("here", "a", "p", { sessionId: "run-1", source: "agents", id: "agent-1" });
+    await row("there", "a", "q", { sessionId: "run-2", source: "agents", id: "agent-1" });
+    await row("another-agent", "a", "p", { sessionId: "run-3", source: "agents", id: "agent-2" });
+    await row("another-package", "a", "p", { sessionId: "run-4", source: "monitoring", id: "agent-1" });
+    await row("by-a-chat", "a", "p", { sessionId: "chat" });
+    await row("ordinary", "a", "p");
+    await row("foreign", "b", "p", { sessionId: "run-1", source: "agents", id: "agent-1" });
+    const { sessions } = await store.summaries!({ spaceId: "a", openedBy: { source: "agents", id: "agent-1" } });
+    assert.deepEqual(sessions.map((found) => found.id).sort(), ["here", "there"]);
+    assert.deepEqual(sessions.find((found) => found.id === "here")?.openedBy, { sessionId: "run-1", source: "agents", id: "agent-1" });
+  } finally { await store.close(); }
+});
+
+test("summaries list the chats delegated from given ones, in the reader's Space, never their forks", async () => {
+  const store = createStore(":memory:");
+  try {
+    const row = (id: string, spaceId: string, more: object = {}) =>
+      store.upsertProjection({ id, spaceId, projectId: "p", title: id, status: "idle", createdAt: 1, updatedAt: 1, ...more });
+    await row("main", "a");
+    await row("one", "a", { parentId: "main" });
+    await row("archived", "a", { parentId: "main", status: "archived" });
+    await row("below", "a", { parentId: "one" });
+    await row("fork", "a", { parentId: "main", forkOf: "main" });
+    await row("foreign", "b", { parentId: "main" });
+    const under = async (...parentIds: string[]) => (await store.summaries!({ spaceId: "a", parentIds })).sessions.map(({ id }) => id).sort();
+    assert.deepEqual(await under("main"), ["archived", "one"]);
+    assert.deepEqual(await under("main", "one", "one"), ["archived", "below", "one"]);
+    assert.deepEqual(await under(), [], "no parents, no rows");
+    assert.deepEqual((await store.summaries!({ spaceId: "a", parentIds: ["main"], archived: false })).sessions.map(({ id }) => id), ["one"]);
+  } finally { await store.close(); }
+});
+
+test("a question a package asks counts as one that waits, until it is closed", async () => {
+  const store = createStore(":memory:");
+  try {
+    await store.upsertProjection({ id: "s", spaceId: "a", projectId: "p", title: "s", status: "idle", createdAt: 1, updatedAt: 1 });
+    const open = async () => (await store.attentionFor(["s"])).s?.questions ?? 0;
+    await store.append("s", "ask/opened", { requestId: "limit:1", source: "some-package" });
+    assert.equal(await open(), 1);
+    await store.append("s", "ask/closed", { requestId: "limit:1", source: "some-package" });
+    assert.equal(await open(), 0);
   } finally { await store.close(); }
 });
 

@@ -445,9 +445,14 @@ export interface DurableSessionWatch {
   events: DurableSessionWatchReason[];
   delivery: DurableSessionWatchDelivery;
   once: boolean;
+  /** Its target is told of each end at once, not together with the other
+   *  chats it waits for. */
+  each?: boolean;
   cursorSeq: number;
   pendingSeq?: number;
   pendingOperationId?: string;
+  /** The wake being sent, so that a retry sends the same words. */
+  pendingText?: string;
   createdAt: number;
 }
 
@@ -457,6 +462,7 @@ export interface DurableSessionWatchProgress {
   cursorSeq: number;
   pendingSeq?: number | null;
   pendingOperationId?: string | null;
+  pendingText?: string | null;
 }
 
 export interface DurableSessionWatchStop {
@@ -466,6 +472,7 @@ export interface DurableSessionWatchStop {
    *  or `session/start-failed` (a started chat that never ran). Absent from
    *  stores predating pauses: a turn stop. */
   type?: string;
+  time?: number;
 }
 
 export interface Store extends SessionPersistence {
@@ -505,7 +512,6 @@ export interface Store extends SessionPersistence {
     sourceSessionId?: string;
     targetSessionId?: string;
   }): Promise<DurableSessionWatch[]>;
-  sessionWatchIdsForSource(sourceSessionId: string): Promise<string[]>;
   sessionWatchStopsAfter(sourceSessionId: string, afterSeq: number, limit?: number): Promise<DurableSessionWatchStop[]>;
   updateSessionWatch(id: string, progress: DurableSessionWatchProgress): Promise<DurableSessionWatch | undefined>;
   deleteSessionWatch(id: string, scope?: { spaceId?: string; targetSessionId?: string }): Promise<boolean>;
@@ -1618,6 +1624,14 @@ export function createStore(dbPath: string): Store {
       setVersion(v + 1);
     });
   }
+  // How a watch reports (`each`) and the words of a wake on its way. Not a
+  // numbered step for the reason below: an older server ignores both.
+  const watchColumns = new Set((sqlitePrepare("PRAGMA table_info(session_watches)").all() as Array<{ name: string }>)
+    .map((column) => column.name));
+  if (!watchColumns.has("each_end")) {
+    sqliteExec("ALTER TABLE session_watches ADD COLUMN each_end INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!watchColumns.has("pending_text")) sqliteExec("ALTER TABLE session_watches ADD COLUMN pending_text TEXT");
   // Which message a full-text hit is, from the index alone (`searchMessages`).
   // Not a numbered step: it holds no data and an older server works with or
   // without it, while a step has the server copy the whole database first.
@@ -1669,6 +1683,8 @@ export function createStore(dbPath: string): Store {
     cursor_seq: number;
     pending_seq: number | null;
     pending_operation_id: string | null;
+    pending_text: string | null;
+    each_end: number;
     created_at: number;
   }
 
@@ -1696,9 +1712,11 @@ export function createStore(dbPath: string): Store {
       events,
       delivery: row.delivery,
       once: row.once_watch === 1,
+      ...(row.each_end === 1 ? { each: true } : {}),
       cursorSeq: Number(row.cursor_seq),
       ...(row.pending_seq !== null ? { pendingSeq: Number(row.pending_seq) } : {}),
       ...(row.pending_operation_id !== null ? { pendingOperationId: row.pending_operation_id } : {}),
+      ...(row.pending_text !== null ? { pendingText: row.pending_text } : {}),
       createdAt: Number(row.created_at),
     };
   };
@@ -1764,7 +1782,15 @@ export function createStore(dbPath: string): Store {
     }
     const result = transaction(() => {
       const existing = uniqueSessionWatchRow(input);
-      if (existing) return { watch: rowToSessionWatch(existing), created: false };
+      if (existing) {
+        // Armed again, a watch keeps its place and takes the newer wish.
+        const each = input.each ? 1 : 0;
+        if (existing.each_end !== each) {
+          prep("UPDATE session_watches SET each_end = ? WHERE id = ?").run(each, existing.id);
+          existing.each_end = each;
+        }
+        return { watch: rowToSessionWatch(existing), created: false };
+      }
       if (
         input.delivery === "wake"
         && wakeWatchWouldCycle(input.spaceId, input.sourceSessionId, input.targetSessionId)
@@ -1774,8 +1800,8 @@ export function createStore(dbPath: string): Store {
       prep(`
         INSERT OR IGNORE INTO session_watches (
           id, space_id, source_session_id, target_session_id, events, delivery,
-          once_watch, cursor_seq, pending_seq, pending_operation_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          once_watch, each_end, cursor_seq, pending_seq, pending_operation_id, pending_text, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         input.spaceId,
@@ -1784,9 +1810,11 @@ export function createStore(dbPath: string): Store {
         JSON.stringify(input.events),
         input.delivery,
         input.once ? 1 : 0,
+        input.each ? 1 : 0,
         input.cursorSeq,
         input.pendingSeq ?? null,
         input.pendingOperationId ?? null,
+        input.pendingText ?? null,
         input.createdAt,
       );
       const persisted = uniqueSessionWatchRow(input);
@@ -1832,13 +1860,6 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve(rows.map(rowToSessionWatch));
   }
 
-  function sessionWatchIdsForSource(sourceSessionId: string): Promise<string[]> {
-    const rows = prep(
-      "SELECT id FROM session_watches WHERE source_session_id = ? ORDER BY created_at ASC, id ASC",
-    ).all(sourceSessionId) as unknown as Array<{ id: string }>;
-    return Promise.resolve(rows.map((row) => row.id));
-  }
-
   function sessionWatchStopsAfter(
     sourceSessionId: string,
     afterSeq: number,
@@ -1846,18 +1867,19 @@ export function createStore(dbPath: string): Store {
   ): Promise<DurableSessionWatchStop[]> {
     const bounded = Math.max(1, Math.min(512, Math.floor(limit)));
     const rows = prep(`
-      SELECT seq, type, data
+      SELECT seq, type, time, data
       FROM events
       WHERE session_id = ? AND type IN ('turn/stopped', 'session/pause-ended', 'session/start-failed') AND seq > ?
       ORDER BY seq ASC
       LIMIT ?
-    `).all(sourceSessionId, afterSeq, bounded) as unknown as Array<{ seq: number; type: string; data: string }>;
+    `).all(sourceSessionId, afterSeq, bounded) as unknown as Array<{ seq: number; type: string; time: number; data: string }>;
     return Promise.resolve(rows.map((row) => {
+      const stop = { seq: Number(row.seq), type: row.type, time: Number(row.time) };
       try {
-        return { seq: Number(row.seq), type: row.type, data: JSON.parse(row.data) as JsonObject };
+        return { ...stop, data: JSON.parse(row.data) as JsonObject };
       } catch {
         // Corruption stays non-terminal but still advances the watch cursor.
-        return { seq: Number(row.seq), type: row.type, data: {} };
+        return { ...stop, data: {} };
       }
     }));
   }
@@ -1868,12 +1890,13 @@ export function createStore(dbPath: string): Store {
   ): Promise<DurableSessionWatch | undefined> {
     prep(`
       UPDATE session_watches
-      SET cursor_seq = ?, pending_seq = ?, pending_operation_id = ?
+      SET cursor_seq = ?, pending_seq = ?, pending_operation_id = ?, pending_text = ?
       WHERE id = ?
     `).run(
       progress.cursorSeq,
       progress.pendingSeq ?? null,
       progress.pendingOperationId ?? null,
+      progress.pendingText ?? null,
       id,
     );
     const row = sessionWatchRow(id);
@@ -1930,6 +1953,9 @@ export function createStore(dbPath: string): Store {
     "secret/requested": { kind: "question", op: "open" },
     "secret/resolved": { kind: "question", op: "close" },
     "secret/expired": { kind: "question", op: "close" },
+    // A question a package asks the person in this chat, outside the runtime.
+    "ask/opened": { kind: "question", op: "open" },
+    "ask/closed": { kind: "question", op: "close" },
   };
 
   function applyAttention(sessionId: string, type: string, data: JsonObject): void {
@@ -3326,6 +3352,17 @@ export function createStore(dbPath: string): Store {
     if (input.projectId !== undefined) { conditions.push("project_id = ?"); args.push(input.projectId); }
     if (input.worktreePath !== undefined) { conditions.push("json_extract(data, '$.worktreePath') = ?"); args.push(input.worktreePath); }
     if (input.folderId !== undefined) { conditions.push("json_extract(data, '$.folderId') = ?"); args.push(input.folderId); }
+    if (input.openedBy !== undefined) {
+      conditions.push("json_extract(data, '$.openedBy.id') = ? AND json_extract(data, '$.openedBy.source') = ?");
+      args.push(input.openedBy.id, input.openedBy.source);
+    }
+    if (input.parentIds !== undefined) {
+      const parents = [...new Set(input.parentIds)].slice(0, 100);
+      conditions.push(parents.length > 0
+        ? `json_extract(data, '$.parentId') IN (${parents.map(() => "?").join(", ")}) AND json_extract(data, '$.forkOf') IS NULL`
+        : "0");
+      args.push(...parents);
+    }
     if (input.ids !== undefined) {
       const ids = [...new Set(input.ids)].slice(0, 100);
       conditions.push(ids.length > 0 ? `session_id IN (${ids.map(() => "?").join(", ")})` : "0");
@@ -6143,7 +6180,6 @@ export function createStore(dbPath: string): Store {
     createSessionWatch,
     sessionWatch,
     sessionWatches,
-    sessionWatchIdsForSource,
     sessionWatchStopsAfter,
     updateSessionWatch,
     deleteSessionWatch,

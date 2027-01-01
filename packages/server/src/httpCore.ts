@@ -25,7 +25,7 @@ import {
   type SessionCreationSharing,
   type SessionStartRequest,
 } from "@polyth/contracts";
-import { SESSION_FOLDER_ID_MAX, parseSessionFind, sessionFindSummaryQuery, type ProjectService } from "@polyth/contracts";
+import { SESSION_FOLDER_ID_MAX, parseSessionFind, parseSessionOpener, sessionFindSummaryQuery, type ProjectService } from "@polyth/contracts";
 import type { CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { REPOSITORY_SCOPE_ID_MAX } from "@polyth/contracts/workspace";
 import { validateStartRequest, type RuntimePool } from "./sessions.ts";
@@ -946,6 +946,9 @@ async function dispatchHttp(
         if (folderIdParam !== null && (!folderIdParam || folderIdParam.length > SESSION_FOLDER_ID_MAX || !/^[^\u0000-\u001f]+$/.test(folderIdParam))) {
           throw Object.assign(new Error("invalid summary folder"), { code: "invalid-input" });
         }
+        const openedByParam = url.searchParams.get("openedBy");
+        const openedBy = openedByParam === null ? undefined : parseSessionOpener(openedByParam);
+        if (openedBy === null) throw Object.assign(new Error("invalid summary opener"), { code: "invalid-input" });
         // `find`: one finder line (`polyth ls is:failed label:bug`); what it
         // names wins over the plain parameters it overlaps.
         const findParam = url.searchParams.get("find");
@@ -956,6 +959,7 @@ async function dispatchHttp(
           projectId: projectIdParam,
           ...repositoryFilter,
           ...(folderIdParam !== null ? { folderId: folderIdParam } : {}),
+          ...(openedBy ? { openedBy } : {}),
           worktreePath: url.searchParams.get("worktreePath") ?? undefined,
           ...(url.searchParams.has("revision") ? { revision: Number(url.searchParams.get("revision")) } : {}),
           query: url.searchParams.get("query") ?? undefined,

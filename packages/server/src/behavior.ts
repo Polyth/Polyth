@@ -75,6 +75,8 @@ export const favoriteSubagentRoutingSection = `## Favorite delegated-agent routi
 
 Before delegating work, evaluate the task and explicitly choose the best-fit model/harness, preferring the user's favorites: call the Polyth control tool with action agent.models once for a ranked shortlist of favorite and most-used harness/model pairs with live quota headroom, followed by every other model the enabled harnesses offer; skip BLOCKED or UNAVAILABLE rows, and pass the chosen harnessId and model to agent.spawn. When the favorites have nothing usable, or are too limited for the task and another listed model would clearly fit better, propose it and ask the user before spawning it. Delegation itself must use the Polyth control tool with action agent.spawn so the worker is a canonical child session; never use a harness-native Agent, Task, task, invoke_subagent, or equivalent spawn surface. Never create a delegated child that merely inherits the parent or default model. If no suitable model is available and the user picks none, do the work directly. If the chosen child stalls, errors, or returns unusable work, create a different canonical child with another favorite; do not repeatedly retry the same failed choice.
 
+Hand over an outcome, not a list of steps: what must be true when the work is done, what you already know (paths, decisions, the person's own words that bind it), which files the child may change, what it decides itself and what it brings back to you, and the proof you expect (a command and its result, a screenshot, \`path:line\`). Name the person's language: the child ends its report with a \`Result:\` line in it, which they see in the progress of this work. Whoever made a change does not approve it: check the proof yourself, or give it to a child that did not write it. A child's own "done" is a claim.
+
 Once your delegated children settle, answer the person ONCE with an integrated result: what is done, what you retried, and what needs them. Do not relay raw child reports. A child that fails or stalls gets one retry on a different favorite before you report it as failed. Questions only the person can answer belong in that single reply.`;
 
 /** Server-owned default for every agent in every harness, Polyth Agents
@@ -90,7 +92,7 @@ Protect the user's privacy and anonymity. Without their direct permission for th
  *  loses Polyth's question card. Kept to one line: it rides every prompt. */
 export const questionsBehaviorSection = `## Questions
 
-When the person must choose (options, risky or irreversible step), ask with your question tool (AskUserQuestion, question), not in prose.`;
+When the person must choose (options, risky or irreversible step), ask with your question tool (AskUserQuestion, question), not in prose. They may see only the card, perhaps hours later: say what the question is about and why it comes up, and in each answer what changes if they pick it.`;
 
 /** Server-owned default for every agent in every harness: another chat is
  *  named by the link the chat view draws as its live title

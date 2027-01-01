@@ -18,6 +18,7 @@ import type {
 } from "@polyth/contracts";
 import {
   createServerServiceRegistry,
+  SERVER_DELEGATION_GATE,
   SERVER_DELEGATION_POLICY,
   SERVER_MODEL_ROUTING,
   SERVER_RUNTIME_CATALOG,
@@ -168,6 +169,7 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
         events: input.events ?? ["completed", "error", "aborted"],
         delivery: input.delivery ?? "wake",
         once: input.once !== false,
+        ...(input.each ? { each: true } : {}),
         createdAt: watchRows.length + 1,
       };
       watchRows.push(watch);
@@ -270,12 +272,14 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
       events: ["completed", "error"],
       watchDelivery: "observe",
       once: false,
+      wakeEach: true,
     },
   }, toolContext)).output) as { watch: ServerSessionWatchDto };
   assert.equal(customWatch.watch.targetSessionId, "caller");
   assert.deepEqual(customWatch.watch.events, ["completed", "error"]);
   assert.equal(customWatch.watch.delivery, "observe");
   assert.equal(customWatch.watch.once, false);
+  assert.equal(customWatch.watch.each, true);
 
   const listedWatches = JSON.parse((await execute!({
     action: "session.watches",
@@ -348,6 +352,7 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
   assert.deepEqual(createdInputs.at(-1), {
     projectId: "p2",
     title: "Review external project",
+    openedBy: { sessionId: "caller" },
     harness: { mode: "pinned", harnessId: "codex" },
   });
 
@@ -357,7 +362,7 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
     action: "session.create",
     parameters: { title: "Fix: visible to the person", standalone: true },
   }, toolContext);
-  assert.deepEqual(createdInputs.at(-1), { projectId: "p1", title: "Fix: visible to the person" });
+  assert.deepEqual(createdInputs.at(-1), { projectId: "p1", title: "Fix: visible to the person", openedBy: { sessionId: "caller" } });
   await assert.rejects(
     () => execute!({ action: "agent.spawn", parameters: { title: "Hidden", standalone: true } }, toolContext),
     /standalone applies only to session.create/,
@@ -907,7 +912,7 @@ test("session.isolate moves an existing chat into its own worktree through the a
 test("a session an automation started opens only visible chats, never subagents", async () => {
   const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
   const rows = new Map<string, SessionProjection>([
-    ["caller", { ...projection("caller", "p1", "Bug triage"), status: "working", origin: { source: "agents", wake: "schedule", label: "Bug triage" } }],
+    ["caller", { ...projection("caller", "p1", "Bug triage"), status: "working", origin: { source: "agents", wake: "schedule", label: "Bug triage", id: "agent-7" } }],
   ]);
   const calls: string[] = [];
   const created: CreateSessionInput[] = [];
@@ -1007,6 +1012,8 @@ test("a session an automation started opens only visible chats, never subagents"
   assert.equal(isolatedResult.metadata?.parentSessionId, undefined);
   assert.deepEqual(watches, [{ sourceSessionId: "chat-1", targetSessionId: "caller" }], "the automation still hears when it ends");
   assert.deepEqual(noted, [], "no merge duty lands on the automation");
+  const opener = { sessionId: "caller", source: "agents", id: "agent-7" };
+  assert.deepEqual(created[0]!.openedBy, opener, "what leads from the person's chat back to the agent");
 
   // A shared hand-off and a plain session.create are standalone too.
   const shared = JSON.parse((await execute({
@@ -1015,6 +1022,7 @@ test("a session an automation started opens only visible chats, never subagents"
   }, toolContext)).output) as Output;
   assert.equal(shared.session.id, "started-1");
   assert.equal(starts[0]!.parentId, undefined);
+  assert.deepEqual(starts[0]!.openedBy, opener);
   assert.equal(shared.visibility, "standalone");
   const plain = JSON.parse((await execute({
     action: "session.create",
@@ -1027,6 +1035,9 @@ test("a session an automation started opens only visible chats, never subagents"
   rows.set("caller", { ...rows.get("caller")!, origin: undefined });
   await execute({ action: "agent.spawn", parameters: { title: "Worker", prompt: "go" } }, toolContext);
   assert.equal(starts.at(-1)!.parentId, "caller");
+  assert.equal(starts.at(-1)!.openedBy, undefined, "its parent already leads back");
+  await execute({ action: "session.create", parameters: { title: "For the person", standalone: true } }, toolContext);
+  assert.deepEqual(created.at(-1)!.openedBy, { sessionId: "caller" });
   await registration.dispose();
 });
 
@@ -1175,6 +1186,58 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
     session: { status: string; paused?: boolean };
   };
   assert.equal(got.session.paused, true, "the delegator sees the pause, not just an idle session");
+  await registration.dispose();
+});
+
+test("a refused start leaves nothing behind, and whoever is at work is still heard", async () => {
+  const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
+  const helper = (id: string, more: Partial<SessionProjection> = {}): [string, SessionProjection] => [id, { ...projection(id), parentId: "caller", ...more }];
+  const rows = new Map<string, SessionProjection>([
+    ["caller", { ...projection("caller"), status: "working" }], ["other", projection("other")],
+    helper("resting"), helper("busy", { status: "working" }), helper("asking", { status: "waiting" }), helper("fork", { forkOf: "caller" }),
+  ]);
+  const sent: string[] = [];
+  const opened: unknown[] = [];
+  const open = async (input: unknown) => { opened.push(input); return { id: "resting" }; };
+  const sessions = {
+    async snapshot(id: string) { return rows.get(id)!; },
+    async send(id: string) { sent.push(id); return { turnId: "t" }; },
+    create: open, start: open,
+  } as unknown as SessionService;
+  const registry = createCapabilityContributionRegistry();
+  const services = createServerServiceRegistry();
+  services.provide(serverServiceKey("harness.capabilities"), registry);
+  const asked: string[] = [];
+  let spent = true;
+  services.provide(SERVER_DELEGATION_GATE, {
+    async refusal(id, to) {
+      asked.push(to ? `${id} to ${to}` : id);
+      return spent && (!to || rows.get(to)!.status === "idle") ? { reason: "The limit is spent.", advice: "Say what is left." } : undefined;
+    },
+  });
+  const host = {
+    services, store: { async latestSeq() { return 7; } },
+    forSpace: () => ({ projects: { async list() { return [project]; }, async get() { return project; } }, sessions }),
+  } as unknown as ServerPackageHost;
+  const registration = registerPolythSessionControl(host);
+  registry.resolve(context);
+  const execute = registry.executor("harness-runtime.polyth-control")!;
+  const run = (action: string, parameters: Record<string, unknown>) => execute({ action, parameters }, toolContext);
+  const refused = { code: "refused", message: "The limit is spent.\nSay what is left." };
+  await assert.rejects(run("agent.spawn", { title: "Worker", prompt: "go" }), refused);
+  await assert.rejects(run("agent.spawn", { title: "Worker", prompt: "go", isolation: "isolated" }), refused);
+  await assert.rejects(run("session.create", { title: "Aside", prompt: "go", standalone: true }), refused, "a chat of its own is no way around");
+  for (const sessionId of ["resting", "fork", "other"]) await assert.rejects(run("session.send", { sessionId, text: "one more thing" }), refused, sessionId);
+  assert.deepEqual([opened, sent], [[], []]);
+  for (const sessionId of ["busy", "asking", "caller"]) await run("session.send", { sessionId, text: "news" });
+  assert.deepEqual(sent, ["busy", "asking", "caller"]);
+  assert.deepEqual(asked, [
+    "caller", "caller", "caller", "caller to resting", "caller to fork", "caller to other", "caller to busy", "caller to asking",
+  ], "a follow-up to itself hands nothing out");
+  spent = false;
+  await run("session.send", { sessionId: "resting", text: "one more thing" });
+  await run("session.create", { title: "Aside", prompt: "go", standalone: true });
+  assert.deepEqual([sent.at(-1), opened.length], ["resting", 1]);
   await registration.dispose();
 });
 
