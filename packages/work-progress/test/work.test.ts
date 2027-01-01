@@ -77,6 +77,20 @@ test("the person's words are theirs alone: no wakes, no agents, no quotes", () =
   assert.deepEqual(words.map(({ said }) => said), [[{ text: "Fix the sidebar" }], [{ label: "View", text: "Page" }]]);
 });
 
+test("the person's words of any shape and length are read at once", () => {
+  const many = 200_000;
+  const started = performance.now();
+  for (const text of ["[@".repeat(many), "[@a](polyth:".repeat(many), `a${" ".repeat(many)}b`]) {
+    readMain("main", [
+      event("user/message", { text }),
+      event("question/asked", { requestId: "q", questions: [{ id: "a", prompt: text, options: [{ value: "v", label: text }] }] }),
+      event("question/answered", { requestId: "q", answers: { a: "v" } }),
+    ]);
+  }
+  assert.ok(performance.now() - started < 3_000, `${Math.round(performance.now() - started)} ms`);
+  assert.equal(readMain("main", [event("user/message", { text: "Ask [@Review: page](polyth://session/1) again" })]).words[0]!.said[0]!.text, "Ask @Review: page again");
+});
+
 test("what still waits for the person, with the chat it is answered in", () => {
   const { asks } = readMain("main", [
     event("permission/requested", { requestId: "p", permission: "bash", preview: { title: "Run a command", lines: ["npm test\nmore"] }, sourceSessionId: "h" }),

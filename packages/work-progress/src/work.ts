@@ -209,7 +209,7 @@ export const MAIN_EVENTS = [
 ] as const;
 
 const WORDS_MAX = 600;
-const recommended = /\s*\((?:recommended|рекомендовано)\)\s*$/i;
+const recommended = /\((?:recommended|рекомендовано)\)$/i;
 
 /** A `user/message` the person sent, not the server, a schedule or another chat. */
 export function byPerson({ data }: SessionEvent): boolean {
@@ -225,7 +225,7 @@ export function spoken(event: SessionEvent): string {
   const whole = text(data.displayText) || text(data.raw) || text(data.text);
   // What they quote is somebody else's words.
   const own = whole.split("\n").filter((line) => !/^\s*>/.test(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return clip((own || whole).replace(/\[(@[^\]]+)\]\(polyth:[^)]*\)/g, "$1"), WORDS_MAX);
+  return clip((own || whole).replace(/\[(@[^[\]]+)\]\(polyth:[^()]*\)/g, "$1"), WORDS_MAX);
 }
 
 function answered(asked: SessionEvent | undefined, { data }: SessionEvent): WorkWords["said"] {
@@ -234,7 +234,7 @@ function answered(asked: SessionEvent | undefined, { data }: SessionEvent): Work
   return Object.entries(data.answers as Record<string, unknown>).flatMap(([id, value]) => {
     const question = questions.find((one) => one.id === id);
     const words = (Array.isArray(value) ? value : [value]).map(text).filter(Boolean)
-      .map((one) => (question?.options?.find((option) => option.value === one)?.label ?? one).replace(recommended, ""));
+      .map((one) => (question?.options?.find((option) => option.value === one)?.label ?? one).trim().replace(recommended, "").trimEnd());
     if (!words.length) return [];
     const label = text(question?.title) || (question && firstSentence(text(question.prompt)));
     return [{ ...(label ? { label: clip(label, 80) } : {}), text: clip(words.join(", "), WORDS_MAX) }];
