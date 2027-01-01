@@ -1285,16 +1285,63 @@ test("a failure after admission still fails the run without holding it", async (
   assert.equal(run.nodes[0]!.needsFix, undefined);
 });
 
-test("a restart drops a pending fix with the run it belonged to", () => {
+test("a unit held for a fix waits on after a restart and is fixed in the same run", async () => {
+  const seen: string[] = [];
+  const runNode: RunNodeFn = async (context) => {
+    seen.push(`${context.node.id}:${context.node.model?.modelID ?? "-"}`);
+    if (context.node.model?.modelID === "gpt-gone") throw refused("gpt-gone");
+    return { output: "ok" };
+  };
+  const before = harness(runNode);
+  const workflow = before.service.create({
+    projectId: "p",
+    name: "Held over a restart",
+    nodes: [{ ...node("only"), model: { providerID: "openai", modelID: "gpt-gone" } }, node("after")],
+    edges: [{ id: "oa", source: "only", target: "after" }],
+  });
+  const started = await before.service.start(workflow.id, "parent", "Task");
+  await heldUnit(before.service, started.id, "only");
+
+  const recovered: string[] = [];
+  const after = harness(runNode, before.file, { onInterruptedRunsRecovered: (runs) => recovered.push(...runs.map((run) => run.id)) });
+  const fixed = await after.service.retry(started.id, "only", undefined, { model: good });
+  assert.equal(fixed.id, started.id, "the same run goes on, not a fork");
+  const run = await terminal(after.service, started.id);
+  assert.equal(run.status, "done");
+  assert.deepEqual(seen, ["only:gpt-gone", "only:gpt-good", "after:-"]);
+  assert.deepEqual(recovered, [], "its chat still counts the run as its work");
+});
+
+test("a restart ends a run with a unit in flight, and a unit that never started stays retryable", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "polyth-workflow-held-restart-")), "workflows.json");
+  const nodes = [node("held"), node("busy")];
   writeFileSync(file, JSON.stringify({
     v: 1,
     workflows: [],
-    runs: [{ id: "r", workflowId: "w", status: "running", startedAt: 1, layers: [["n"]],
-      nodes: [{ id: "n", role: "N", status: "error", retryable: true, needsFix: true }] }],
+    runs: [{ id: "r", workflowId: "w", parentSessionId: "parent", status: "running", startedAt: 1, layers: [["held", "busy"]],
+      definition: { id: "w", projectId: "p", name: "Two units", nodes, edges: [], createdAt: 1, updatedAt: 1 },
+      options: { maxParallel: 2, nodeTimeoutMs: 1_000, autoApprove: false, reviewRounds: 0 },
+      nodes: [{ id: "held", role: "Held", status: "error", error: "no such model", retryable: true, needsFix: true }, { id: "busy", role: "Busy", status: "running" }] }],
   }));
-  const service = createWorkflowService({ file, append: async () => {}, runNode: async () => ({ output: "ok" }) });
-  const node = service.getRun("r")!.nodes[0]!;
-  assert.equal(node.needsFix, undefined);
-  assert.equal(node.status, "stopped");
+  const { service } = harness(async () => ({ output: "ok" }), file);
+  const run = service.getRun("r")!;
+  assert.equal(run.status, "stopped");
+  assert.equal(run.interrupted, true);
+  assert.deepEqual(run.nodes.map((entry) => [entry.id, entry.status, entry.retryable, entry.needsFix]), [
+    ["held", "error", true, undefined],
+    ["busy", "stopped", false, undefined],
+  ]);
+});
+
+test("a continued run whose chat is gone does not stay marked as running", async () => {
+  const runNode: RunNodeFn = async () => { throw refused("gpt-gone"); };
+  const before = harness(runNode);
+  const workflow = before.service.create({ projectId: "p", name: "Chat deleted", nodes: [node("only")], edges: [] });
+  const started = await before.service.start(workflow.id, "parent", "Task");
+  await heldUnit(before.service, started.id, "only");
+  const after = harness(runNode, before.file, { append: async () => { throw new Error("session not found"); } });
+  await after.service.stop(started.id).catch(() => undefined);
+  const run = await terminal(after.service, started.id);
+  assert.equal(run.status, "stopped");
+  assert.equal(JSON.parse(readFileSync(before.file, "utf8")).runs[0].status, "stopped");
 });

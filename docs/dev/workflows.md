@@ -173,9 +173,10 @@ only, idempotent): `accept` continues with the review still
 `changes-requested` and `decision: "accepted"` (the parent's "Review outcome"
 line says the person accepted it), `another-round` runs one more round beyond
 the limit with an optional note (≤2000 characters) delivered to the executors.
-At most two extra rounds per gate; after that only accept is offered. After 24
-hours (`decisionTimeoutMs`) the run moves on and records
-`decision: "timed-out"`. Stopping the run releases the hold; a restart drops it.
+At most two extra rounds per gate; after that only accept is offered. Seven days
+after the review ended (`decisionTimeoutMs`) the run moves on and records
+`decision: "timed-out"`. Stopping the run releases the hold; a restart keeps it
+(see "Waiting over a restart" below).
 
 **The call, as the person sees it.** A held gate counts as waiting for a person
 everywhere a permission or answer does (`workflowNeedsDecision` in
@@ -462,7 +463,8 @@ no harness, model or project type.
 A run started with `wake` (`WorkflowRunDto.wake`) tells the parent chat's
 agent, as a hidden turn sent for the launcher, when it settles, when a unit
 could not start on any route (`needsFix`), when a review still has blockers
-after its rounds (`needsDecision`), and when a server restart fenced it. A
+after its rounds (`needsDecision`), again when a run still waits for either
+after a server restart, and when a restart fenced it. A
 stop the agent itself asked for sends nothing. Delivery only: a lost wake
 never changes the run (`WorkflowDeps.onRunAttention`).
 
@@ -496,7 +498,20 @@ Revisions reject stale saves. A client operation identifier represents one
 launch intent and is reused after a lost response. Reconnect reads the existing
 run; restoring a component must never launch another one. Run records retain
 the execution's definition and completed outputs. Restart recovery marks
-uncertain execution and never automatically replays mutations. Retry is offered
+uncertain execution and never automatically replays mutations.
+
+**Waiting over a restart.** A run that only waited for a person when the server
+stopped (`needsDecision` or `needsFix`, and no unit in flight) has nothing
+uncertain, so the next process continues it at the same hold: the package's
+`afterStart` opens every Space that has runs. Finished units are not run again,
+rounds the person granted stay counted with their notes, also when another
+review of the stage was still waiting, and the person is not notified a second
+time; an answer that arrives first waits for the hold to be back. A run with a
+unit in flight is fenced as stopped, and so is one that held a unit for a fix in
+a rework round, whose findings were only in memory; the held unit stays
+retryable in a new run.
+
+Retry is offered
 only when the server can safely restart the affected unit. Abort acknowledgement,
 timeout, and a missing PID are not execution-release proof.
 
@@ -527,8 +542,8 @@ the unit back in the queue and resumes it in place — a new route starts a fres
 child session — instead of forking. A repeated `clientOperationId` returns the
 same run. Only the person who started the run can fix it while it runs; anyone
 can still fork it after it settles. Stop, or the deadline passing, ends the
-wait: `needsFix` is cleared and the settled run keeps the unit retryable. A
-restart drops a pending fix with the fenced run. Failures after admission, and
+wait: `needsFix` is cleared and the settled run keeps the unit retryable.
+Failures after admission, and
 a refusal because the run's launcher left the Space (`fixable: false`), still
 fail the run as before.
 
@@ -587,10 +602,10 @@ A run outlives its workflow window. The package appends the canonical
 `workflow/run-started`/`workflow/run-completed` events first and then publishes
 `backgroundWork.workflow` on the parent projection, so the navigator shows the
 parent as working while any run is active and emits one completion/failure
-notice when the last one settles. Runs still marked running in a previous
-process are fenced as stopped at service creation; their stale active count is
+notice when the last one settles. Runs a previous process left with a unit in
+flight are fenced as stopped at service creation; their stale active count is
 dropped without inventing a terminal result, so a restart cannot leave a
-phantom working chat.
+phantom working chat. A run that only waited for a person keeps its count.
 
 Child output remains complete in canonical history. Workflow projections retain
 at most 64,000 characters per node with a truncation notice. Adjacent streamed

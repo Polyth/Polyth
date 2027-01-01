@@ -141,6 +141,25 @@ test("a role model refused before the unit starts moves to the next one, then to
   assert.equal(run.nodes[0]!.model?.modelID, "local");
 });
 
+test("a refusal that holds for every model is not tried with the next one", async () => {
+  const seen: string[] = [];
+  const { service } = harness(async (context) => {
+    seen.push(ranOn(context.node));
+    throw Object.assign(new Error("the limit is spent"), { workflow: { retryable: true, phase: "pre-admission", anyModel: true } });
+  }, {
+    routeFor: async (_role, context) => [route("a", "first"), route("b", "second")].find((entry) => !context.exclude.includes(keyOf(entry))),
+  });
+  const workflow = service.create({
+    projectId: "p", name: "Spent",
+    nodes: [unit("build", { routingRole: "implement", ...route("own", "local") })], edges: [],
+  });
+  const started = await service.start(workflow.id, "chat", "task", undefined, undefined, "usr_a");
+  await until(() => service.getRun(started.id)?.nodes[0]?.needsFix ? true : undefined);
+  assert.deepEqual(seen, ["a::p/first"]);
+  assert.equal(service.getRun(started.id)?.nodes[0]?.error, "the limit is spent");
+  await service.stop(started.id, { quiet: true });
+});
+
 test("when every route of a role-routed unit is refused the run holds it for a fix exactly once", async () => {
   const seen: string[] = [];
   const notices: WorkflowRunAttention[] = [];
