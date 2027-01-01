@@ -10,12 +10,14 @@ import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import { Button, CheckIcon, ChevronRightIcon, Icon, IconButton, SendIcon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { OpenNeed } from "../src/agentReport.ts";
 import { AgentCards, type CardControls } from "./AgentCards.tsx";
+import { answerProposal } from "./agentActions.ts";
 import { agentAttention } from "./agentFailure.ts";
 import { NeedLinks } from "./AgentNeeds.tsx";
 import { useNotice } from "./agentNotice.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
 import { factLines, mayWords, requestNote, useRequest } from "./AgentRequests.tsx";
-import { isToday, timeOf, whenOf } from "./agentDates.ts";
+import { dayLabel, isToday, timeOf, whenOf } from "./agentDates.ts";
+import { changeWords } from "./agentProposals.ts";
 import { asksOf, keepDeck, nextAsk, sameAsk, type Ask } from "./agentTasks.ts";
 import { TaskWords } from "./TaskWords.tsx";
 
@@ -26,12 +28,12 @@ const OWN_LIMIT = 2_000;
 /** What waits for the person now, most urgent first. */
 export function useAsks(): readonly Ask[] {
   const { agent, live, needs, answered } = useAgentPage();
-  return useMemo(() => asksOf({ live, attention: agentAttention(agent), needs, answered }), [agent, live, needs, answered]);
+  return useMemo(() => asksOf({ live, attention: agentAttention(agent), needs, answered, ...(agent.proposals ? { proposals: agent.proposals } : {}) }), [agent, live, needs, answered]);
 }
 
 const titleOf = (ask: Ask): string => (ask.kind === "need" ? withoutSessionLinks(ask.need.text)
   : ask.kind === "request" ? ask.waits.request.title
-    : tr(ask.notice.kind === "route" ? "agents.attention.routeTitle" : "agents.attention.approvalMissed"));
+    : ask.kind === "proposal" ? changeWords(ask.proposal.change).title : tr(ask.notice.kind === "route" ? "agents.attention.routeTitle" : "agents.attention.approvalMissed"));
 
 function RequestTitle({ ask }: { ask: Extract<Ask, { kind: "request" }> }) {
   const shown = useRequest(ask.waits.request.requestId, ask.waits);
@@ -49,7 +51,8 @@ interface Told {
   /** Still waits for the person. */
   waits: boolean;
   /** An answer has just been given here. */
-  onAnswered(): void;
+  /** `stays`: the last of the cards waits to be put away. */
+  onAnswered(stays?: boolean): void;
   /** The person is not done with this card after all. */
   onStay(): void;
   onRun(runId: string): void;
@@ -63,8 +66,8 @@ function Said({ kind, count, title, why, children, from }: {
   title: ReactNode;
   why?: ReactNode;
   children?: ReactNode;
-  /** The report it comes from, with the way there. */
-  from?: { at: number; onOpen(): void };
+  /** The report it comes from, with the way there; `words` names another place. */
+  from?: { at: number; words?: string; onOpen(): void };
 }) {
   return (
     <div className="agent-card-said">
@@ -74,7 +77,7 @@ function Said({ kind, count, title, why, children, from }: {
       {children}
       {from && (
         <button type="button" className="agent-card-from" onClick={from.onOpen}>
-          {isToday(from.at) ? tr("agents.tasks.fromReportAtValue", { time: timeOf(from.at) }) : tr("agents.tasks.fromReportValue", { when: whenOf(from.at) })}
+          {from.words ?? (isToday(from.at) ? tr("agents.tasks.fromReportAtValue", { time: timeOf(from.at) }) : tr("agents.tasks.fromReportValue", { when: whenOf(from.at) }))}
           <Icon icon={ChevronRightIcon} size="sm" />
         </button>
       )}
@@ -222,6 +225,52 @@ function NoticeCard({ ask, count, told }: { ask: Extract<Ask, { kind: "notice" }
   );
 }
 
+/** What a review of its work would change: the page says what, the reviewer why. */
+function ProposalCard({ ask, count, told }: { ask: Extract<Ask, { kind: "proposal" }>; count: string | null; told: Told }) {
+  const { agent, openSession } = useAgentPage();
+  const { id, at, change, why, sessionId } = ask.proposal;
+  const words = changeWords(change);
+  const [given, setGiven] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  const answer = (accepted: boolean | null): void => {
+    setGiven(accepted);
+    setFailed(false);
+    // A "no" stands nowhere else, so it can be taken back here until the card goes.
+    if (accepted === null) told.onStay(); else told.onAnswered(!accepted);
+    void answerProposal(agent, id, accepted).then((done) => { if (!done) { setGiven(null); setFailed(true); } });
+  };
+  return (
+    <>
+      <Said
+        kind={tr("agents.review.proposal")} count={count} title={words.title}
+        from={{ at, words: `${tr("agents.review.title")} · ${dayLabel(at)}`, onOpen: () => { told.controls.leave(); openSession(sessionId); } }}
+      >
+        {words.now && <p className="agent-card-note">{tr("agents.review.nowValue", { value: words.now })}</p>}
+        <p className="agent-card-why" dir="auto">{why}</p>
+        {words.note && <p className="agent-card-note">{words.note}</p>}
+        {words.gone && words.put && <p className="agent-card-note">{tr("agents.review.now")}</p>}
+        {words.gone && <p className="agent-card-facts" data-words dir="auto">{words.gone}</p>}
+        {words.gone && words.put && <p className="agent-card-note">{tr("agents.review.becomes")}</p>}
+        {words.put && <p className="agent-card-facts" data-words dir="auto">{words.put}</p>}
+      </Said>
+      {given !== null || !told.waits ? (
+        <Given
+          words={tr(given === false ? "agents.review.declined" : "agents.review.accepted")}
+          onUndo={given === false ? () => answer(null) : undefined}
+        />
+      ) : (
+        <div className="agent-card-answers">
+          {failed && <Mishap />}
+          <div className="agent-card-pair">
+            <Button variant="primary" size="lg" onClick={() => answer(true)}>{tr("agents.review.accept")}</Button>
+            <Button size="lg" onClick={() => answer(false)}>{tr("agents.review.decline")}</Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ---- all of them --------------------------------------------------------------
 
 export function AgentAsks({ onRun, onTalk, onClose }: {
@@ -249,13 +298,13 @@ export function AgentAsks({ onRun, onTalk, onClose }: {
       cards={(controls) => deck.map((ask, index) => {
         const told: Told = {
           controls, waits: waits(ask), onStay: stay, onRun, onTalk,
-          onAnswered: () => {
+          onAnswered: (stays = false) => {
             stay();
             beat.current = setTimeout(() => {
               // It did not go out after all: the card says so and is not left behind.
               if (waits(ask)) return;
               const next = nextAsk(kept.current, index, waits);
-              if (next === null) controls.leave(); else setAt(next);
+              if (next !== null) setAt(next); else if (!stays) controls.leave();
             }, BEAT_MS);
           },
         };
@@ -263,7 +312,8 @@ export function AgentAsks({ onRun, onTalk, onClose }: {
         return {
           key: ask.key, title: titleOf(ask),
           body: ask.kind === "need" ? <NeedCard need={ask.need} count={count} told={told} />
-            : ask.kind === "request" ? <RequestCard ask={ask} count={count} told={told} /> : <NoticeCard ask={ask} count={count} told={told} />,
+            : ask.kind === "request" ? <RequestCard ask={ask} count={count} told={told} />
+              : ask.kind === "proposal" ? <ProposalCard ask={ask} count={count} told={told} /> : <NoticeCard ask={ask} count={count} told={told} />,
         };
       })}
     />

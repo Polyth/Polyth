@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import type { OpenNeed } from "../src/agentReport.ts";
 import type { AttentionItem } from "../widgets/agentFailure.ts";
+import { dayHeading, dayLabel } from "../widgets/agentDates.ts";
 import { asksOf, keepDeck, nextAsk, nextTimeWords, sameAsk, taskWake, wakeWords, type Ask } from "../widgets/agentTasks.ts";
 
 const MIN = 60_000;
@@ -30,6 +31,21 @@ test("what holds a run comes first, then what stopped the newest one, then what 
   ] as unknown as AttentionItem[];
   const asks = asksOf({ live: { waiting: [waits("q1"), waits("q2")] }, attention, needs: [need("r1", 0, "Pay for the domain"), need("r1", 1, "Pick a day")], answered: new Map([["q1", "Allow"]]) });
   assert.deepEqual(asks.map(({ key }) => key), ["request-q2", "route-r2", "need-r1-0", "need-r1-1"], "an answered request is gone at once, and an agent that stopped is said by the heading");
+});
+
+test("any hour of today is today, and the last of yesterday is yesterday", () => {
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute).getTime();
+  for (const hour of [0, 9, 12, 13, 23]) assert.equal(dayLabel(at(12, hour), at(12, 23, 30)), "Today", `${hour}:00`);
+  assert.equal(dayLabel(at(11, 0), at(12, 0, 5)), "Yesterday");
+  assert.equal(dayLabel(at(11, 23, 59), at(12, 23, 30)), "Yesterday");
+  assert.match(dayLabel(at(10, 23, 59), at(12, 0, 5)), /10/);
+  assert.match(dayHeading(at(11, 20), at(12, 8)), /^Yesterday, /);
+});
+
+test("what a review proposes waits for nobody, so it comes after everything else", () => {
+  const proposals = [{ id: "p1", at: NOW, sessionId: "s", change: { kind: "pause" as const }, why: "Nothing came of it." }];
+  const asks = asksOf({ live: { waiting: [waits("q1")] }, attention: [], needs: [need("r1", 0, "Pay for the domain")], answered: new Map(), proposals });
+  assert.deepEqual(asks.map(({ key }) => key), ["request-q1", "need-r1-0", "proposal-p1"]);
 });
 
 test("the cards of one visit keep their places: answered ones stay, new ones come last", () => {

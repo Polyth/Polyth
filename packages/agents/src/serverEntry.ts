@@ -53,6 +53,7 @@ import { createLibrarian, keepsCells, LIBRARIAN_DAILY_CALLS, type AgentHandover,
 import type { AgentMemoryOverviewDto, AgentSegmentDto } from "@polyth/session/web-api";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters, localeOf } from "./agentMatters.ts";
+import { createAgentReviews, type AgentReviews } from "./agentReviews.ts";
 import { noticeWords } from "./agentNotice.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds, UNFINISHED_RUN_CONTEXT } from "./agentReport.ts";
@@ -71,6 +72,7 @@ import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } fr
 import {
   AGENT_SESSION_PURPOSE,
   AGENT_MATTER_PURPOSE,
+  AGENT_REVIEW_PURPOSE,
   agentSpecOf,
   assertLoopExecutionTrusted,
   budgetExceeded,
@@ -630,6 +632,8 @@ export function scheduleRoutes(deps: {
   memory?: AgentMemoryOwner;
   cells?: (task: ScheduleTask) => CellStore;
   sessionRuns?: (task: ScheduleTask, sessionId: string) => number;
+  /** The weekly reviews of the agents' work. */
+  reviews?: Pick<AgentReviews, "shown" | "start" | "answer">;
 }): RouteHandler {
   const inputOf = (input: Record<string, unknown>): Partial<ScheduleTaskInput> => {
     const model = input.model === null ? null : modelOf(input.model);
@@ -663,6 +667,7 @@ export function scheduleRoutes(deps: {
       ...(input.keepWarm === "off" || input.keepWarm === "auto" ? { keepWarm: input.keepWarm } : {}),
       ...(input.conversations === "manual" || input.conversations === "auto" ? { conversations: input.conversations } : {}),
       ...(typeof input.simpleComposer === "boolean" ? { simpleComposer: input.simpleComposer } : {}),
+      ...(input.review === "weekly" || input.review === "off" ? { review: input.review } : {}),
       ...(input.rotateAt !== undefined ? { rotateAt: Number(input.rotateAt) } : {}),
       ...(input.budget === null ? { budget: null } : budgetOf(input.budget) ? { budget: budgetOf(input.budget)! } : {}),
       ...(Array.isArray(input.eventTriggers) ? { eventTriggers: input.eventTriggers } : {}),
@@ -725,7 +730,7 @@ export function scheduleRoutes(deps: {
       const followUp = await agentFollowUp(task, sessionOf).catch((): AgentFollowUp => ({ reason: "unavailable" }));
       // The waiting start is the server's record; the page reads `queued`.
       const { queuedStart: _queuedStart, ...shown } = task;
-      return { ...shown, followUp } as ScheduleTask;
+      return { ...shown, followUp, ...deps.reviews?.shown(task) } as ScheduleTask;
     };
     /** A task the caller may see; `own` also demands full access (else 403). */
     const allowedTask = async (id: string, need: ScheduleTaskAccess = "own") => {
@@ -1177,6 +1182,32 @@ export function scheduleRoutes(deps: {
       return true;
     }
 
+    // A review of its week, and the person's answer to what one proposed.
+    const reviewMatch = path.match(/^\/api\/schedule\/([^/]+)\/(?:review|proposals\/([^/]+))$/);
+    if (reviewMatch && method === "POST") {
+      const task = await allowedTask(reviewMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      if (!deps.reviews) { json(503, { error: "unavailable" }); return true; }
+      try {
+        if (reviewMatch[2]) {
+          const { accepted } = await body();
+          if (accepted !== true && accepted !== false && accepted !== null) {
+            json(400, { error: "invalid-input", message: "accepted must be true, false or null" });
+            return true;
+          }
+          deps.reviews.answer(task, decodeURIComponent(reviewMatch[2]), accepted);
+        } else await deps.reviews.start(task, "manual");
+        json(200, await view(deps.schedule.get(task.id) ?? task));
+      } catch (error) {
+        const code = (error as { code?: unknown })?.code;
+        const status = code === "conflict" ? 409 : code === "not-found" ? 404 : code === "invalid-input" ? 400 : undefined;
+        if (!status) throw error;
+        json(status, { error: code, message: error instanceof Error ? error.message : String(error) });
+      }
+      return true;
+    }
+
     // What the agent looks after all the time: the owner's, like its notebook.
     const dutyMatch = path.match(/^\/api\/schedule\/([^/]+)\/duties(?:\/([^/]+))?$/);
     if (dutyMatch && (dutyMatch[2] ? method === "PATCH" || method === "DELETE" : method === "POST")) {
@@ -1495,29 +1526,57 @@ export default function registerPackage(
   const spaceKey = (task: ScheduleTask, sessionId = ""): string =>
     JSON.stringify([task.spaceId ?? projectSpaces.get(task.projectId) ?? "", task.id, sessionId]);
   const documentOf = (task: ScheduleTask): string => (task.spaceId ? spaceFile(task.spaceId) : join(dataDir, "schedule.json"));
+  /** The sessions of a task's chats, as the person it acts for when it has one. */
+  const sessionsOf = async (task: ScheduleTask, sessionId?: string) => {
+    const own = await ownerSessions(task);
+    return {
+      sessions: own ?? await (sessionId ? systemSessionsForSession(host, sessionId) : systemSessionsForProject(host, task.projectId)),
+      owned: !!own,
+    };
+  };
+  const onRoute = async <T>(
+    task: ScheduleTask, routes: readonly ScheduleExecutionSelection[], attempt: (execution: ScheduleExecutionSelection) => Promise<T>,
+  ): Promise<T> => (await withRouteFailover(routes, 0, (execution) => signedInAttempt(task, execution, () => attempt(execution)))).value;
   /** What branched off the agents' conversations. */
   const matters = createAgentMatters({
     documentOf,
     task: (id) => schedule?.get(id),
     tasks: () => schedule?.list() ?? [],
     ownerOf: (sessionId) => schedule?.agentForSession(sessionId),
-    sessionsOf: async (task, sessionId) => {
-      const own = await ownerSessions(task);
-      return {
-        sessions: own ?? await (sessionId ? systemSessionsForSession(host, sessionId) : systemSessionsForProject(host, task.projectId)),
-        owned: !!own,
-      };
-    },
+    sessionsOf,
     assertMayRun: assertTrusted,
     routes: scheduleExecutionRoutes,
-    onRoute: async (task, routes, attempt) => (await withRouteFailover(routes, 0, (execution) =>
-      signedInAttempt(task, execution, () => attempt(execution)))).value,
+    onRoute,
     applyPermissions: (sessions, sessionId, level, owned) => applyPermissions(sessions, sessionId, level, { ownSession: true, owned }),
     admission: scheduleTurnAdmission,
     log: host.store,
     readThrough: (sessionId, userId) => host.store.personStates?.([sessionId], userId)[sessionId]?.readSeq,
     notices: () => host.services.get(SERVER_VOICE_NOTICES),
     told: (sessionId) => { notificationClaim?.told?.(sessionId); },
+  });
+
+  /** Once a week a chat of its own looks at each agent's work. */
+  const reviews = createAgentReviews({
+    documentOf,
+    task: (id) => schedule?.get(id),
+    tasks: () => schedule?.list() ?? [],
+    runs: (task, from, to) => {
+      const runs = new Map(archiveAt(archiveFileFor(documentOf(task))).runs(task.id, from, to).map((run) => [run.runId, run]));
+      for (const run of task.history ?? []) runs.set(run.runId, run);
+      return [...runs.values()];
+    },
+    wakes,
+    update: (id, patch) => current().update(id, patch),
+    abort: (sessionId) => abortForAgent(sessionId),
+    decline: (sessions, sessionId, request) => answerForNobody(sessions, sessionId, request, "reject"),
+    sessionsOf,
+    assertMayRun: async (task) => { assertAccountActive(task); await assertTrusted(task); },
+    routes: scheduleExecutionRoutes,
+    onRoute,
+    applyPermissions: (sessions, sessionId, level, owned) => applyPermissions(sessions, sessionId, level, { ownSession: true, owned }),
+    admission: scheduleTurnAdmission,
+    log: host.store,
+    notices: () => host.services.get(SERVER_VOICE_NOTICES),
   });
 
   /** When `compactWhenFull` last compacted a session, by `spaceKey`. The
@@ -1942,6 +2001,23 @@ export default function registerPackage(
     return { ...rest, ...(next?.length ? { nextWake: next } : {}), ...(aside?.length ? { setAside: aside } : {}) };
   };
 
+  /** What a session opens is found by its agent's id, which a conversation
+   *  begun before the id was kept does not carry. */
+  const nameOpener = async (sessionId: string, agentId: string): Promise<void> => {
+    const row = await host.store.projection(sessionId);
+    if (row?.origin?.source !== AGENTS_PACKAGE_ID || row.origin.id === agentId) return;
+    await host.store.patchProjection?.(sessionId, (current) => (current.origin ? { ...current, origin: { ...current.origin, id: agentId } } : current));
+  };
+
+  /** The chats the agent opened, and when its last run in the conversation
+   *  that goes on (`sessionId`) began. */
+  const openedFor = async (sessions: SessionService, task: ScheduleTask, sessionId: string | undefined, runId: string) => {
+    const page = await sessions.summaries?.({ openedBy: { source: AGENTS_PACKAGE_ID, id: task.id }, archived: false, limit: 50 });
+    if (!page?.sessions.length) return undefined;
+    const last = sessionId ? task.history?.find((run) => run.runId !== runId && run.sessionId === sessionId && run.status !== "skipped") : undefined;
+    return { chats: page.sessions, ...(last ? { since: last.startedAt } : {}) };
+  };
+
   /** Runs whose prompt was handed to a session. Until then nothing was sent,
    *  and a failed start says so (`startUnsent`). */
   const sending = new Set<string>();
@@ -2075,7 +2151,7 @@ export default function registerPackage(
             // The agent's own session: its page lists it, the session list does not.
             purpose: AGENT_SESSION_PURPOSE,
             // Lists draw it as the agent's work, not as a person's chat.
-            origin: { source: AGENTS_PACKAGE_ID, wake: wake.trigger, label: task.title?.trim() || "Agent" },
+            origin: { source: AGENTS_PACKAGE_ID, wake: wake.trigger, label: task.title?.trim() || "Agent", id: task.id },
             ...execution,
             ...profileOf(task),
           }))));
@@ -2084,7 +2160,7 @@ export default function registerPackage(
         createdSession = true;
         matters.runMade(sessionId, task.id);
         sessions = asOwner ?? await systemSessionsForSession(host, sessionId);
-      }
+      } else if (ownSession) await nameOpener(sessionId, task.id).catch(() => undefined);
       await applyPermissions(sessions, sessionId, task.permissions, { ownSession, owned: !!asOwner });
       const marker = await systemAppendSessionEvent(host, sessionId, "schedule/run-started", {
         taskId: task.id,
@@ -2105,12 +2181,14 @@ export default function registerPackage(
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
       if (createdSession && !early && !wake.closing && !light) handover = await handoverFor(task, sessionId, answered, false);
       const recalled = await recallFor(task, wake, sessionId, createdSession, handover?.sessionId, opening);
+      // A light check only looks, and a closing run only hands over.
+      const opened = light || wake.closing ? undefined : await openedFor(sessions, task, continuing ? sessionId : undefined, runId);
       const personName = wake.opensDay && task.ownerUserId ? host.services.get(SERVER_PERSON_NAME)?.(task.ownerUserId) : undefined;
       const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
         continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0,
         // The tool acts for a person only, and a file agent is changed in its file.
         ...(capabilities.length > 0 && task.ownerUserId && task.source !== "loop-file" ? { self: { id: task.id, name: task.title || "Untitled", wakes: wakes(task) } } : {}),
-        ...(personName ? { personName } : {}), ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+        ...(opened ? { opened } : {}), ...(personName ? { personName } : {}), ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
       const sender = sessions;
       const target = sessionId;
@@ -2551,11 +2629,13 @@ export default function registerPackage(
     for (const sessionId of sessionIds) await abortForAgent(sessionId);
     return sessionIds.length;
   };
-  /** Matters go on without the agent's runs. */
+  /** Matters and a review go on without the agent's runs. */
   const stopMatters = async (task: ScheduleTask): Promise<void> => {
-    for (const { sessionId } of matters.mattersOf(task).list()) {
-      const status = (await host.store.projection(sessionId))?.status;
-      if (status === "working" || status === "waiting") await abortForAgent(sessionId);
+    const review = reviews.running(task);
+    for (const sessionId of [...matters.mattersOf(task).list().map((matter) => matter.sessionId), ...(review ? [review] : [])]) {
+      const chat = await host.store.projection(sessionId);
+      // One held by a provider's limit would go on by itself.
+      if (chat?.resume || chat?.status === "working" || chat?.status === "waiting") await abortForAgent(sessionId);
     }
   };
   /** A person's agents stop with their account: none wakes again, and what
@@ -2631,14 +2711,17 @@ export default function registerPackage(
     if (pinging.delete(sessionId)) return;
     if (!schedule) return;
     matters.turnEnded(sessionId);
+    // A review speaks of the agent's work and is never news that wakes agents.
+    if (await reviews.turnEnded(sessionId, reason === "completed")) return;
     // Asked first: a light check that found nothing soon names no session any more.
     const known = schedule.agentForSession(sessionId);
     const projection = await host.store.projection(sessionId);
     // Delegated children report to their parent; a pending provider-limit
     // resume is not a real stop.
     if (!projection || projection.parentId || projection.resume) return;
-    // A matter's stop is the agent's own work going on, never news that wakes agents.
-    if (projection.purpose === AGENT_MATTER_PURPOSE) return;
+    // A matter's stop is the agent's own work going on, never news that wakes
+    // agents; nor is a review's, also once its agent is gone.
+    if (projection.purpose === AGENT_MATTER_PURPOSE || projection.purpose === AGENT_REVIEW_PURPOSE) return;
     let error: string | undefined;
     if (reason === "error") {
       const latest = await host.store.latestSeq(sessionId);
@@ -2705,6 +2788,7 @@ export default function registerPackage(
             // Its id is not used again.
             agentMemory.dropMark(task);
             matters.removed(task);
+            reviews.removed(task);
           },
           spaceIds: [...new Set(projectSpaces.values())],
           spaceOf: (projectId) => projectSpaces.get(projectId),
@@ -2716,6 +2800,7 @@ export default function registerPackage(
         });
       }
       matters.load();
+      reviews.load();
       routes ??= scheduleRoutes({
         schedule: facade, forSpace: host.forSpace, draft, conversationOf, recentSessionEvents,
         recentIntegrationEvents, sources: () => [...sources.values()], context, compact,
@@ -2727,6 +2812,7 @@ export default function registerPackage(
         memory: agentMemory,
         cells: (task) => librarianEntry(task).cells,
         sessionRuns: (task, sessionId) => sessionRuns(task, sessionId).runs.length,
+        reviews,
       });
       standing ??= standingRoutes({
         prefix: "/api/agent-standing",
@@ -2771,13 +2857,16 @@ export default function registerPackage(
       notificationClaim = host.services.get(SESSION_ATTENTION_SERVICE)?.claimTurnNotifications?.((sessionId) => {
         // Without reminders a matter tells as any chat does.
         if (matters.agentOfMatter(sessionId)) return matters.tellsItself(sessionId);
+        // What a review proposes is told once it is known (`AgentReviews.turnEnded`).
+        if (reviews.isReview(sessionId)) return true;
         const owner = schedule?.agentForSession(sessionId);
         return !!owner && !owner.scheduledMessage;
-      }, { attention: ({ sessionId }) => matters.asks(sessionId) }) ?? null;
-      stopPresses ??= host.services.get(SERVER_VOICE_NOTICES)?.onAction?.(AGENTS_PACKAGE_ID, matters.pressed) ?? null;
+      }, { attention: (request) => reviews.asks(request) || matters.asks(request.sessionId) }) ?? null;
+      stopPresses ??= host.services.get(SERVER_VOICE_NOTICES)?.onAction?.(AGENTS_PACKAGE_ID, async (press) =>
+        (press.notification.key.startsWith(`${AGENTS_PACKAGE_ID}:review:`) ? reviews.pressed(press) : matters.pressed(press))) ?? null;
       void loopSync();
       if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
-      loopTimer = setInterval(() => { void loopSync(); void matters.remind(); }, 60_000);
+      loopTimer = setInterval(() => { void loopSync(); void matters.remind(); void reviews.look(); }, 60_000);
       loopTimer.unref?.();
       if (librarianTimer) clearInterval(librarianTimer);
       librarianTimer = setInterval(() => { void librarianTick(); }, 60_000);

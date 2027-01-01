@@ -35,10 +35,10 @@ export function openAgent(host: WebPackageHost, agent: Pick<ScheduleTaskDto, "id
 /** «Відкрити» on a reminder (`AgentMatters.pressed`): the page of the matter it is about, the list when it is about several,
  *  or the agent's own page, at the newest, when its reports ask for something too. */
 export function openAgentIntent(host: WebPackageHost, { projectId, intent }: PackageIntent): boolean {
-  const [, one, matter, several, agent] = /^(?:matter:(.+):([^:]+)|matters:(.+)|agent:(.+))$/.exec(intent) ?? [];
-  const id = one ?? several ?? agent;
+  const [, one, matter, several, agent, plan] = /^(?:matter:(.+):([^:]+)|matters:(.+)|agent:(.+)|plan:(.+))$/.exec(intent) ?? [];
+  const id = one ?? several ?? agent ?? plan;
   if (!id) return false;
-  requestAgentPage(id, "conversation", matter ? { id: matter } : several ? "list" : undefined, !!agent);
+  requestAgentPage(id, plan ? "plan" : "conversation", matter ? { id: matter } : several ? "list" : undefined, !!agent);
   return host.navigation.openPage?.(AGENTS_PAGE_ID, id, { projectId }) ?? false;
 }
 
@@ -52,6 +52,23 @@ export async function openAgentNotice(host: WebPackageHost, { sessionId }: { ses
   if (!agent) return false;
   requestAgentPage(agent.id, "conversation", undefined, true);
   return openAgent(host, agent);
+}
+
+/** Look at the agent's week now, in a chat of its own. */
+export async function reviewAgent(agent: Pick<ScheduleTaskDto, "id">): Promise<void> {
+  try { putAgent(await api.scheduleReview(agent.id)); } catch (cause) { fail(cause); }
+}
+
+/** The person's answer to a proposed change; false when it did not go out. */
+export async function answerProposal(agent: Pick<ScheduleTaskDto, "id">, proposalId: string, accepted: boolean | null): Promise<boolean> {
+  try {
+    putAgent(await api.scheduleProposal(agent.id, proposalId, accepted));
+    return true;
+  } catch {
+    // The agent may have been changed meanwhile: then it is asked no more.
+    void refreshAgents();
+    return false;
+  }
 }
 
 /** The agents' home: what waits for the person, across projects. */

@@ -600,6 +600,8 @@ export interface ScheduleTask {
   /** The person writes to it in one plain field, without the choice of model
    *  and harness. Absent = the composer of every chat. */
   simpleComposer?: true;
+  /** No weekly review of its work (`agentReviews.ts`). Absent = reviewed. */
+  review?: "off";
   /** Keep-alives sent, newest last (last 24 h). */
   warmPings?: number[];
   /** Frequent checks inside the rolling conversation, or (`light`) beside it. */
@@ -689,6 +691,7 @@ export interface ScheduleTaskInput {
   keepWarm?: "off" | "auto";
   conversations?: AgentConversations;
   simpleComposer?: boolean;
+  review?: "weekly" | "off";
   /** `null` turns the heartbeat off. Validated. */
   heartbeat?: unknown | null;
   /** Replaces the notebook (the person edited it). */
@@ -1495,6 +1498,11 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
     if (typeof input.simpleComposer !== "boolean") throw err("simpleComposer must be true or false");
     if (input.simpleComposer) t.simpleComposer = true;
     else delete t.simpleComposer;
+  }
+  if (input.review !== undefined) {
+    if (input.review !== "weekly" && input.review !== "off") throw err("review must be weekly or off");
+    if (input.review === "off") t.review = "off";
+    else delete t.review;
   }
   if (input.approvals !== undefined) {
     if (input.approvals === null) delete t.approvals;

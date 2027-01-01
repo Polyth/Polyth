@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactNode } from "react";
-import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
+import type { SessionProjection } from "@polyth/contracts";
+import type { AgentProposalDto, ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 
 const dom = new Window({ url: "http://127.0.0.1:4400/" });
@@ -35,13 +36,14 @@ register("./tsxHooks.mjs", import.meta.url);
 
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { activateProject, applyProjectUpsert, beginProjectListRequest, getState, publishProjectList } = await import("../../../apps/web/src/store.ts");
+const { activateProject, applyProjectUpsert, beginProjectListRequest, getState, publishProjectList, setSessions } = await import("../../../apps/web/src/store.ts");
 const { getUiSettings, setUiSettings } = await import("../../../apps/web/src/uiPrefs.ts");
 const { default: AgentsPage } = await import("../widgets/AgentsPage.tsx");
 const { default: AgentScreen } = await import("../widgets/AgentScreen.tsx");
 const { api } = await import("@polyth/session/web-api");
 const { agentStream, resetAgentStreams } = await import("../widgets/agentStanding.ts");
 const { agentLive } = await import("../widgets/agentLive.ts");
+const { dayLabel } = await import("../widgets/agentDates.ts");
 const { agentsSnapshot, putAgent, refreshAgents, requestAgentPage } = await import("../widgets/agentsStore.ts");
 const { RunArchive } = await import("../src/runArchive.ts");
 const { answerStanding } = await import("./fakeStanding.ts");
@@ -104,8 +106,11 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
   file?: { content: string; edits: Array<{ time: number; input: Record<string, unknown> }> };
   /** What cannot be saved just now. */
   refuse?: (url: string, method: string) => boolean;
+  /** The chats the server lists as opened by the agent. */
+  opened?: readonly SessionProjection[];
 } = {}) {
   const writes: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+  const answered = new Map<string, AgentProposalDto>();
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -114,6 +119,7 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
     if (standing) return standing;
     if (url === "/api/schedule" || url.startsWith("/api/schedule?")) return response({ tasks, loopErrors: [] });
     if (url === "/api/schedule/sources") return response([]);
+    if (url.startsWith("/api/sessions/summaries")) return response({ sessions: options.opened ?? [], complete: true, revision: 1 });
     if (options.upload && url.startsWith("/api/files/stat")) {
       const path = new URL(url, "http://x").searchParams.get("path") ?? "";
       return response({ path, kind: "file", size: 5, mime: "text/plain" });
@@ -139,6 +145,14 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
       const id = /runs\/([^/]+)\/feedback/.exec(url)?.[1];
       const target = task.history?.find((item) => item.runId === id);
       if (target) target.feedback = body.verdict === null ? undefined : { verdict: body.verdict as "up" | "down", ...(body.note ? { note: String(body.note) } : {}), at: Date.now(), delivered: false };
+      return response(task);
+    }
+    const proposal = /\/proposals\/([^/]+)$/.exec(url)?.[1];
+    if (proposal) {
+      const asked = answered.get(proposal) ?? task.proposals!.find(({ id }) => id === proposal)!;
+      answered.set(proposal, asked);
+      const left = (task.proposals ?? []).filter(({ id }) => id !== proposal);
+      task.proposals = body.accepted === null ? [asked, ...left] : left;
       return response(task);
     }
     if (url.endsWith("/queued")) { task.queued = []; delete task.queuedHeld; return response(task); }
@@ -862,6 +876,49 @@ const pressAway = async (target: Element | null | undefined) => { await press(ta
 /** An answer, the moment it is seen for, and the card that comes after it. */
 const pressAnswer = async (target: Element | null | undefined) => { await press(target, 0); await wait(760); };
 
+test("the chats an agent opened stand under its tasks: what needs the person first, what is over folded, each a press away", async () => {
+  resetRegistry();
+  const task = agent({ duties: [{ id: "d1", text: "Backups run", at: 1, by: "user" }] });
+  const openedBy = { sessionId: "s1", source: "agents", id: task.id };
+  const day = new Date(2026, 9, 12, 12).getTime();
+  const chat = (id: string, patch: Partial<SessionProjection>): SessionProjection => ({
+    id, projectId: task.projectId, title: id, status: "idle", createdAt: 1, updatedAt: day, openedBy, ...patch,
+  });
+  const merged = (id: string, updatedAt: number) => chat(id, { updatedAt, isolationMerge: { targetBranch: "devel", commit: "c", at: day } });
+  fakeServer([task], { opened: [
+    chat("Fix the menu", { status: "working" }),
+    chat("Read the logs", { lastTurnAt: day, updatedAt: day - 1 }),
+    merged("Done 1", day - 2), merged("Done 2", day - 3), merged("Done 3", day - 4), merged("Done 4", day - 5),
+    chat("Old page", { isolationSummary: "git-worktree", updatedAt: day - 9 }),
+    chat("Put away", { status: "archived" }),
+    chat("Of another agent", { openedBy: { ...openedBy, id: "someone-else" } }),
+  ] });
+  const { host, sessions } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    const tasks = await openTasks(view.container);
+    await act(async () => { await delay(30); });
+    const opened = () => taskRows(tasks.querySelector('[data-tasks="opened"]')!).map((row) => row.textContent);
+    const over = `Merged into devel · ${dayLabel(day)}`;
+    assert.deepEqual(opened(), [
+      "Old pageChanges not merged yet", "Fix the menuWorking", `Read the logsCompleted · ${dayLabel(day)}`, `Done 1${over}`, `Done 2${over}`, "Earlier: 2",
+    ]);
+    assert.equal(taskRow(tasks, /Old page/)!.querySelector("small")!.dataset.tone, "asks", "only the person can merge it");
+    await press(taskRow(tasks, /Earlier/));
+    assert.equal(opened().length, 7, "and the rest is one press away");
+    await press(taskRow(tasks, /Old page/));
+    assert.deepEqual(sessions, ["Old page"]);
+
+    // What the app hears of a chat is newer than the list it began with.
+    await act(async () => { setSessions(task.projectId, [chat("Fix the menu", { status: "idle", attention: { permissions: 1 } as SessionProjection["attention"] })]); });
+    assert.match(opened()[0]!, /^Fix the menuApproval required$/);
+  } finally {
+    setSessions(task.projectId, []);
+    await view.unmount();
+  }
+});
+
 test("the tasks stand beside the conversation, the schedule under their hour, and what was done leads to its report", async () => {
   resetRegistry();
   const task = agent({
@@ -1053,6 +1110,57 @@ test("what waits for the person is one stack: an answer goes out from its card a
       ["needs/1", true], ["run", "My answer to “When should the report come?”: On the first of the month"],
       ["needs/2", true],
     ]);
+  } finally { await view.unmount(); }
+});
+
+test("what a review proposes waits after everything else: its card says what would change, and nothing changes without a yes", async () => {
+  resetRegistry();
+  const proposal = (id: string, change: AgentProposalDto["change"], why: string): AgentProposalDto => ({ id, at: Date.now(), sessionId: "the-review", change, why });
+  const task = agent({
+    proposals: [
+      proposal("p1", { kind: "beat", everyMinutes: 480, was: 180 }, "86 of 105 checks found nothing."),
+      proposal("p2", { kind: "replace", find: "every new build", put: "a new build only once" }, "It told of one build four times."),
+    ],
+    history: [run({ runId: "r1", ago: HOUR, signal: "alert", headline: "One thing", summary: "Body.", needs: [{ text: "Pay for the domain" }] as ScheduleRunDto["needs"] })],
+  });
+  let away = true;
+  const writes = fakeServer([task], { refuse: (url) => away && url.endsWith("/proposals/p1") });
+  const { host, sessions } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  const card = () => openCard(view.container)!;
+  const button = (label: string) => [...card().querySelectorAll("button")].find((item) => (item.getAttribute("aria-label") ?? item.textContent) === label);
+  const answers = () => writes.filter(({ url }) => url.includes("/proposals/")).map(({ url, body }) => [url.split("/").at(-1), body.accepted]);
+  // The next card comes when the answer is in, which a busy computer takes its time over.
+  const comes = async (title: string) => {
+    const shown = () => card().querySelector("h2")!.textContent;
+    for (let i = 0; i < 40 && shown() !== title; i++) await wait(50);
+    assert.equal(shown(), title);
+  };
+  try {
+    const tasks = await openTasks(view.container);
+    assert.equal(tasks.querySelector(".agent-asks")!.textContent, "Waiting for you3Pay for the domain");
+    await press(tasks.querySelector(".agent-asks"));
+    assert.deepEqual([...view.container.querySelectorAll(".agent-card-kicker")].map((line) => line.textContent), ["Needs action1 of 3", "Suggestion2 of 3", "Suggestion3 of 3"]);
+    await pressAnswer(button("Done"));
+
+    await comes("Check every 8 h?");
+    assert.equal(card().querySelector(".agent-card-why")!.textContent, "86 of 105 checks found nothing.");
+    assert.match(card().textContent!, /Now: every 3 h/);
+    await pressAnswer(button("Accept"));
+    assert.ok(card().querySelector(".agent-card-mishap"), "it did not go out, and the card says so");
+    away = false;
+    await pressAnswer(button("Accept"));
+
+    await comes("Change the instructions?");
+    assert.deepEqual([...card().querySelectorAll(".agent-card-facts")].map((text) => text.textContent), ["every new build", "a new build only once"], "the words that go and the words that come");
+    await pressAnswer(button("Decline"));
+    assert.match(card().querySelector(".agent-card-given")!.textContent!, /Declined/, "the last card stays: a \"no\" can be taken back nowhere else");
+    await pressAnswer(button("Undo"));
+    assert.ok(button("Accept"), "it asks again");
+    assert.deepEqual(answers(), [["p1", true], ["p1", true], ["p2", false], ["p2", null]]);
+    await press([...card().querySelectorAll("button")].find((item) => /^Work review · /.test(item.textContent ?? "")), 420);
+    assert.deepEqual(sessions, ["the-review"], "the review itself is one press away");
   } finally { await view.unmount(); }
 });
 

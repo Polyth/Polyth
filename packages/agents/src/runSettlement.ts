@@ -213,7 +213,7 @@ function requestTitle(event: SessionEvent): string {
 export async function answerForNobody(
   sessions: Pick<SessionService, "replyPermission" | "replySecret" | "abort">,
   sessionId: string,
-  { kind, requestId }: AgentWaitingRequest,
+  { kind, requestId }: Pick<AgentWaitingRequest, "kind" | "requestId">,
   onTimeout: AgentApprovalPolicy["onTimeout"],
 ): Promise<void> {
   if (onTimeout === "reject" && kind === "permission") await sessions.replyPermission(sessionId, requestId, "reject");

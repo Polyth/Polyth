@@ -195,7 +195,7 @@ export function createAgentMatters(deps: AgentMattersDeps) {
     // A run hands on the route it is on, not the first one the agent has.
     const routes = run ? [{ ...(run.model ? { model: run.model } : {}), ...(run.harness ? { harness: run.harness } : {}) }] : deps.routes(task);
     const profile = run ? run.agentProfileId : task.agentProfile;
-    const origin: SessionOrigin = run?.origin ?? { source: OWNER, wake: "manual", label: task.title?.trim() || "Agent" };
+    const origin: SessionOrigin = { ...(run?.origin ?? { source: OWNER, wake: "manual", label: task.title?.trim() || "Agent" }), id: task.id };
     const { id } = await whileMaking("matter", task.projectId, () => deps.onRoute(task, routes, (execution) => creator.create({
       projectId: task.projectId, title, purpose: AGENT_MATTER_PURPOSE, origin, ...execution, ...(profile ? { agentProfileId: profile } : {}),
     })));

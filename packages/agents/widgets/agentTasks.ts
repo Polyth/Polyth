@@ -1,6 +1,6 @@
 // What stands on an agent's task page: what waits for the person first, then
 // what the agent itself is to do and when. DOM-free, so it is tested directly.
-import type { AgentEventSourceDto, ScheduleTaskDto } from "@polyth/session/web-api";
+import type { AgentEventSourceDto, AgentProposalDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { sameNeed, type OpenNeed } from "../src/agentReport.ts";
 import { cadenceOfTask } from "../src/plannerTask.ts";
@@ -20,23 +20,28 @@ export type Ask =
   /** The newest run could not go on, and only the person can clear it. */
   | { kind: "notice"; key: string; notice: AskedNotice }
   /** What a report asked for. */
-  | { kind: "need"; key: string; need: OpenNeed };
+  | { kind: "need"; key: string; need: OpenNeed }
+  /** A change a review of the agent's work proposed. */
+  | { kind: "proposal"; key: string; proposal: AgentProposalDto };
 
 /** Everything that waits, most urgent first: what holds a run, what stopped
- *  the newest one, then what the reports asked, newest first. An agent that
- *  stopped waking is not here: the page's heading says it, with the way on. */
-export function asksOf({ live, attention, needs, answered }: {
+ *  the newest one, what the reports asked, newest first, then what a review
+ *  proposed. An agent that stopped waking is not here: the page's heading says
+ *  it, with the way on. */
+export function asksOf({ live, attention, needs, answered, proposals = [] }: {
   live: Pick<AgentLive, "waiting">;
   attention: readonly AttentionItem[];
   /** Newest first. */
   needs: readonly OpenNeed[];
   /** Live requests that have just been answered. */
   answered: ReadonlyMap<string, string>;
+  proposals?: readonly AgentProposalDto[];
 }): Ask[] {
   return [
     ...live.waiting.filter(({ request }) => !answered.has(request.requestId)).map((waits): Ask => ({ kind: "request", key: `request-${waits.request.requestId}`, waits })),
     ...attention.flatMap((item): Ask[] => (item.kind === "route" || item.kind === "approval" ? [{ kind: "notice", key: item.key, notice: item }] : [])),
     ...needs.map((need): Ask => ({ kind: "need", key: `need-${need.runId}-${need.index}`, need })),
+    ...proposals.map((proposal): Ask => ({ kind: "proposal", key: `proposal-${proposal.id}`, proposal })),
   ];
 }
 

@@ -9,14 +9,14 @@ import { useHarnessColors, useOtherHarnessModels, useRuntimeCatalog } from "@pol
 import { useStore } from "../../../apps/web/src/store.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  AssistIcon, BellIcon, BrainIcon, Button, ChatIcon, ChevronDownIcon, CodeIcon, EditIcon, GaugeIcon, HeartbeatIcon, Icon, Notice, ReadFileIcon,
+  AssistIcon, BellIcon, BrainIcon, Button, ChatIcon, ChevronDownIcon, CodeIcon, EditIcon, GaugeIcon, HeartbeatIcon, Icon, JudgeIcon, Notice, ReadFileIcon,
   ScheduleIcon, Select, ShieldIcon, Switch, Textarea, TextInput, ViewOptionsIcon, WarningIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { AGENT_ICON_IDS } from "../src/agentPrompt.ts";
 import { defaultWeeklyView, validateCadenceView, viewToCadence } from "../src/cadenceView.ts";
 import AgentGlyph, { AgentStandingMark } from "./AgentGlyph.tsx";
 import { AgentChoice, AgentFold, AgentFoldHead, AgentLine, FoldsProvider, scrollerOf, useFolds } from "./AgentFold.tsx";
-import { FailuresPanel, FilePanel, fineValues, LimitsPanel, MemoryPanel, WakesPanel } from "./AgentFine.tsx";
+import { FailuresPanel, FilePanel, fineValues, LimitsPanel, MemoryPanel, ReviewPanel, WakesPanel } from "./AgentFine.tsx";
 import { onAgentPageRequest, takeAgentSettingsRow } from "./agentsStore.ts";
 import { formatWake } from "./agentTime.ts";
 import {
@@ -340,10 +340,15 @@ export default function AgentEditor({
     </AgentFold>
   );
 
+  // A scheduled message and an agent of a repository file are not reviewed.
+  const reviewed = !readOnly && draft.context !== "session";
   const rows = {
     wakes: fineValues.wakes(draft), memory: fineValues.memory(draft), failures: fineValues.failures(draft), limits: fineValues.limits(draft),
+    review: reviewed ? fineValues.review(draft) : "",
   };
-  const names = { wakes: tr("agents.wakesOther"), memory: tr("agents.memoryTalks"), failures: tr("agents.failures"), limits: tr("agents.limits") };
+  const names = {
+    wakes: tr("agents.wakesOther"), memory: tr("agents.memoryTalks"), failures: tr("agents.failures"), limits: tr("agents.limits"), review: tr("agents.review.title"),
+  };
   const changedRows = (Object.keys(rows) as Array<keyof typeof rows>).filter((id) => rows[id]).map((id) => names[id]);
   const standard = tr("agents.standard");
 
@@ -542,6 +547,14 @@ export default function AgentEditor({
               <AgentFold id="limits" line icon={GaugeIcon} label={names.limits} value={rows.limits || standard} standard={!rows.limits} disabled={readOnly}>
                 <LimitsPanel draft={draft} onChange={onChange} />
               </AgentFold>
+              {reviewed && (
+                <AgentFold id="review" line icon={JudgeIcon} label={names.review} value={rows.review || standard} standard={!rows.review}>
+                  <ReviewPanel
+                    draft={draft} onChange={onChange} task={task}
+                    onOpen={host ? (sessionId) => void host.conversation.openSession(sessionId, { back: true }) : undefined}
+                  />
+                </AgentFold>
+              )}
               {slots.view && (
                 <AgentFold id="view" line icon={ChatIcon} label={tr("agents.talkLook")} value={slots.view.value || standard} standard={!slots.view.value}>
                   {slots.view.content}
