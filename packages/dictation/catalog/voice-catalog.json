@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 7,
-  "updated": "2026-12-03",
+  "revision": 8,
+  "updated": "2027-01-01",
   "vendors": {
     "groq": {
       "name": "Groq",
@@ -25,13 +25,13 @@
       "howTo": {
         "en": [
           "Sign up or sign in to ElevenLabs.",
-          "Open Developers, then API Keys, and create a key.",
+          "Open MCP and API in the sidebar, then the API Keys tab, and create a key.",
           "A new key is restricted: allow Speech to Text, Text to Speech and User (read), so Polyth can show what is left.",
           "Copy the key right away; it is shown only once."
         ],
         "uk": [
           "Зареєструйтеся або увійдіть в ElevenLabs.",
-          "Відкрийте Developers, потім API Keys, і створіть ключ.",
+          "Відкрийте в бічній панелі MCP and API, потім вкладку API Keys, і створіть ключ.",
           "Новий ключ обмежений: дозвольте Speech to Text, Text to Speech і User (read), щоб Polyth показував залишок.",
           "Одразу скопіюйте ключ: його показують лише один раз."
         ]
@@ -84,13 +84,13 @@
         "en": [
           "Sign in to the OpenAI API platform.",
           "Add payment details or credit under Billing. The API is paid separately from ChatGPT.",
-          "Open API keys and choose Create new secret key.",
+          "Open API keys and choose Create new secret key. The first key needs phone verification.",
           "Copy the key right away and paste it here."
         ],
         "uk": [
           "Увійдіть на API-платформу OpenAI.",
           "У розділі Billing додайте спосіб оплати або кредит. API оплачується окремо від ChatGPT.",
-          "Відкрийте API keys і натисніть Create new secret key.",
+          "Відкрийте API keys і натисніть Create new secret key. Для першого ключа треба підтвердити номер телефону.",
           "Одразу скопіюйте ключ і вставте його тут."
         ]
       }
@@ -1700,8 +1700,8 @@
         "note": "Small free monthly allowance, then paid"
       },
       "privacy": {
-        "keeps": "unknown",
-        "trains": "unknown"
+        "keeps": "stored",
+        "trains": "opt-out"
       },
       "needs": {
         "key": {
@@ -1715,11 +1715,13 @@
         "model": "scribe_v2_realtime"
       },
       "status": "recommended",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://elevenlabs.io/docs/overview/models",
         "https://elevenlabs.io/pricing/api",
-        "https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key"
+        "https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key",
+        "https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models",
+        "https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode"
       ]
     },
     {
@@ -1812,7 +1814,7 @@
         "provider": "speechmatics"
       },
       "status": "listed",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://www.speechmatics.com/pricing",
         "https://docs.speechmatics.com/administration/api-keys"
@@ -1864,7 +1866,7 @@
         "model": "gpt-transcribe"
       },
       "status": "listed",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://developers.openai.com/api/docs/pricing",
         "https://developers.openai.com/api/docs/guides/your-data",
@@ -1967,7 +1969,7 @@
         "provider": "soniox"
       },
       "status": "listed",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://soniox.com/pricing",
         "https://soniox.com/blog/2025-10-27-free-credits-update-for-soniox-api",
@@ -2419,11 +2421,11 @@
       "quality": 3,
       "cost": {
         "kind": "credit",
-        "note": "10,000 free credits a month (about ten minutes of speech), then paid"
+        "note": "Free plan includes 20,000 Flash characters (about 20 minutes), then paid"
       },
       "privacy": {
-        "keeps": "unknown",
-        "trains": "unknown"
+        "keeps": "stored",
+        "trains": "opt-out"
       },
       "needs": {
         "key": {
@@ -2438,11 +2440,13 @@
         "model": "eleven_flash_v2_5"
       },
       "status": "recommended",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://elevenlabs.io/pricing/api",
         "https://elevenlabs.io/docs/overview/models",
-        "https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key"
+        "https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key",
+        "https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models",
+        "https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode"
       ]
     },
     {
@@ -2520,7 +2524,7 @@
         }
       },
       "status": "listed",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://cloud.google.com/text-to-speech/pricing",
         "https://cloud.google.com/text-to-speech/docs/data-logging",
@@ -2726,7 +2730,7 @@
         "provider": "cartesia"
       },
       "status": "listed",
-      "checked": "2026-11-29",
+      "checked": "2027-01-01",
       "sources": [
         "https://cartesia.ai/pricing",
         "https://docs.cartesia.ai/build-with-cartesia/tts-models/latest",
