@@ -3052,6 +3052,8 @@ export const uk: AppMessages = {
   "sessionwaits.hideOthers": "Сховати інші очікування",
   "sessionwaits.wakes": "Цей чат продовжить сам, коли те завершиться.",
   "sessionwaits.open": "Відкрити: {text}",
+  "sessionwaits.cancel": "Скасувати очікування",
+  "sessionwaits.cancelFailed": "Не вдалося скасувати очікування",
   "sessionStatus.autoRetry": "Автоповтор",
   "sessionStatus.reconnecting": "Відновлення з’єднання",
   "sessionStatus.statusUnknown": "Стан невідомий",

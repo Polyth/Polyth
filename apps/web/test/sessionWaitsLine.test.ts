@@ -174,3 +174,77 @@ test("+N opens the other waits as rows with their own text and deadline; a secon
   await act(async () => { root.unmount(); });
   host.remove();
 });
+
+/** Three waits over a composer input, with the server's answer in the test's hands. */
+async function cancellable() {
+  const dock = document.createElement("div");
+  dock.setAttribute("data-pending-stack", "");
+  dock.innerHTML = "<div></div><textarea data-composer-input></textarea>";
+  document.body.appendChild(dock);
+  const root = createRoot(dock.firstElementChild!);
+  const waits = [[42, "node"], [77, "npm"], [90, "tsc"]].map(([pid, name]): SessionWait =>
+    ({ id: `w${pid}`, kind: "pid", label: `process ${pid} (${name})`, since: NOW }));
+  const asked: string[] = [];
+  let answer: (done: boolean) => void = () => {};
+  const onCancel = (id: string) => { asked.push(id); return new Promise<boolean>((resolve) => { answer = resolve; }); };
+  const crosses = () => [...dock.querySelectorAll<HTMLButtonElement>(".session-waits-cancel")];
+  return {
+    dock, asked, crosses,
+    render: (onCancelWait?: typeof onCancel) =>
+      act(async () => { root.render(createElement(SessionWaitsLine, { waits, idle: true, onCancel: onCancelWait })); }),
+    onCancel,
+    expand: () => act(async () => { dock.querySelector<HTMLButtonElement>(".session-waits-more")!.click(); }),
+    press: (index: number) => act(async () => { crosses()[index]!.click(); }),
+    answer: (done: boolean) => act(async () => { answer(done); }),
+    shown: () => [...dock.querySelectorAll(".session-waits-object")].map((node) => /\((.*)\)/.exec(node.textContent ?? "")?.[1]),
+    close: async () => { await act(async () => { root.unmount(); }); dock.remove(); },
+  };
+}
+
+test("× cancels its own wait, which leaves at the press and comes back if the server kept it", async () => {
+  const line = await cancellable();
+  await line.render();
+  assert.equal(line.crosses().length, 0, "who cannot cancel sees no ×");
+  await line.render(line.onCancel);
+  assert.equal(line.crosses().length, 1);
+  assert.equal(line.crosses()[0]!.getAttribute("aria-label"), "Cancel wait: Continues after process 42 (node)");
+  assert.equal(line.crosses()[0]!.title, "Cancel wait");
+  assert.equal(line.crosses()[0]!.closest("[role='status']"), null, "× is no part of what the line announces");
+
+  await line.expand();
+  assert.equal(line.crosses().length, 3, "one × per wait");
+  await line.press(1);
+  assert.deepEqual(line.asked, ["w77"]);
+  assert.deepEqual(line.shown(), ["node", "tsc"]);
+  await line.answer(false);
+  assert.deepEqual(line.shown(), ["node", "npm", "tsc"]);
+
+  // The next wait takes the first row, and the rest stay open.
+  await line.press(0);
+  await line.answer(true);
+  assert.deepEqual(line.asked, ["w77", "w42"]);
+  assert.deepEqual(line.shown(), ["npm", "tsc"]);
+  await line.close();
+});
+
+test("a press on × leaves the composer's caret and the phone's keyboard; the keyboard's focus never falls off the page", async () => {
+  const line = await cancellable();
+  await line.render(line.onCancel);
+  const down = new (dom as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  line.crosses()[0]!.dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true);
+  for (const button of [line.crosses()[0]!, line.dock.querySelector(".session-waits-more")!]) {
+    assert.ok(button.hasAttribute("data-keep-keyboard"), `${button.className} keeps the keyboard (mobileViewport.ts)`);
+  }
+
+  await line.press(0);
+  assert.equal(document.activeElement, document.body, "a pointer's press moves no focus");
+  await line.expand();
+  line.crosses()[1]!.focus();
+  await line.press(1);
+  assert.equal(document.activeElement, line.crosses()[0]);
+  await line.press(0);
+  assert.equal(document.activeElement, line.dock.querySelector("textarea"));
+  assert.deepEqual(line.asked, ["w42", "w90", "w77"]);
+  await line.close();
+});

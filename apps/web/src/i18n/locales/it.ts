@@ -3052,6 +3052,8 @@ export const it: AppMessages = {
   "sessionwaits.hideOthers": "Nascondi le altre attese",
   "sessionwaits.wakes": "Questa chat riprende da sola quando finisce.",
   "sessionwaits.open": "Apri: {text}",
+  "sessionwaits.cancel": "Annulla attesa",
+  "sessionwaits.cancelFailed": "Impossibile annullare l’attesa",
   "sessionStatus.autoRetry": "Nuovo tentativo automatico",
   "sessionStatus.reconnecting": "Riconnessione",
   "sessionStatus.statusUnknown": "Stato sconosciuto",

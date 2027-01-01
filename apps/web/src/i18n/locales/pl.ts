@@ -3052,6 +3052,8 @@ export const pl: AppMessages = {
   "sessionwaits.hideOthers": "Ukryj pozostałe oczekiwania",
   "sessionwaits.wakes": "Ten czat sam wznowi pracę, gdy to się zakończy.",
   "sessionwaits.open": "Otwórz: {text}",
+  "sessionwaits.cancel": "Anuluj oczekiwanie",
+  "sessionwaits.cancelFailed": "Nie udało się anulować oczekiwania",
   "sessionStatus.autoRetry": "Automatyczne ponawianie",
   "sessionStatus.reconnecting": "Ponowne łączenie",
   "sessionStatus.statusUnknown": "Nieznany stan",

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { JsonObject, ToolExecutionContext } from "@polyth/contracts";
-import type { ServerPackageHost } from "@polyth/plugins";
+import { SERVER_SESSION_WAIT_OWNERS, type ServerPackageHost, type ServerSessionWaitRef } from "@polyth/plugins";
 import { createWaitPackage, waitInstruction } from "../src/serverEntry.ts";
 import { createWaitManager, MAX_PENDING_PER_CHAT, uuidFromHash } from "../src/manager.ts";
 import type { WaitConditionProvider } from "../src/index.ts";
@@ -440,17 +440,131 @@ test("another package starts a provider wait; a keyed start supersedes, a quiet 
   } finally { manager.dispose(); r.cleanup(); }
 });
 
+const waitId = (answer: string): string => /id (w_\w+)/.exec(answer)![1]!;
+
+test("a wait a person cancels lets go of the runtime and never wakes the chat", async () => {
+  const r = rig();
+  const manager = createWaitManager({ host: r.host, tickMs: 3_600_000 });
+  try {
+    const id = waitId(await manager.runTool({ file: "done.txt" }, r.ctx()));
+    const wait = { spaceId: "s1", sessionId: "c1", id };
+    for (const other of [{ sessionId: "c2" }, { spaceId: "s2" }, { id: "w_unknown" }]) {
+      assert.equal(await manager.cancel({ ...wait, ...other }), false, JSON.stringify(other));
+    }
+    assert.equal(manager.records("s1")[0]!.state, "pending", "another chat or Space cancels nothing");
+
+    assert.equal(await manager.cancel(wait), true);
+    assert.deepEqual(r.releases, [`c1:${id}`]);
+    assert.deepEqual(r.events.map((event) => event.type), ["session/wait-armed"], "the host records the end, with who asked");
+    writeFileSync(join(r.project, "done.txt"), "0\n");
+    await manager.tick();
+    assert.equal(r.sent.length, 0);
+    assert.equal(await manager.cancel(wait), false, "it is over");
+
+    const restarted = createWaitManager({ host: r.host, tickMs: 3_600_000 });
+    try {
+      await restarted.resume();
+      await restarted.tick();
+      assert.equal(r.sent.length, 0, "it stays cancelled after a restart");
+    } finally { restarted.dispose(); }
+  } finally { manager.dispose(); r.cleanup(); }
+});
+
+test("a cancelled wait does not wait for a slow poll, and what the poll finds wakes nobody", async () => {
+  for (const found of [{ outcome: "completed", text: "The run finished." }, { outcome: "nothing", text: "", wake: false }]) {
+    const r = rig();
+    const manager = createWaitManager({ host: r.host, tickMs: 3_600_000 });
+    try {
+      let asked = () => {};
+      let answer = (_found: typeof found) => {};
+      const polling = new Promise<void>((resolve) => { asked = resolve; });
+      manager.register({
+        kind: "github_run", intervalMs: 5000,
+        start: async () => ({ label: "run #5", target: {} }),
+        poll: () => {
+          asked();
+          return new Promise((resolve) => { answer = (result) => resolve({ done: true, ...result }); });
+        },
+      });
+      const id = waitId(await manager.runTool({ github_run: { id: 5 } }, r.ctx()));
+      const scan = manager.tick();
+      await polling;
+      assert.equal(await manager.cancel({ spaceId: "s1", sessionId: "c1", id }), true, "answered while the poll is out");
+      answer(found);
+      await scan;
+      assert.equal(r.sent.length, 0);
+      assert.equal(manager.records("s1")[0]!.state, "cancelled");
+    } finally { manager.dispose(); r.cleanup(); }
+  }
+});
+
+test("a wake that could not be sent is not retried once its wait is cancelled", async () => {
+  const r = rig();
+  let t = 40_000_000;
+  const manager = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  try {
+    const id = waitId(await manager.runTool({ seconds: 10 }, r.ctx()));
+    r.state.failSends = 1;
+    t += 11_000;
+    await manager.tick();
+    assert.equal(manager.records("s1")[0]!.state, "firing", "the chat still shows it");
+    assert.equal(await manager.cancel({ spaceId: "s1", sessionId: "c1", id }), true);
+    t += 3_600_000;
+    await manager.tick();
+    assert.equal(r.sent.length, 0);
+    assert.equal(r.state.notified, 0);
+  } finally { manager.dispose(); r.cleanup(); }
+});
+
+test("a wait cancelled in its chat while the package was off stays cancelled; one never shown is shown", async () => {
+  const r = rig();
+  const armed: string[] = [];
+  Object.assign(r.host.sessions, {
+    recordWait: async (_sessionId: string, change: { op: string; wait?: { id: string } }) => { if (change.op === "armed") armed.push(change.wait!.id); },
+  });
+  let t = 50_000_000;
+  const first = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  const cancelled = waitId(await first.runTool({ seconds: 600 }, r.ctx()));
+  const unseen = waitId(await first.runTool({ seconds: 900 }, r.ctx()));
+  const unsent = waitId(await first.runTool({ seconds: 10 }, r.ctx()));
+  r.state.failSends = 1;
+  t += 11_000;
+  await first.tick();
+  assert.deepEqual(first.records("s1").map((row) => row.state), ["pending", "pending", "firing"]);
+  first.dispose();
+  armed.length = 0;
+  Object.assign(r.host.store, {
+    eventsOfTypes: async (_sessionId: string, types: string[], after: number) => types.includes("session/wait-ended") && after === 0
+      ? [cancelled, unsent].map((id, at) => ({ seq: 7 + at, type: "session/wait-ended", data: { id } }))
+      : [],
+  });
+  const second = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  try {
+    await second.resume();
+    await second.tick();
+    assert.deepEqual(armed, [unseen]);
+    assert.deepEqual(second.records("s1").map((row) => [row.id, row.state]), [[cancelled, "cancelled"], [unseen, "pending"], [unsent, "cancelled"]]);
+    assert.equal(r.sent.length, 0);
+  } finally { second.dispose(); r.cleanup(); }
+});
+
 test("the package registers the tool, skill and instruction and disposes them", async () => {
   const r = rig();
   const registered: Array<{ owner: string; id: string; kind: string; trust?: string; mutating?: boolean }> = [];
   let disposed = 0;
   const provided: string[] = [];
-  (r.host.services as unknown as { get: unknown }).get = () => ({
+  let release: ((wait: ServerSessionWaitRef) => Promise<boolean>) | undefined;
+  (r.host.services as unknown as { get: unknown }).get = (key: { id: string }) => key.id === SERVER_SESSION_WAIT_OWNERS.id ? {
+    register: (owner: NonNullable<typeof release>) => {
+      release = owner;
+      return { dispose: () => { release = undefined; } };
+    },
+  } : {
     register: (owner: string, c: { descriptor: { id: string; kind: string; trust?: string; mutating?: boolean } }) => {
       registered.push({ owner, id: c.descriptor.id, kind: c.descriptor.kind, trust: c.descriptor.trust, mutating: c.descriptor.mutating });
       return { dispose: () => { disposed += 1; } };
     },
-  });
+  };
   (r.host.services as unknown as { provide: unknown }).provide = (key: { id?: string }) => { provided.push(String(key?.id ?? key)); };
   const pkg = createWaitPackage(r.host, { tickMs: 3_600_000 });
   assert.equal(provided.length, 1, "wait.conditions is published at load time");
@@ -459,8 +573,10 @@ test("the package registers the tool, skill and instruction and disposes them", 
     assert.deepEqual(registered.map((c) => c.kind).sort(), ["instruction", "skill", "tool"]);
     assert.equal(registered.find((c) => c.kind === "tool")!.mutating, true);
     assert.match(waitInstruction.descriptor.text, /register polyth_wait before ending the turn/);
+    assert.equal(await release?.({ spaceId: "s1", sessionId: "c1", id: "w_none" }), false, "a person's cancel reaches it");
     await pkg.onDisable?.();
     assert.equal(disposed, 3);
+    assert.equal(release, undefined);
   } finally { r.cleanup(); }
 });
 

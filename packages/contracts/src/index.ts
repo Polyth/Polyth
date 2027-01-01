@@ -1030,6 +1030,10 @@ export interface SessionWaitEndedData {
   id: string;
   /** fired, cancelled, timed-out, removed… — informational only. */
   outcome?: string;
+  /** A person cancelled it from the chat (`SessionService.cancelWait`). The
+   *  agent did not, so the chat's next turn is told. */
+  by?: "person";
+  byUserId?: string;
 }
 export type SessionWaitChange =
   | { op: "armed"; wait: SessionWait }
@@ -4297,6 +4301,10 @@ export interface SessionService {
    *  event, then `waits` on the projection (navigator and chat show it).
    *  A no-op for an unknown chat or an end that changes nothing. */
   recordWait?(sessionId: string, change: SessionWaitChange): Promise<void>;
+  /** A person cancels one of the chat's `waits`: whoever armed it lets go of
+   *  it, so it never wakes the chat, and the chat's next turn is told. What it
+   *  waited on is not stopped. A no-op once that wait has ended. */
+  cancelWait?(sessionId: string, waitId: string, options?: { userId?: string }): Promise<void>;
   /** Temporarily holds the queue head while it is edited in the composer. */
   queueEditStart?(sessionId: string, queueId: string): Promise<QueueItemDto>;
   queueEdit?(sessionId: string, queueId: string, text: string): Promise<QueueItemDto>;

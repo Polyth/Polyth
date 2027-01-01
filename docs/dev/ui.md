@@ -4874,7 +4874,14 @@ the dock: the notice row's single grid column is `minmax(0, 1fr)` (an auto
 column grew to the unwrapped words and pushed the end and its time off a
 phone), and the sentence with its trailing time and "+N more" is one run of
 text that wraps onto a second line and then ends in an ellipsis, like the
-suggestion line, with the clock centred on it.
+suggestion line, with the clock centred on it. Every wait, the first and each
+one in the list, ends with × ("Cancel wait") in the column of the × on the
+lines beneath it. A press cancels that wait alone and asks nothing; the row
+leaves at once and comes back, with the error, if the server kept it. It takes
+no focus from the composer and leaves a phone's keyboard open
+(`data-keep-keyboard`); pressed from the keyboard, focus moves to the first
+wait left, then to the composer. Who may only view the chat sees no ×. What a
+cancel does is in `docs/dev/architecture.md` ("A person can cancel a wait").
 
 The same pause covers a provider that refuses the request itself (`4xx invalid
 request`, `RateLimitScope: "request"`). That refusal is usually about the one

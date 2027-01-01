@@ -95,6 +95,7 @@ import {
   SERVER_CALENDAR_SOURCES,
   SERVER_SELF_UPDATE,
   SERVER_SESSION_WAITS,
+  SERVER_SESSION_WAIT_OWNERS,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   SESSION_START_STEPS,
@@ -255,6 +256,7 @@ import { runtimeEpochRoutes } from "./routes/runtimeEpoch.ts";
 import { runtimeDiagnosticsRoutes } from "./routes/runtimeDiagnostics.ts";
 import { createRuntimeDiagnostics } from "./runtimeDiagnostics.ts";
 import { createSessionWatchCoordinator } from "./sessionWatches.ts";
+import { createSessionWaitOwners } from "./sessionWaitOwners.ts";
 import { settleAllOrThrow } from "./settle.ts";
 import {
   createRuntimeIdleController,
@@ -2952,6 +2954,10 @@ export async function boot(opts: BootOptions = {}) {
     broadcast,
   });
   services.provide(SERVER_SESSION_WATCHES, sessionWatches);
+  const waitOwners = createSessionWaitOwners();
+  services.provide(SERVER_SESSION_WAIT_OWNERS, { register: waitOwners.register });
+  // A watch on another chat is its durable row: without it nothing fires.
+  waitOwners.register(({ spaceId, sessionId, id }) => store.deleteSessionWatch(id, { spaceId, targetSessionId: sessionId }));
   services.provide(SERVER_TURN_NOTICES, {
     take: async (sessionId) => sessionsImpl?.takeNotices?.(sessionId, "harness"),
   });
@@ -3384,6 +3390,7 @@ export async function boot(opts: BootOptions = {}) {
         : space;
     },
     startSteps: sessionStartSteps,
+    releaseWait: waitOwners.release,
     turnContext,
     harnesses: {
       staticFeatures: (harnessId) =>

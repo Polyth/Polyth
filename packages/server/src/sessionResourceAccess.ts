@@ -32,7 +32,7 @@ const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
 
   send: "collaborate", abort: "collaborate", pause: "collaborate", continuePaused: "collaborate", keepToolRunning: "collaborate", replyPermission: "collaborate", replyQuestion: "collaborate",
   replySecret: "collaborate", delegatePermission: "collaborate", holdPermission: "collaborate", permissionInput: "collaborate",
-  editPermissionInput: "collaborate", revisePermission: "collaborate", cancelResume: "collaborate",
+  editPermissionInput: "collaborate", revisePermission: "collaborate", cancelResume: "collaborate", cancelWait: "collaborate",
   setResumeCompact: "collaborate", setCompactionPreference: "collaborate", resumeNow: "collaborate", rewind: "collaborate", clearRewind: "collaborate",
   // Previews name the chat's changed files and snapshot the checkout: only
   // someone who may roll the chat back asks for one.

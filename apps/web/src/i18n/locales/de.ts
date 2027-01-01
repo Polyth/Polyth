@@ -3052,6 +3052,8 @@ export const de: AppMessages = {
   "sessionwaits.hideOthers": "Weitere Wartezustände ausblenden",
   "sessionwaits.wakes": "Dieser Chat macht von selbst weiter, sobald das endet.",
   "sessionwaits.open": "Öffnen: {text}",
+  "sessionwaits.cancel": "Warten abbrechen",
+  "sessionwaits.cancelFailed": "Warten konnte nicht abgebrochen werden",
   "sessionStatus.autoRetry": "Automatischer neuer Versuch",
   "sessionStatus.reconnecting": "Verbindung wird wiederhergestellt",
   "sessionStatus.statusUnknown": "Status unbekannt",

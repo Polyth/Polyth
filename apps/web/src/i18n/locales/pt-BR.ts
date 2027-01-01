@@ -3052,6 +3052,8 @@ export const ptBR: AppMessages = {
   "sessionwaits.hideOthers": "Ocultar as outras esperas",
   "sessionwaits.wakes": "Este chat continua sozinho quando isso terminar.",
   "sessionwaits.open": "Abrir: {text}",
+  "sessionwaits.cancel": "Cancelar espera",
+  "sessionwaits.cancelFailed": "Não foi possível cancelar a espera",
   "sessionStatus.autoRetry": "Tentando novamente",
   "sessionStatus.reconnecting": "Reconectando",
   "sessionStatus.statusUnknown": "Status desconhecido",

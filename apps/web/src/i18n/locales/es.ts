@@ -3052,6 +3052,8 @@ export const es: AppMessages = {
   "sessionwaits.hideOthers": "Ocultar las otras esperas",
   "sessionwaits.wakes": "Este chat sigue por sí solo cuando eso termine.",
   "sessionwaits.open": "Abrir: {text}",
+  "sessionwaits.cancel": "Cancelar la espera",
+  "sessionwaits.cancelFailed": "No se pudo cancelar la espera",
   "sessionStatus.autoRetry": "Reintentando automáticamente",
   "sessionStatus.reconnecting": "Reconectando",
   "sessionStatus.statusUnknown": "Estado desconocido",

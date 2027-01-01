@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SESSION_WAIT_ARMED_EVENT, SESSION_WAIT_ENDED_EVENT } from "@polyth/contracts";
 import type { Disposable, JsonObject, SessionWaitChange, SpaceContext, ToolExecutionContext } from "@polyth/contracts";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
-import { SESSION_ATTENTION_SERVICE, type ServerPackageHost } from "@polyth/plugins";
+import { SESSION_ATTENTION_SERVICE, type ServerPackageHost, type ServerSessionWaitRef } from "@polyth/plugins";
 import type { WaitConditionContext, WaitConditionProvider, WaitConditionRegistry, WaitStarted, WaitStartRequest, WaitTimer } from "./index.ts";
 import { allowedRoots, confineFile, fail, fileAppeared, identifyProcess, nativeBackgroundTaskOf, processGone, workspaceRoots, type ProcessIdentity } from "./local.ts";
 
@@ -77,6 +77,8 @@ const isInt = (value: unknown, min: number, max: number): value is number =>
 export interface WaitManager extends WaitConditionRegistry {
   start(request: WaitStartRequest): Promise<WaitStarted>;
   runTool(input: JsonObject, ctx: ToolExecutionContext): Promise<string>;
+  /** A person cancelled one of the chat's waits; false when it is not armed here. */
+  cancel(wait: ServerSessionWaitRef): Promise<boolean>;
   resume(): Promise<void>;
   /** Run one scan now (tests drive time with it). */
   tick(): Promise<void>;
@@ -173,13 +175,19 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     return projection.status === "archived" || Boolean((projection as { archived?: boolean }).archived);
   };
 
-  const cancelSilently = async (record: WaitRecord, outcome = "cancelled"): Promise<void> => {
+  const drop = (record: WaitRecord, outcome: string): void => {
     record.state = "cancelled";
     record.outcome = outcome;
     release(record);
     save(record.spaceId);
+  };
+  const cancelSilently = async (record: WaitRecord, outcome = "cancelled"): Promise<void> => {
+    drop(record, outcome);
     await append(record, WAIT_ENDED_EVENT, outcome);
   };
+  /** A person can cancel a wait while its condition is looked up or its wake
+   *  is retried: what comes of that must not wake the chat. */
+  const cancelled = (record: WaitRecord): boolean => record.state === "cancelled";
 
   /** The provider found nothing worth a turn: the wait ends, the chat sleeps on. */
   const endQuietly = async (record: WaitRecord, outcome: string): Promise<void> => {
@@ -201,6 +209,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
 
   /** Persist "firing", send, persist "done"; a failed send retries later. */
   const fire = async (record: WaitRecord, outcome: string, text: string): Promise<void> => {
+    if (cancelled(record)) return;
     if (record.state === "pending") {
       record.state = "firing";
       record.outcome = outcome;
@@ -208,7 +217,9 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
       record.attempts = 0;
       save(record.spaceId);
     }
-    if (await chatGone(record)) { await cancelSilently(record); return; }
+    const gone = await chatGone(record);
+    if (cancelled(record)) return;
+    if (gone) { await cancelSilently(record); return; }
     const person: SpaceContext | undefined = host.personSpaceContext?.(record.actorUserId, record.spaceId);
     try {
       if (!person) throw fail("forbidden", "The person this wait acts for is no longer a member of this Space.");
@@ -217,6 +228,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
         clientOperationId: uuidFromHash(`polyth-wait:${record.id}`),
       }, { author: { userId: record.actorUserId, via: "schedule" } });
     } catch {
+      if (cancelled(record)) return;
       record.attempts = (record.attempts ?? 0) + 1;
       if (record.attempts >= MAX_SEND_ATTEMPTS) {
         record.state = "done";
@@ -277,6 +289,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
           id: record.id, spaceId: record.spaceId, projectId: record.projectId, sessionId: record.sessionId,
           actorUserId: record.actorUserId, kind: record.kind, label: record.label, target: record.target,
         }).catch(() => ({ done: false as const })).finally(() => inFlight.delete(record.id));
+        if (cancelled(record)) return;
         if (result.done && result.wake === false) { await endQuietly(record, result.outcome); return; }
         if (result.done) { await fire(record, result.outcome, result.text); return; }
       }
@@ -302,6 +315,18 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     stopTimerIfIdle();
   });
 
+  /** Whether the chat already says this wait is over: a person cancelled it
+   *  while this package was off and could not be told. */
+  const endedOnChat = async (record: WaitRecord): Promise<boolean> => {
+    for (let after = 0; ;) {
+      const page = await host.store.eventsOfTypes?.(record.sessionId, [WAIT_ENDED_EVENT], after, Number.MAX_SAFE_INTEGER) ?? [];
+      if (page.some((event) => event.data.id === record.id)) return true;
+      const last = page.at(-1);
+      if (!last) return false;
+      after = last.seq;
+    }
+  };
+
   const resume = (): Promise<void> => serial(async () => {
     disposed = false;
     const ids = [...new Set((await host.projects.list()).map((project) => project.spaceId).filter((id): id is string => !!id))];
@@ -310,16 +335,16 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
         if (record.state === "pending") {
           hold(record);
           if (record.kind === "pid") record.target = { ...record.target, resumed: true };
-          // A wait armed before chats listed their waits is shown once.
-          const projection = host.sessions.recordWait
-            ? await host.store.projection(record.sessionId).catch(() => null)
-            : null;
-          if (projection && !projection.waits?.some((wait) => wait.id === record.id)) {
-            await append(record, WAIT_STARTED_EVENT);
-          }
         } else if (record.state === "firing") {
           record.nextAttemptAt = 0;
-        }
+        } else continue;
+        const projection = host.sessions.recordWait
+          ? await host.store.projection(record.sessionId).catch(() => null)
+          : null;
+        if (!projection || projection.waits?.some((wait) => wait.id === record.id)) continue;
+        if (await endedOnChat(record)) drop(record, "cancelled");
+        // A wait armed but never shown is shown once.
+        else if (record.state === "pending") await append(record, WAIT_STARTED_EVENT);
       }
     }
     if ([...spaces.values()].some((rows) => rows.some((row) => row.state === "pending" || row.state === "firing"))) ensureTimer();
@@ -328,6 +353,16 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
 
   const live = (rows: WaitRecord[], sessionId?: string) =>
     rows.filter((row) => (row.state === "pending" || row.state === "firing") && (!sessionId || row.sessionId === sessionId));
+
+  /** Outside the queue: a slow poll neither keeps the person waiting nor wakes
+   *  the chat with what it finds. The host records the end. */
+  const cancel = async ({ spaceId, sessionId, id }: ServerSessionWaitRef): Promise<boolean> => {
+    const record = live(await load(spaceId), sessionId).find((row) => row.id === id);
+    if (!record) return false;
+    drop(record, "cancelled");
+    stopTimerIfIdle();
+    return true;
+  };
 
   /** The chat is in this project and Space, and the project in this Space. */
   const verifyChat = async (spaceId: string, projectId: string, sessionId: string) => {
@@ -514,6 +549,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     },
     start,
     runTool,
+    cancel,
     resume,
     tick,
     records: (spaceId) => [...(spaces.get(spaceId) ?? [])],

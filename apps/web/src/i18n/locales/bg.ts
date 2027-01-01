@@ -3052,6 +3052,8 @@ export const bg: AppMessages = {
   "sessionwaits.hideOthers": "Скриване на другите изчаквания",
   "sessionwaits.wakes": "Този чат ще продължи сам, когато това приключи.",
   "sessionwaits.open": "Отвори: {text}",
+  "sessionwaits.cancel": "Отказ от изчакването",
+  "sessionwaits.cancelFailed": "Изчакването не можа да се отмени",
   "sessionStatus.autoRetry": "Автоматичен повторен опит",
   "sessionStatus.reconnecting": "Повторно свързване",
   "sessionStatus.statusUnknown": "Неизвестно състояние",

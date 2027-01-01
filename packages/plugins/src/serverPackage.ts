@@ -337,6 +337,27 @@ export interface ServerSessionWaits {
 export const SERVER_SESSION_WAITS =
   serverServiceKey<ServerSessionWaits>("session.waits");
 
+/** One armed wait of a chat (`SessionProjection.waits`). */
+export interface ServerSessionWaitRef {
+  spaceId: string;
+  sessionId: string;
+  id: string;
+}
+
+/** Who arms waits on chats (`SessionService.recordWait`) also lets go of one
+ *  that a person cancels there (`SessionService.cancelWait`). */
+export interface ServerSessionWaitOwners {
+  /** `release` ends the wait so that it never wakes the chat, and answers
+   *  whether it was this owner's. It throws when the wait may still fire: the
+   *  chat then keeps showing it. The host records the end and who asked for
+   *  it, so the owner does not. Register in `onEnable`, dispose in `onDisable`;
+   *  a wait cancelled in between has its `session/wait-ended` in the chat's log. */
+  register(release: (wait: ServerSessionWaitRef) => Promise<boolean>): Disposable;
+}
+
+export const SERVER_SESSION_WAIT_OWNERS =
+  serverServiceKey<ServerSessionWaitOwners>("session.wait-owners");
+
 /** Whether a person's account can be used, for what works in their name without
  *  them (an agent, a schedule): it asks before it starts something and stops
  *  when told. Nothing of the person's goes. */

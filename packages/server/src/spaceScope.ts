@@ -366,6 +366,7 @@ function scopeSessions(
   }
   // A package's wait (polyth_wait) is shown on a chat of its own Space only.
   assign("recordWait", bySession(base.recordWait));
+  assign("cancelWait", bySession(base.cancelWait));
   assign("cancelResume", bySession(base.cancelResume));
   assign("setResumeCompact", bySession(base.setResumeCompact));
   assign("resumeNow", bySession(base.resumeNow));

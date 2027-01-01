@@ -260,8 +260,22 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
     `session/wait-ended`) into `SessionProjection.waits`, the same list wake
     watches on that chat fill (see `docs/agents/architecture.md`, session
     watches; UI in `docs/dev/ui.md`, "Waiting chats").
+  - A person can cancel a wait from the chat: `SessionService.cancelWait`
+    (`DELETE /api/sessions/:id/waits/:waitId`; `collaborate` access). Who armed
+    it lets go first: the host asks the owners registered with
+    `SERVER_SESSION_WAIT_OWNERS` (`session.wait-owners`: this package, and the
+    core for watches on other chats), then records `session/wait-ended`
+    `{ outcome: "cancelled", by: "person", byUserId }`. An owner that throws
+    keeps the wait on the chat; one that nobody holds any more still leaves it.
+    An owner that was off meanwhile looks for that end in the chat's log when it
+    resumes, and drops the wait (`resume` in `packages/wait/src/manager.ts`).
+    What it waited on is not stopped. The agent's history still says that
+    Polyth will wake it, so the chat's next turn is told once, in a
+    `<polyth-cancelled-waits>` block (`packages/server/src/cancelledWaits.ts`).
+    What the agent cancels itself has no `by` and is not told.
 
-  Covered by `packages/server/test/nativeBackgroundTasks.test.ts`.
+  Covered by `packages/server/test/nativeBackgroundTasks.test.ts` and, for the
+  cancel, `packages/server/test/cancelWait.test.ts`.
   `ScheduleWakeup` is disallowed: a firing wake is a plain queued prompt with no
   task notification to hand off, so its loop would be refused and interrupted
   while the agent waits for it. `CronCreate`, `CronDelete` and `CronList` go with

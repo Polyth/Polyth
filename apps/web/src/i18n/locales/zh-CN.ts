@@ -3052,6 +3052,8 @@ export const zhCN: AppMessages = {
   "sessionwaits.hideOthers": "隐藏其他等待",
   "sessionwaits.wakes": "完成后，此聊天会自行继续。",
   "sessionwaits.open": "打开：{text}",
+  "sessionwaits.cancel": "取消等待",
+  "sessionwaits.cancelFailed": "无法取消等待",
   "sessionStatus.autoRetry": "正在自动重试",
   "sessionStatus.reconnecting": "正在重新连接",
   "sessionStatus.statusUnknown": "状态未知",

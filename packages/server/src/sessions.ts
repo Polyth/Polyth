@@ -80,6 +80,7 @@ import {
   foldSessionWaits,
   type SessionWait,
   type SessionWaitChange,
+  type SessionWaitEndedData,
   TOOL_KEEP_RUNNING_EVENT,
   TURN_INCOMPLETE_EVENT,
   SESSION_PROJECT_MOVED_EVENT,
@@ -208,6 +209,7 @@ import {
 } from "./sessionWorkspace.ts";
 import { autoAcceptFlags, canonicalRuntimeEvent, delegatedPermissionPrompt, freshBackendSessionOperation, incompleteContinueOperationId, isStreamingRuntimeObservation, observationIngestionInput, observationMatchesCurrentBinding, openCodeQuestionReply, openRequestCount, polythAgentToolName, runtimeRequestMissing, runtimeWakeOperationId, secureSafeKind, toolWatchdogKey } from "./sessions/runtimeEvents.ts";
 import { answeredWork, clipWaitText, delegatedChildHasWork, delegatedChildRecordedFailure, factsEpochRecoveryPending, factsPendingContextPressure, forkableProjection, hasPersistedStoppedTurn, launchSelectionMatches, needsDelegatedSettlement, openTurnFromEvents, retryChainAnchorSeq, rolledBackFiles, stateComparison, turnCancelled, withWaits } from "./sessions/facts.ts";
+import { CANCELLED_WAIT_EVENTS, cancelledWaitsBlock, untoldCancelledWaits } from "./cancelledWaits.ts";
 import { isDelegatedWorker, whileCreatingWorker } from "./delegatedWorker.ts";
 import { activeSpaceMemberIds, conversationContextBlock, conversationStartFromEvent, dialogueThrough, isConversation, personName, sessionSeedPrompt } from "./sessions/conversations.ts";
 import { assertIsolationExecutable, materializationLogText, projectMoveContext, releaseVanishedRow, releasedExecutionOf, releasedTargetBranch, sourceExecutionReleased, workspaceManifestContext } from "./sessions/workspace.ts";
@@ -1096,6 +1098,8 @@ export function createSessionService(deps: {
   spawnTelemetry?: SpawnTelemetry;
   /** Package start steps (`SESSION_START_STEPS`), read per start. */
   startSteps?: { get(id: string): SessionStartStep | undefined };
+  /** Lets go of a wait a person cancelled (`SERVER_SESSION_WAIT_OWNERS`). */
+  releaseWait?: (wait: { spaceId: string; sessionId: string; id: string }) => Promise<boolean>;
   /** Package per-turn context blocks (`TURN_CONTEXT`), collected per admitted turn. */
   turnContext?: { collect(input: { spaceId: string; sessionId: string; projectId: string; userId: string | undefined; worktreePath: string | undefined }): Promise<string> };
   /** Backoff ladder (ms) for retrying a transient runtime-acquire failure on a
@@ -3038,7 +3042,22 @@ export function createSessionService(deps: {
   // projection's `waits`. Serialized per chat so an end never folds before
   // the arm it ends.
   const waitTails = new Map<string, Promise<void>>();
-  const recordWaitNow = async (sessionId: string, change: SessionWaitChange): Promise<void> => {
+  const onWaitTail = async (sessionId: string, change: () => Promise<void>): Promise<void> => {
+    const previous = waitTails.get(sessionId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(change);
+    const settled = run.then(() => undefined, () => undefined);
+    waitTails.set(sessionId, settled);
+    try {
+      await run;
+    } finally {
+      if (waitTails.get(sessionId) === settled) waitTails.delete(sessionId);
+    }
+  };
+  const recordWaitNow = async (
+    sessionId: string,
+    change: SessionWaitChange,
+    by: Pick<SessionWaitEndedData, "by" | "byUserId"> = {},
+  ): Promise<void> => {
     const current = await store.projection(sessionId);
     if (!current) return;
     if (change.op === "ended") {
@@ -3047,6 +3066,7 @@ export function createSessionService(deps: {
       await appendAndBroadcast(sessionId, SESSION_WAIT_ENDED_EVENT, {
         id: change.id,
         ...(outcome ? { outcome } : {}),
+        ...by,
       }, { ignorable: true });
       await applyProjection(sessionId, (latest) => withWaits(latest, foldSessionWaits(latest.waits, change)));
       return;
@@ -10487,9 +10507,11 @@ export function createSessionService(deps: {
       const mentionIds = sessionReferenceIds(messageText);
       // Projects and chat folders the message names, by token or bare link.
       const placeRefs = placeReferences(messageText);
-      if (deps.turnContext || mentionIds.length > 0 || placeRefs.length > 0) {
-        const recordedContext = (await eventsOfTypeList(sessionId, ["context/turn-prepared"])).find((event) =>
-          (event.data as { operationId?: unknown }).operationId === operation!.operationId,
+      const turnContextEvents = await eventsOfTypeList(sessionId, CANCELLED_WAIT_EVENTS);
+      const cancelledWaits = untoldCancelledWaits(turnContextEvents);
+      if (deps.turnContext || mentionIds.length > 0 || placeRefs.length > 0 || cancelledWaits.length > 0) {
+        const recordedContext = turnContextEvents.find((event) => event.type === "context/turn-prepared"
+          && (event.data as { operationId?: unknown }).operationId === operation!.operationId,
         );
         let contextText = typeof (recordedContext?.data as { modelVisibleText?: unknown } | undefined)?.modelVisibleText === "string"
           ? (recordedContext!.data as { modelVisibleText: string }).modelVisibleText
@@ -10521,11 +10543,15 @@ export function createSessionService(deps: {
                 chats: (id) => store.projections(id),
               }).catch(() => undefined)
             : undefined;
-          const combined = [collected, mentioned, places].filter((part): part is string => Boolean(part)).join("\n\n");
+          const cancelled = cancelledWaits.length > 0
+            ? cancelledWaitsBlock(cancelledWaits, await eventsOfTypeList(sessionId, [SESSION_WAIT_ARMED_EVENT]))
+            : undefined;
+          const combined = [collected, cancelled, mentioned, places].filter((part): part is string => Boolean(part)).join("\n\n");
           if (combined) {
             await appendAndBroadcast(sessionId, "context/turn-prepared", {
               operationId: operation.operationId,
               modelVisibleText: combined,
+              ...(cancelled ? { cancelledWaits } : {}),
             }, { ignorable: true });
             contextText = combined;
           }
@@ -15010,15 +15036,26 @@ export function createSessionService(deps: {
     },
 
     async recordWait(sessionId, change) {
-      const previous = waitTails.get(sessionId) ?? Promise.resolve();
-      const run = previous.catch(() => undefined).then(() => recordWaitNow(sessionId, change));
-      const settled = run.then(() => undefined, () => undefined);
-      waitTails.set(sessionId, settled);
-      try {
-        await run;
-      } finally {
-        if (waitTails.get(sessionId) === settled) waitTails.delete(sessionId);
-      }
+      await onWaitTail(sessionId, () => recordWaitNow(sessionId, change));
+    },
+
+    async cancelWait(sessionId, waitId, options) {
+      const proj = await store.projection(sessionId);
+      if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      // It fired or was cancelled meanwhile: nothing is left to cancel.
+      if (!proj.waits?.some((wait) => wait.id === waitId)) return;
+      const spaceId = proj.spaceId ?? (await projects.get(proj.projectId))?.spaceId;
+      // Whoever armed it lets go first, so the chat never stops showing a wait
+      // that may still wake it. One nobody holds any more cannot.
+      if (spaceId) await deps.releaseWait?.({ spaceId, sessionId, id: waitId });
+      const userId = typeof options?.userId === "string" && options.userId && !options.userId.startsWith("system:")
+        ? options.userId
+        : undefined;
+      await onWaitTail(sessionId, () => recordWaitNow(
+        sessionId,
+        { op: "ended", id: waitId, outcome: "cancelled" },
+        { by: "person", ...(userId ? { byUserId: userId } : {}) },
+      ));
     },
 
     releaseRuntimeIfIdle(sessionId) {

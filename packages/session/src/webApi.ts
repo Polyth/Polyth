@@ -1409,6 +1409,9 @@ export const api = {
   /** Drop a pending rate-limit auto-resume; the session stays failed. */
   cancelResume: (id: string) =>
     jfetch<{ ok: true }>(`/api/sessions/${id}/resume/cancel`, { method: "POST" }),
+  /** Cancel one of the chat's waits: it no longer wakes the chat. Idempotent. */
+  cancelWait: (id: string, waitId: string) =>
+    jfetch<{ ok: true }>(`/api/sessions/${encodeURIComponent(id)}/waits/${encodeURIComponent(waitId)}`, { method: "DELETE" }),
   /** Compact the native context before the pending rate-limit resume runs. */
   setResumeCompact: (id: string, compact: boolean) =>
     jfetch<{ ok: true }>(`/api/sessions/${id}/resume/compact`, json("POST", { compact })),

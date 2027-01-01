@@ -183,6 +183,7 @@ test("mutations across Spaces are refused, including deletes that would silently
     () => homeServices.sessions.archive(inWork.sessionId),
     () => homeServices.sessions.abort(inWork.sessionId),
     () => homeServices.sessions.keepToolRunning!(inWork.sessionId, "c1"),
+    () => homeServices.sessions.cancelWait!(inWork.sessionId, "w1"),
     () => homeServices.sessions.rename!(inWork.sessionId, "stolen"),
     () => homeServices.sessions.send(inWork.sessionId, { text: "hi" }),
     () => homeServices.sessions.delete!(inWork.sessionId),

@@ -959,7 +959,7 @@ export function canonicalSessionService(
     : undefined;
 
   const activeMethodNames = new Set<PropertyKey>([
-    "send", "abort", "pause", "continuePaused", "keepToolRunning", "replyPermission", "holdPermission", "permissionInput", "editPermissionInput", "revisePermission", "delegatePermission", "replyDelegatedPermission", "replyQuestion", "cancelResume", "setResumeCompact", "resumeNow",
+    "send", "abort", "pause", "continuePaused", "keepToolRunning", "replyPermission", "holdPermission", "permissionInput", "editPermissionInput", "revisePermission", "delegatePermission", "replyDelegatedPermission", "replyQuestion", "cancelResume", "cancelWait", "setResumeCompact", "resumeNow",
     "rewind", "clearRewind", "previewRewindFiles", "previewRewindRestore", "runShell", "compact", "replySecret", "rename", "requestAutomaticTitle", "organize",
     "queueList", "queueEditStart", "queueEdit", "queueSendNow", "queueEditCancel", "queueReorder", "queueRemove",
     "pinContext", "unpinContext", "autoAcceptGet", "autoAcceptSet", "confirmBorrowedRuntimeEpoch",

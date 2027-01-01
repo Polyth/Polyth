@@ -3052,6 +3052,8 @@ export const ar: AppMessages = {
   "sessionwaits.hideOthers": "إخفاء عمليات الانتظار الأخرى",
   "sessionwaits.wakes": "ستتابع هذه المحادثة تلقائيًا عند انتهاء ذلك.",
   "sessionwaits.open": "فتح: {text}",
+  "sessionwaits.cancel": "إلغاء الانتظار",
+  "sessionwaits.cancelFailed": "تعذّر إلغاء الانتظار",
   "sessionStatus.autoRetry": "إعادة محاولة تلقائية",
   "sessionStatus.reconnecting": "جارٍ إعادة الاتصال",
   "sessionStatus.statusUnknown": "الحالة غير معروفة",

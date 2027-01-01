@@ -85,3 +85,12 @@ button.session-waits-row:focus-visible { outline: 2px solid var(--focus-ring); o
 }
 .session-waits-list { margin: 0; padding: 0; list-style: none; }
 .session-waits-item { margin: 0; padding: 0; }
+
+/* × ends a wait's row, in the column of the × on the lines beneath it: the
+   glyph stands on the stack's end, its target reaches past it. */
+:is(.session-waits-lead, .session-waits-item) { display: flex; align-items: center; }
+:is(.session-waits-lead, .session-waits-item) > .session-waits-cancel {
+  --session-waits-control: max(var(--composer-stack-control), var(--hit-min));
+  inline-size: var(--session-waits-control); block-size: var(--session-waits-control);
+  margin-inline: auto calc((var(--icon-sm) - var(--session-waits-control)) / 2);
+}

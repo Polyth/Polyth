@@ -11,7 +11,7 @@ import Timeline from "../Timeline.tsx";
 import Composer from "../Composer.tsx";
 import { sessionStartingFromServer } from "../../sessionStart.ts";
 import { focusComposer, isActiveSessionSpawning, overlaySessionProjection, setOverlay, setUiError, useActiveModel, usePendingSends, useStore, workspaceProjectId } from "../../store.ts";
-import { activateRuntime, openSession, prefetchSessionTail } from "../../init.ts";
+import { activateRuntime, cancelWait, openSession, prefetchSessionTail } from "../../init.ts";
 import { restoreChat } from "../../chatExits.ts";
 import { friendlyError } from "../../settings.ts";
 import { composerBlockedByArchive, sessionSurfaceKind, type SessionSurfaceKind } from "../../sessionSurface.ts";
@@ -46,6 +46,7 @@ import type { SessionOriginWake } from "@polyth/contracts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
 import { ago, displaySessionTitle, isPlaceholderTitle } from "../../format.ts";
 import { conversationUnread, unreadBadgeText } from "../../sessionPeople.ts";
+import { canCollaborateSession } from "../../sessionSharing.ts";
 import AgentLiveStatusDock from "../AgentLiveStatusDock.tsx";
 import SessionWaitsLine from "../SessionWaitsLine.tsx";
 import AnswerLaterLine from "../AnswerLaterLine.tsx";
@@ -925,7 +926,11 @@ function ChatSessionSurface() {
             {/* Questions and approvals folded for later wait here as one line. */}
             <AnswerLaterLine sessionId={sessionId} model={model} />
             {/* What wakes this chat later: a chat it watches, a polyth_wait. */}
-            <SessionWaitsLine waits={session?.waits} idle={!working && !startupDock} />
+            <SessionWaitsLine
+              waits={session?.waits}
+              idle={!working && !startupDock}
+              onCancel={session && canCollaborateSession(session) ? (waitId) => cancelWait(session.id, waitId) : undefined}
+            />
             <SlotHost slot="session.composer.before" context={composerBeforeContext} customizable />
             {/* The area renders nothing while empty, so its pencil lives in a
                 zero-height zone that only takes space in edit mode. */}

@@ -79,7 +79,7 @@ async function fixture(): Promise<string> {
       return h("div", { className: "focus-conversation" },
         h("div", { className: "conversation-composer-dock" },
           LINES ? h(AnswerLaterLine, { sessionId: SID, model }) : null,
-          LINES ? h(SessionWaitsLine, { waits: session?.waits, idle: true }) : null,
+          LINES ? h(SessionWaitsLine, { waits: session?.waits, idle: true, onCancel: async () => true }) : null,
           LINES ? h(SubagentBranchScope, { sessionId: SID, model }, h(SubagentActivityDock)) : null,
           activity.working ? h(AgentLiveStatusDock, { activity, model }) : null,
           h(Composer)));
@@ -402,6 +402,7 @@ for (const device of ["desktop", "phone", "tablet"] as const) {
             toCard: card.top - lines.at(-1)!.bottom,
             ends: [
               centreFromEnd(".composer-suggestion-dismiss svg"),
+              centreFromEnd(".session-waits-cancel svg"),
               centreFromEnd(phoneRow ? ".subagent-branch-stop svg" : ".subagent-branch-go svg"),
               ...(document.querySelector(".queue-open svg") ? [centreFromEnd(".queue-open svg")] : []),
             ],

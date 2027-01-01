@@ -1300,6 +1300,13 @@ async function dispatchHttp(
         await keep(m[1]!, decodeURIComponent(m[2]!), { userId });
         return json(res, 200, { ok: true });
       }
+      m = path.match(/^\/api\/sessions\/([^/]+)\/waits\/([^/]+)$/);
+      if (m && method === "DELETE") {
+        const cancel = space().sessions.cancelWait;
+        if (!cancel) throw Object.assign(new Error("cancelling a wait is unavailable"), { code: "unsupported" });
+        await cancel(m[1]!, decodeURIComponent(m[2]!), { userId: space().ctx.userId });
+        return json(res, 200, { ok: true });
+      }
       m = path.match(/^\/api\/sessions\/([^/]+)\/(pause|continue)$/);
       if (m && method === "POST") {
         const b = await loadBody();

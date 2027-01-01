@@ -1,5 +1,5 @@
 import type { AgentCapabilityContribution, AgentCapabilityContributionRegistry, Disposable, JsonObject } from "@polyth/contracts";
-import { serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
+import { SERVER_SESSION_WAIT_OWNERS, serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { WAIT_CONDITIONS_SERVICE_ID, WAIT_TOOL_NAME, type WaitConditionRegistry } from "./index.ts";
 import { createWaitManager, type WaitManager, type WaitManagerOptions } from "./manager.ts";
 
@@ -114,6 +114,8 @@ export function createWaitPackage(host: ServerPackageHost, seams: WaitPackageSea
       registrations = capabilities
         ? [capabilities.register("wait", waitInstruction), capabilities.register("wait", waitSkill), capabilities.register("wait", waitTool(manager))]
         : [];
+      const owners = host.services.get(SERVER_SESSION_WAIT_OWNERS);
+      if (owners) registrations.push(owners.register(manager.cancel));
       await manager.resume();
     },
     async onDisable() {

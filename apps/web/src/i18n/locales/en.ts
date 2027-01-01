@@ -3055,6 +3055,8 @@ export const en = {
   "sessionwaits.hideOthers": "Hide the other waits",
   "sessionwaits.wakes": "This chat continues by itself when that ends.",
   "sessionwaits.open": "Open: {text}",
+  "sessionwaits.cancel": "Cancel wait",
+  "sessionwaits.cancelFailed": "Couldn’t cancel the wait",
   "sessionStatus.autoRetry": "Auto-retrying",
   "sessionStatus.reconnecting": "Reconnecting",
   "sessionStatus.statusUnknown": "Status unknown",

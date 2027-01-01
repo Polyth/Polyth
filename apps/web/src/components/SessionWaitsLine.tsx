@@ -5,22 +5,30 @@
 // title in the line's one stronger ink. A timer reads as the time left
 // ("Continues in 3h 52m · 1:20 PM"); a file wait names the file. Too wide
 // for the line, it wraps onto a second, as the suggestion line does. The
-// waited-on chat opens from it.
+// waited-on chat opens from it. × cancels its wait, in the same column as the
+// × of the lines beneath it.
 // State: `SessionProjection.waits`; docs/dev/ui.md "Waiting chats".
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type MouseEvent } from "react";
 import type { SessionProjection, SessionWait } from "@polyth/contracts";
 import { displaySessionTitle, fmtDuration } from "../format.ts";
 import { formatDate, formatRelativeTime, tr } from "../i18n/index.ts";
 import { openSession } from "../init.ts";
 import { useNowTick } from "../nowTicker.ts";
-import { useStore } from "../store.ts";
+import { COMPOSER_INPUT_SELECTOR, useStore } from "../store.ts";
 import ComposerNoticeRow from "./ui/ComposerNoticeRow.tsx";
 import UiIcon from "./ui/Icon.tsx";
-import { AwaitingIcon } from "./ui/icons.ts";
-import { usePendingStackToken } from "@polyth/web-sdk/pending-stack";
+import IconButton from "./ui/IconButton.tsx";
+import { AwaitingIcon, CloseIcon } from "./ui/icons.ts";
+import { PENDING_STACK_CONTAINER, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import "./SessionWaitsLine.css";
 
 const NO_WAITS: readonly SessionWait[] = [];
+// The composer keeps its caret, and a phone its keyboard: the press never
+// takes focus from it.
+const QUIET_PRESS = {
+  "data-keep-keyboard": "",
+  onMouseDown: (event: MouseEvent) => event.preventDefault(),
+};
 // Stands in for the object while the sentence is split around it, so every
 // locale keeps its own word order.
 const SLOT = "\u0000";
@@ -142,13 +150,17 @@ function Sentence({ lead, meta }: { lead: ReturnType<typeof sessionWaitText>; me
   );
 }
 
-export default function SessionWaitsLine({ waits, idle }: {
+export default function SessionWaitsLine({ waits, idle, onCancel }: {
   waits: readonly SessionWait[] | undefined;
   /** The chat is at rest: a running turn's own status line says enough. */
   idle: boolean;
+  /** Cancels a wait; false when the server kept it. Without it no × shows. */
+  onCancel?: ((waitId: string) => Promise<boolean>) | undefined;
 }) {
   const sessions = useStore((state) => state.sessions);
-  const list = waits ?? NO_WAITS;
+  // A cancelled wait leaves at the press; one the server kept comes back.
+  const [cancelled, setCancelled] = useState<readonly string[]>([]);
+  const list = (waits ?? NO_WAITS).filter((wait) => !cancelled.includes(wait.id));
   const open = idle && list.length > 0;
   // Only a timer's words move with the clock.
   const now = useNowTick(open && list.some(isTimer));
@@ -167,6 +179,30 @@ export default function SessionWaitsLine({ waits, idle }: {
     lead: { text: stackLead.text, rank: 30 },
     label: stackLead.text,
   } : null);
+  const cancelButton = (wait: SessionWait, text: string) => onCancel ? (
+    <IconButton
+      {...QUIET_PRESS}
+      className="session-waits-cancel"
+      icon={CloseIcon}
+      size="sm"
+      label={`${tr("sessionwaits.cancel")}: ${text}`}
+      title={tr("sessionwaits.cancel")}
+      onClick={({ currentTarget: button }) => {
+        // × goes with its row: the keyboard's focus moves on to the first
+        // wait, and from the last one to the composer under it.
+        if (button === document.activeElement) {
+          (others > 0
+            ? button.closest(".session-waits")?.querySelector<HTMLElement>(".session-waits-cancel")
+            : button.closest(`[${PENDING_STACK_CONTAINER}]`)?.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR)
+          )?.focus();
+        }
+        setCancelled((ids) => [...ids, wait.id]);
+        void onCancel(wait.id).then((done) => {
+          if (!done) setCancelled((ids) => ids.filter((id) => id !== wait.id));
+        });
+      }}
+    />
+  ) : null;
   const line = open && first ? (() => {
     const lead = sessionWaitText(first, sessions, now);
     const until = deadlineText(first, now);
@@ -181,34 +217,36 @@ export default function SessionWaitsLine({ waits, idle }: {
       </>
     );
     const lineNode = (
-      <div className="session-waits-line" role="status" aria-label={detail}>
-        {lead.sourceSessionId ? (
-          <button
-            type="button"
-            className="session-waits-row"
-            title={detail}
-            aria-label={tr("sessionwaits.open", { text: lead.text })}
-            onClick={() => void openSession(lead.sourceSessionId!, { back: true })}
-          >
-            {body}
-          </button>
-        ) : (
-          <div className="session-waits-row" title={detail}>{body}</div>
-        )}
-        {rest.length > 0 && (
-          <button
-            type="button"
-            className="session-waits-more"
-            aria-expanded={expanded}
-            aria-controls={listId}
-            aria-label={tr(expanded ? "sessionwaits.hideOthers" : "sessionwaits.showOthers")}
-            // The composer keeps its caret: the press never takes focus from it.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setExpanded((value) => !value)}
-          >
-            <span className="session-waits-meta">{tr("sessionwaits.more", { count: rest.length })}</span>
-          </button>
-        )}
+      <div className="session-waits-lead">
+        <div className="session-waits-line" role="status" aria-label={detail}>
+          {lead.sourceSessionId ? (
+            <button
+              type="button"
+              className="session-waits-row"
+              title={detail}
+              aria-label={tr("sessionwaits.open", { text: lead.text })}
+              onClick={() => void openSession(lead.sourceSessionId!, { back: true })}
+            >
+              {body}
+            </button>
+          ) : (
+            <div className="session-waits-row" title={detail}>{body}</div>
+          )}
+          {rest.length > 0 && (
+            <button
+              {...QUIET_PRESS}
+              type="button"
+              className="session-waits-more"
+              aria-expanded={expanded}
+              aria-controls={listId}
+              aria-label={tr(expanded ? "sessionwaits.hideOthers" : "sessionwaits.showOthers")}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <span className="session-waits-meta">{tr("sessionwaits.more", { count: rest.length })}</span>
+            </button>
+          )}
+        </div>
+        {cancelButton(first, lead.text)}
       </div>
     );
     return (
@@ -247,6 +285,7 @@ export default function SessionWaitsLine({ waits, idle }: {
                   ) : (
                     <div className="session-waits-row">{inner}</div>
                   )}
+                  {cancelButton(wait, text.text)}
                 </li>
               );
             })}

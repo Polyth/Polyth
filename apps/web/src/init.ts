@@ -3170,6 +3170,19 @@ export async function cancelResume(sessionId: string): Promise<void> {
   }
 }
 
+/** Cancels what the chat waits for, so it no longer wakes the chat. False when
+ *  the server kept it. */
+export async function cancelWait(sessionId: string, waitId: string): Promise<boolean> {
+  try {
+    await api.cancelWait(sessionId, waitId);
+    return true;
+  } catch (err) {
+    console.error("cancel wait failed", err);
+    store.setUiError(friendlyError(tr("sessionwaits.cancelFailed"), err));
+    return false;
+  }
+}
+
 /** Rate-limit wait: compact the native context before the resend runs. */
 export async function setResumeCompact(sessionId: string, compact: boolean): Promise<void> {
   try {
