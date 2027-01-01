@@ -1127,23 +1127,23 @@ Project installations are independent. Space installations
 are inherited defaults; a project entry with the same name overrides the Space
 entry. Disabling or customizing an inherited server creates an explicit project
 override and retains its credentials internally. Removing that override restores
-the inherited entry, when one exists. The UI calls Space installations
-**Global** (shared by every project in that Space; there is no cross-Space
-scope) and presents a Global/Project scope switch. The project view lists its
-own servers apart from those "Inherited from Global", reads the Global list
-alongside the effective project list to mark a project entry that shadows a
-Global one as "Overrides Global", toggles inherited rows through the override
-endpoint, and opens Customize straight into the editor for the new project
-copy. Space and project edits use revisions;
-foreign-Space project or installation IDs fail without revealing their existence.
+the inherited entry, when one exists. The page offers **This project** and
+**All projects** (Space installations, shared by every project in that Space;
+there is no cross-Space scope). The project view lists its own servers apart
+from the shared ones, reads the shared list alongside the effective project list
+to mark a project entry that stands in for a shared one ("Own copy"), turns a
+shared server off through the override endpoint, and opens "Change for this
+project" straight in the editor of the new copy. Space and project edits use
+revisions; foreign-Space project or installation IDs fail without revealing
+their existence.
 
 Every server has an owner ([Spaces §14.6](spaces-and-tenancy.md#146-stage-5--remaining-stores-implemented)).
-Global and project servers belong to the Space: only Space admins add, edit,
-remove, check or override them; other members see them with arguments, URL
-paths/queries and secret values withheld (`redacted`, `canManage: false`). A
-third **Yours** tab (`/api/mcp/personal/servers`) holds the signed-in person's
-own servers, which nobody else sees and which attach only to that person's
-private chats. `GET /api/mcp/access` tells the page which tabs it may write;
+Shared and project servers belong to the Space: only Space admins add, edit,
+remove, check, sign in to or override them; other members see them with
+arguments, URL paths/queries and secret values withheld (`redacted`,
+`canManage: false`). The **Only me** scope (`/api/mcp/personal/servers`) holds
+the signed-in person's own servers, which nobody else sees and which attach only
+to that person's private chats. `GET /api/mcp/access` tells the page which scopes it may write;
 a server without that route is treated as the pre-ownership contract.
 
 Installation accepts an HTTP URL, an executable with a JSON argument array, or
@@ -1163,16 +1163,20 @@ server and lists bounded, paginated tool schemas; it never invokes a tool. Cache
 entries are keyed by project and configuration revision, including for inherited
 servers. An edit invalidates the cache and an in-flight stale result cannot
 overwrite it. Reading a list or finding an executable is not connection proof.
-The UI shows unchecked, checked, failed and disabled states, searchable tools,
-schemas, and separate harness provisioning evidence. Native configuration or
-connection evidence does not establish model-triggered invocation.
+A failed check says why in one word (`McpInspectionDto.reason`), and the page
+words the state, the advice and the one helping action from it; the server's own
+text and a program's last lines are details. The page checks a server by itself
+after it was added, changed, turned on, signed in to or out of, never because
+somebody opened the page. Harness provisioning evidence is shown apart. Native
+configuration or connection evidence does not establish model-triggered
+invocation.
 
 `server/src/mcpProbe.ts` owns the bounded protocol client. It supports stdio and
 Streamable HTTP, including the 2026-07-28 discovery protocol and negotiated legacy
 initialization. HTTP calls use the existing pinned outbound transport, reject
 credential-bearing URLs and redirects, and complete matching SSE responses
-without waiting for a persistent stream to close. Legacy standalone SSE and OAuth
-authorization are not implemented. Modern interactive continuations are refused;
+without waiting for a persistent stream to close. Legacy standalone SSE is not
+implemented. Modern interactive continuations are refused;
 validated `x-mcp-header` tool parameters are supported. Tool inspection currently
 requires a local project. Stdio runs without a shell, forwards an explicit platform
 environment allowlist plus the server's configured environment keys, and uses
@@ -1181,6 +1185,39 @@ seconds for inspection and sixty seconds for a portable call. A malformed
 response after invocation is also an unknown outcome and never authorizes replay.
 In `multi-tenant-sandboxed` deployments, probes and portable calls reject host
 stdio processes; HTTP MCP access uses the public-only outbound policy.
+
+### Signing in to MCP servers
+
+Most public MCP services want an account, and answer a check with 401 until
+somebody signed in. `server/src/mcpOauth.ts` is the OAuth client for them (MCP
+authorization 2025-11-25): it finds the sign-in service from the 401 or the
+well-known paths, registers Polyth there (or takes the client ID of an app the
+person made, where a service allows no registration), and runs the authorization
+code flow with PKCE, the `resource` parameter, refresh and revocation.
+`mcpSignIn.ts` holds the attempts that wait for a browser and the access each
+one leaves, with one renewal at a time, because most services replace the
+refresh token with every use. Where that access is stored and who may sign in:
+[Spaces §14.6](spaces-and-tenancy.md#146-stage-5--remaining-stores-implemented).
+
+The browser comes back to `/api/mcp/oauth/callback` at the https address the
+person uses Polyth at, else at the configured public address, else at this
+computer's own. A browser that cannot open it (a phone cannot open the
+computer's `127.0.0.1`) still ends on a page whose address can be pasted into
+Settings. A service that answers a tool call with a wider scope request leaves
+the access as it is and marks it, so the page offers to sign in again.
+
+A harness never gets the service's tokens. It takes a server as an address and
+fixed headers when it starts, and runs without a browser, while access ends
+after minutes or hours. So a signed-in server is handed over as Polyth's
+loopback relay (`mcpRelay.ts`, `/internal/mcp/<server>/<grant>`) with a bearer of
+its own; the relay adds the current access on every request and renews it. A
+server that still waits for a sign-in is handed over with its plain address, so
+the harness reports it the way it reports any server that refuses it, and
+`polyth_mcp` tells the agent to ask the person to sign in.
+
+Tested against a local sign-in service (`packages/server/test/support/signInMcpServer.ts`);
+finding and registering was also tried against real services. A whole sign-in at a
+public service and a relayed call from each harness are not live-verified.
 
 Each local harness receives `polyth_mcp` through its existing package-tool seam.
 Its list/tools/inspect/call actions resolve the canonical session's project and

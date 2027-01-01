@@ -48,6 +48,7 @@ renameSync(temporary, reportPath);
 };
 report();
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+if (mode === "banner") process.stdout.write("Server running on stdio\\n");
 const serverInfo = { name: "fixture", version: "1.0.0" };
 const initialized = (id) => send({
   jsonrpc: "2.0",
@@ -399,7 +400,8 @@ test("stdio protocol errors, malformed frames, and oversized schemas fail closed
     noSecret(error.result);
     assert.equal(released(error.authorityFile).released, true);
 
-    const malformed = await probeStdio("malformed");
+    // Words that are no message may be a banner: only the wait's end tells.
+    const malformed = await probeStdio("malformed", 3_000);
     assert.equal(malformed.result.ok, false);
     assert.match(malformed.result.message, /malformed/i);
     assert.equal(released(malformed.authorityFile).released, true);
@@ -516,6 +518,28 @@ test("stdio answers server requests as unsupported and never calls tools", { tim
     assert.equal(released(probed.authorityFile).released, true);
     await waitDead(report.pid);
   });
+});
+
+test("a banner on standard output does not hide the server behind it", { timeout: 25_000 }, async () => {
+  const { result } = await probeStdio("banner");
+  assert.equal(result.ok, true, result.message);
+  assert.ok(result.tools.length > 0);
+});
+
+test("a program that cannot start or quits at once is named, with its last words", { timeout: 40_000 }, async () => {
+  ensureSupervisor();
+  const root = workspace();
+  const check = (name: string, command: string, args: string[]) => inspectMcpServer({
+    transport: { kind: "stdio", command, args, envKeys: [] }, secrets: {}, authorityFile: join(root, `${name}.json`), timeoutMs: 20_000,
+  });
+  // Several at once: a program's pipes close in no particular order.
+  const five = [1, 2, 3, 4, 5];
+  const [missing, quit] = await Promise.all([
+    Promise.all(five.map((i) => check(`missing-${i}`, "polyth-no-such-program", []))),
+    Promise.all(five.map((i) => check(`quit-${i}`, process.execPath, ["-e", "require('node:fs').writeSync(2, 'TOKEN is not set\\n'); process.exit(2)"]))),
+  ]);
+  assert.deepEqual(missing.map((result) => result.reason), five.map(() => "command"));
+  assert.deepEqual(quit.map((result) => [result.reason, result.output]), five.map(() => ["stopped", "TOKEN is not set"]));
 });
 
 test("stdio timeout fails and the fixture process is released", { timeout: 25_000 }, async () => {

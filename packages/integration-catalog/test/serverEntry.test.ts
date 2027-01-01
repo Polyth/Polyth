@@ -43,6 +43,7 @@ interface Harness {
   call(input: Call): Promise<{ handled: boolean; status: number; body: unknown; raw?: { type: string; bytes: Buffer } }>;
   created: Array<{ input: McpInstallInput; projectId?: string; personal: boolean }>;
   removed: Array<{ id: string; projectId?: string; personal: boolean }>;
+  checked: Array<{ id: string; projectId?: string }>;
   servers: Array<{ id: string; name: string; revision?: number; enabled?: boolean; projectId?: string }>;
   personal: Array<{ id: string; name: string; revision?: number; enabled?: boolean }>;
   ledger(): Promise<{ installs: Array<{ entryId: string; serverId: string; scope: string }> }>;
@@ -71,6 +72,7 @@ async function harness(t: { after(fn: () => unknown): void }, options: HarnessOp
 
   const created: Harness["created"] = [];
   const removed: Harness["removed"] = [];
+  const checked: Harness["checked"] = [];
   const servers: Harness["servers"] = [];
   const personal: Harness["personal"] = [];
   let nextId = 1;
@@ -109,6 +111,10 @@ async function harness(t: { after(fn: () => unknown): void }, options: HarnessOp
       if (index >= 0) personal.splice(index, 1);
       return index >= 0;
     },
+    async test(_space, id, projectId) {
+      checked.push({ id, ...(projectId ? { projectId } : {}) });
+      throw new Error("the service is away");
+    },
   };
 
   const skills: Harness["skills"] = { saved: [], removed: [] };
@@ -146,6 +152,7 @@ async function harness(t: { after(fn: () => unknown): void }, options: HarnessOp
   return {
     created,
     removed,
+    checked,
     servers,
     personal,
     skills,
@@ -243,6 +250,8 @@ test("an OAuth entry installs into the project and is remembered as catalog-mana
   assert.equal(installed.entryId, "linear");
   assert.equal(installed.scope, "project");
   assert.equal(installed.catalogManaged, true);
+  assert.equal(installed.needsSignIn, true);
+  assert.deepEqual(h.checked, [{ id: installed.serverId, projectId: "p1" }], "MCP settings know at once that it waits for a sign-in");
 
   const ledger = await h.ledger();
   assert.deepEqual(ledger.installs.map((row) => [row.entryId, row.scope]), [["linear", "project"]]);

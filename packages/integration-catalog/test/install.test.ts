@@ -63,7 +63,7 @@ test("an OAuth entry becomes a project-scoped http server with no secret", () =>
   assert.deepEqual(plan.input.transport, { kind: "http", url: "https://linear.test/mcp", headersSecretRefs: [] });
   assert.equal(plan.input.secrets, undefined);
   assert.equal(plan.input.name, "linear");
-  assert.match(plan.notes[0]!, /sign-in/);
+  assert.deepEqual(plan.notes, [], "what is left to do is the window's to say, in the person's language");
 });
 
 test("a Space scope can be asked for explicitly", () => {
@@ -175,6 +175,17 @@ test("live servers match entries by name, and only the ledger owns removal", () 
   ]);
   assert.equal(installed[0]!.projectId, "p1");
   assert.equal(installed[1]!.enabled, false);
+});
+
+test("a service that wants an account says so until somebody has signed in", () => {
+  const waits = (live: object) => installedFrom([oauth, token], [{ id: "srv-1", name: "linear", ...live }], [])[0]!.needsSignIn === true;
+  assert.equal(waits({}), true);
+  assert.equal(waits({ inspection: { ok: false } }), true);
+  assert.equal(waits({ signIn: { state: "active" } }), false);
+  assert.equal(waits({ signIn: { state: "renew" } }), true, "the sign-in ended");
+  assert.equal(waits({ inspection: { ok: true } }), false, "it answers without an account");
+  assert.equal(waits({ transport: { kind: "http", headersSecretRefs: ["Authorization"] } }), false, "somebody gave it a key");
+  assert.equal(installedFrom([token], [], [{ id: "per-1", name: "github" }])[0]!.needsSignIn, undefined);
 });
 
 const snapLocal = entry("bladebro", {

@@ -6,7 +6,7 @@ import { requireInstanceOwnerAuthority } from "@polyth/contracts/instance-author
 import type { RouteHandler } from "../http.ts";
 import type { BehaviorService } from "../behavior.ts";
 import type { ClientSettingsService } from "../clientSettings.ts";
-import type { McpConfigService } from "../mcp.ts";
+import type { McpConfigService, McpSignInInput } from "../mcp.ts";
 
 interface SettingsRouteDeps {
   behavior: BehaviorService;
@@ -48,6 +48,18 @@ const parseSecrets = (raw: unknown): Record<string, string> | undefined => {
     Object.defineProperty(out, k, { value: v, enumerable: true, configurable: true, writable: true });
   }
   return Object.keys(out).length ? out : undefined;
+};
+
+const parseSignIn = (body: Record<string, unknown>, origin: string | undefined): McpSignInInput => {
+  const client = body.client;
+  if (client !== undefined && (!client || typeof client !== "object" || Array.isArray(client))) throw Object.assign(new Error("client must be an object"), { code: "invalid-input" });
+  const { id, secret } = (client ?? {}) as { id?: unknown; secret?: unknown };
+  if (client !== undefined && (typeof id !== "string" || (secret !== undefined && typeof secret !== "string"))) throw Object.assign(new Error("client needs an id"), { code: "invalid-input" });
+  return {
+    ...(typeof body.locale === "string" ? { locale: body.locale.slice(0, 16) } : {}),
+    ...(origin ? { origin } : {}),
+    ...(client !== undefined ? { client: { id: id as string, ...(secret ? { secret: secret as string } : {}) } } : {}),
+  };
 };
 
 export function settingsRoutes(deps: SettingsRouteDeps): RouteHandler {
@@ -265,11 +277,33 @@ export function settingsRoutes(deps: SettingsRouteDeps): RouteHandler {
       rc.json(200, await deps.mcp.test(rc.space, m[1]!, projectId));
       return true;
     }
-    m = path.match(/^\/api\/mcp\/servers\/([^/]+)\/authorize$/);
+    // Signing in to a server (OAuth): whoever may change it may sign in to it
+    // and out of it. The service sends the browser back to `mcpCallback.ts`.
+    m = path.match(/^\/api\/mcp\/(personal\/)?servers\/([^/]+)\/authorize$/);
     if (m && method === "POST") {
-      // Honest state: interactive MCP authorization needs the backend bridge,
-      // which the current adapter does not expose. Not silently swallowed.
-      rc.json(501, { error: "unsupported", message: "MCP authorization requires the backend bridge; configure credentials as secrets instead" });
+      const input = parseSignIn(await rc.body(), rc.ingress.kind === "public-http" ? rc.req.headers.origin : undefined);
+      rc.json(200, m[1] ? await deps.mcp.signInPersonal(rc.space, m[2]!, input) : await deps.mcp.signIn(rc.space, m[2]!, input, projectId));
+      return true;
+    }
+    if (m && method === "DELETE") {
+      rc.json(200, m[1] ? await deps.mcp.signOutPersonal(rc.space, m[2]!) : await deps.mcp.signOut(rc.space, m[2]!, projectId));
+      return true;
+    }
+    // One attempt, readable and answerable only by the person who started it.
+    m = path.match(/^\/api\/mcp\/sign-ins\/([^/]+)$/);
+    if (m && method === "GET") {
+      rc.json(200, deps.mcp.signInStatus(rc.space, m[1]!));
+      return true;
+    }
+    if (m && method === "POST") {
+      const b = await rc.body();
+      if (typeof b.address !== "string") throw Object.assign(new Error("address must be a string"), { code: "invalid-input" });
+      rc.json(200, await deps.mcp.finishSignIn(rc.space, m[1]!, b.address));
+      return true;
+    }
+    if (m && method === "DELETE") {
+      deps.mcp.cancelSignIn(rc.space, m[1]!);
+      rc.json(200, { ok: true });
       return true;
     }
 

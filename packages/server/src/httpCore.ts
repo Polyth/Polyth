@@ -72,6 +72,7 @@ import { createSessionOnce, sessionCreateOperationStatus, sessionIdForCreateOper
 import { accountScopedClientOperationId } from "@polyth/session/create-operation";
 import { clampWaitMs, type SessionEventWaiters } from "./sessionEventWaiters.ts";
 import type { HttpAdmission } from "./httpAdmission.ts";
+import { MCP_CALLBACK_PATH } from "./mcpSignIn.ts";
 import { WATCH_CLAIM_PATH } from "./routes/watchClaim.ts";
 
 const MIME: Record<string, string> = {
@@ -490,7 +491,8 @@ export interface HttpDeps {
 // Public even when a password is set: the SPA lock screen must be able to
 // learn that auth is required and then mint a session.
 // A watch without a phone likewise trades its one-time code for a token.
-const AUTH_PUBLIC = new Set(["/api/auth/status", "/api/auth/login", WATCH_CLAIM_PATH]);
+// A service a person signs in to returns their browser without its cookies.
+const AUTH_PUBLIC = new Set(["/api/auth/status", "/api/auth/login", WATCH_CLAIM_PATH, MCP_CALLBACK_PATH]);
 /** Nothing a stranger may send is longer than this. */
 const PUBLIC_BODY_BYTES = 16 * 1024;
 /** What the control socket still answers outside `local-trusted`. */

@@ -61,8 +61,11 @@ function userAgent(): string {
   return typeof navigator === "undefined" ? "" : navigator.userAgent ?? "";
 }
 
+/** Is this page the installed phone app, right now? */
+export const inPhoneApp = (): boolean =>
+  installedPhoneApp({ nativePlatform: isNativeMobile(), userAgent: userAgent() });
+
 /** Live host capability at the moment a gesture would start. */
 export function swipeGesturesAvailable(): boolean {
-  const nativeApp = installedPhoneApp({ nativePlatform: isNativeMobile(), userAgent: userAgent() });
-  return !hostOwnsEdgeGestures({ nativeApp, coarsePointer: coarsePointer() });
+  return !hostOwnsEdgeGestures({ nativeApp: inPhoneApp(), coarsePointer: coarsePointer() });
 }

@@ -1,11 +1,10 @@
 import type {
   CapabilityProvisionStatus,
   HarnessCapabilityStatusDto,
-  McpStatus,
   McpTransport,
 } from "@polyth/contracts";
-import type { McpInspectionDto, McpToolDto } from "@polyth/contracts/capability-installations";
-import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
+import type { McpFailureReason, McpInstallationDto, McpToolDto } from "@polyth/contracts/capability-installations";
+import { formatDate, tr } from "../../../apps/web/src/i18n/index.ts";
 import type { TranslationKey } from "../../../apps/web/src/i18n/index.ts";
 
 /** Visible MCP copy lives in the harness-runtime catalog under `harnessruntime.mcp.*`. */
@@ -95,25 +94,93 @@ export function validateHttpUrl(url: string): string | undefined {
   return undefined;
 }
 
-export function parseArgsJson(text: string): { args: string[]; error?: string } {
-  const trimmed = text.trim();
-  if (!trimmed) return { args: [] };
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string")) {
-      return { args: [], error: mcpText("error.argsNotArray") };
+/** Bounds of the argument list the server accepts. */
+const argsInBounds = (args: readonly string[]): boolean =>
+  args.length <= 256 && args.every((item) => !item.includes("\0") && item.length <= 16_384);
+
+const SHELL_WORDS = new Set(["&&", "||", "|", ";", "&", ">", ">>", "<", "<<"]);
+
+/** A typed command line as the words it stands for. Quotes and backslashes
+ *  group words the way a shell would; nothing else is a shell here, so a pipe
+ *  or a second command is an error instead of an argument. */
+export function parseCommandLine(text: string): { words: string[]; error?: string } {
+  const words: string[] = [];
+  let word: string | undefined;
+  let quote = "";
+  let quoted = false;
+  let operator = false;
+  const end = (): void => {
+    if (word !== undefined) {
+      if (!quoted && SHELL_WORDS.has(word)) operator = true;
+      words.push(word);
     }
-    if (parsed.length > 256 || parsed.some((item) => item.includes("\0") || item.length > 16_384)) {
-      return { args: [], error: mcpText("error.argsNotBounded") };
-    }
-    return { args: parsed };
-  } catch {
-    return { args: [], error: mcpText("error.argsInvalidJson") };
+    word = undefined;
+    quoted = false;
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!;
+    const next = text[i + 1];
+    if (quote) {
+      if (char === quote) quote = "";
+      else if (quote === '"' && char === "\\" && (next === '"' || next === "\\")) { word += next; i += 1; }
+      else word += char;
+    } else if (char === '"' || char === "'") { quote = char; quoted = true; word ??= ""; }
+    // A Windows path keeps its backslashes; a line that goes on loses its last one.
+    else if (char === "\\" && next !== undefined && /[\s"'\\]/.test(next)) {
+      i += 1;
+      if (next === "\n" || next === "\r") end();
+      else word = (word ?? "") + next;
+    } else if (/\s/.test(char)) end();
+    else word = (word ?? "") + char;
   }
+  if (quote) return { words, error: mcpText("error.quoteOpen") };
+  end();
+  if (operator) return { words, error: mcpText("error.commandNotBare") };
+  if (!argsInBounds(words)) return { words, error: mcpText("error.argsNotBounded") };
+  return { words };
 }
 
-export function formatArgsJson(args: string[]): string {
-  return args.length ? JSON.stringify(args) : "";
+export const formatCommandLine = (words: readonly string[]): string =>
+  words.map((word) => /^[^\s"'\\]+$/.test(word) && !SHELL_WORDS.has(word) ? word : `"${word.replace(/["\\]/g, "\\$&")}"`).join(" ");
+
+/** What a pasted text is, whichever field it landed in. */
+export function pastedKind(text: string): "http" | "stdio" | "import" | undefined {
+  const value = text.trim();
+  if (value.startsWith("{")) return "import";
+  if (/^https?:\/\/\S+$/i.test(value)) return "http";
+  return /^(npx|uvx|bunx|docker|podman|python3?|node|deno|uv|pnpm|bun)\s/.test(value) ? "stdio" : undefined;
+}
+
+const plainName = (value: string): string => value
+  .replace(/^(mcp-server|server|mcp)[-_.]/i, "").replace(/[-_.](mcp-server|server|mcp)$/i, "")
+  .replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^[^A-Za-z0-9]+|[-_.]+$/g, "").slice(0, 40);
+const GENERIC = /^(mcp|server|mcp-server|mcp_server|index|main|src|dist|build)$/i;
+
+/** A short name for what was typed, so most people never think of one. */
+export function suggestMcpName(typed: { url?: string; words?: readonly string[] }, taken: ReadonlySet<string> = new Set()): string {
+  let name = "";
+  if (typed.url !== undefined) {
+    try {
+      const host = new URL(typed.url.trim()).hostname;
+      const labels = /^[\d.]+$|:|^localhost$/.test(host) ? ["local"] : host.split(".");
+      const top = labels.length > 2 && /^(co|com|org|net|gov|ac)$/.test(labels.at(-2)!) ? 3 : 2;
+      name = plainName(labels.at(-Math.min(top, labels.length)) ?? "");
+    } catch { /* not an address yet */ }
+  } else if (typed.words) {
+    const words = typed.words.slice(1);
+    const module = words.indexOf("-m");
+    const main = module >= 0 ? words[module + 1]?.split(".")[0]
+      : words.find((word) => !word.startsWith("-") && !/^(run|exec|dlx|x|tool|start)$/.test(word)) ?? typed.words[0];
+    // The package or file, or what holds it when that says only "index" or "mcp".
+    const parts = (main ?? "").split(/[/\\]/)
+      .map((part) => part.replace(/(?!^)[@:].*$/, "").replace(/\.(?:[cm]?[jt]s|py|exe)$/i, "")).filter(Boolean);
+    name = plainName(parts.findLast((part) => !GENERIC.test(part)) ?? parts.at(-1) ?? "");
+  }
+  if (!name || name === RESERVED_MCP_NAME) return "";
+  for (let i = 1; ; i += 1) {
+    const free = i === 1 ? name : `${name}-${i}`;
+    if (!taken.has(free)) return free;
+  }
 }
 
 export function secretKeys(transport: McpTransport): string[] {
@@ -121,10 +188,17 @@ export function secretKeys(transport: McpTransport): string[] {
 }
 
 export function describeTransport(transport: McpTransport): string {
-  return transport.kind === "stdio"
-    ? [transport.command, ...transport.args].join(" ").trim()
-    : transport.url;
+  return transport.kind === "stdio" ? formatCommandLine([transport.command, ...transport.args]) : transport.url;
 }
+
+/** The same for a list line: a web address without its scheme. */
+export const shortTransport = (transport: McpTransport): string =>
+  describeTransport(transport).replace(/^https?:\/\//, "").replace(/\/$/, "");
+
+const hostOf = (transport: McpTransport): string => {
+  if (transport.kind !== "http") return "";
+  try { return new URL(transport.url).host; } catch { return transport.url; }
+};
 
 function parseOne(name: string, raw: unknown): McpImportEntry | string {
   if (!isRecord(raw)) return mcpText("import.entryNotObject", { name });
@@ -169,7 +243,7 @@ function parseOne(name: string, raw: unknown): McpImportEntry | string {
   }
   const commandError = validateStdioCommand(command);
   if (commandError) return mcpText("import.prefixed", { name, message: commandError });
-  if (parseArgsJson(JSON.stringify(args)).error) return mcpText("import.argsNotBounded", { name });
+  if (!argsInBounds(args)) return mcpText("import.argsNotBounded", { name });
   const env = { ...stringMap(raw.env), ...stringMap(raw.environment) };
   const envKeys = Object.keys(env);
   return {
@@ -254,30 +328,74 @@ export function toImportRequestBody(entries: readonly McpImportEntry[]): { serve
   };
 }
 
-type InspectionStatus = "disabled" | "unchecked" | "checked" | "failed";
+/** The one step that helps, when a person has to take it. */
+type McpNeed = "sign-in" | "key" | "check";
 
-export function inspectionStatus(input: {
-  enabled: boolean;
-  status: McpStatus;
-  inspection?: McpInspectionDto;
-}): InspectionStatus {
-  if (!input.enabled || input.status === "disabled") return "disabled";
-  if (!input.inspection || input.inspection.checkedAt === 0) return "unchecked";
-  if (input.inspection.ok) return "checked";
-  return "failed";
+export interface McpServerState {
+  tone: "quiet" | "ok" | "ask" | "fault";
+  /** One line for the list. */
+  label: string;
+  /** What it means and what helps, for the server's own page. */
+  help?: string;
+  need?: McpNeed;
 }
 
-export function inspectionStatusLabel(input: {
-  enabled: boolean;
-  status: McpStatus;
-  inspection?: McpInspectionDto;
-}): string {
-  return mcpText(`status.${inspectionStatus(input)}`);
+const FAULTS: readonly McpFailureReason[] = ["timeout", "unreachable", "address", "command", "stopped", "remote", "server"];
+
+/** How one server is doing. Never "connected" from a check that did not run. */
+export function serverState(
+  server: Pick<McpInstallationDto, "enabled" | "status" | "transport" | "inspection" | "signIn">,
+  checking = false,
+): McpServerState {
+  const { transport, inspection, signIn } = server;
+  const values = { host: hostOf(transport), command: transport.kind === "stdio" ? transport.command : "" };
+  if (!server.enabled || server.status === "disabled") return { tone: "quiet", label: mcpText("state.off") };
+  if (checking) return { tone: "quiet", label: mcpText("state.checking") };
+  if (signIn?.state === "renew") return { tone: "ask", label: mcpText("state.renew"), help: mcpText("why.renew", values), need: "sign-in" };
+  if (!inspection?.checkedAt) return { tone: "quiet", label: mcpText("state.unchecked"), need: "check" };
+  if (inspection.ok) {
+    return signIn?.state === "wider"
+      ? { tone: "ask", label: mcpText("state.wider"), help: mcpText("why.wider", values), need: "sign-in" }
+      : { tone: "ok", label: mcpText("tools.count", { count: inspection.tools.length }) };
+  }
+  const { reason } = inspection;
+  if (reason === "sign-in") return { tone: "ask", label: mcpText("state.signIn"), help: mcpText("why.signIn", values), need: "sign-in" };
+  if (reason === "key") return { tone: "ask", label: mcpText("state.key"), help: mcpText("why.key", values), need: "key" };
+  if (!reason || !FAULTS.includes(reason)) return { tone: "fault", label: mcpText("state.failed"), help: inspection.message, need: "check" };
+  // A program and a web address fail the same way for different causes.
+  const local = transport.kind === "stdio" && (reason === "timeout" || reason === "address");
+  return {
+    tone: "fault",
+    label: mcpText(`state.${reason}`),
+    help: mcpText(`why.${reason}${local ? "Local" : ""}`, values),
+    ...(reason === "remote" ? {} : { need: "check" as const }),
+  };
 }
 
-export function formatCheckedAt(checkedAt: number): string | undefined {
-  if (!checkedAt) return undefined;
-  return new Date(checkedAt).toLocaleString(getLocale());
+export interface McpToolParameter { name: string; type: string; required: boolean; description?: string }
+
+/** A tool's inputs as a flat list; what it cannot say stays in the schema. */
+export function toolParameters(schema: unknown): McpToolParameter[] {
+  if (!isRecord(schema) || !isRecord(schema.properties)) return [];
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  return Object.entries(schema.properties).slice(0, 100).map(([name, raw]) => {
+    const property = isRecord(raw) ? raw : {};
+    const types = Array.isArray(property.type) ? property.type : [property.type];
+    const values = Array.isArray(property.enum) ? property.enum.filter((item) => typeof item === "string" || typeof item === "number") : [];
+    return {
+      name,
+      type: values.length ? values.slice(0, 12).join(" | ") : types.filter((item) => typeof item === "string").join(" | "),
+      required: required.includes(name),
+      ...(typeof property.description === "string" && property.description ? { description: property.description } : {}),
+    };
+  });
+}
+
+/** When something happened: the hour today, the day before that. */
+export function formatCheckedAt(at: number, now = Date.now()): string | undefined {
+  if (!at) return undefined;
+  const today = new Date(at).toDateString() === new Date(now).toDateString();
+  return formatDate(at, today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function filterTools(tools: readonly McpToolDto[], query: string): McpToolDto[] {

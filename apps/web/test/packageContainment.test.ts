@@ -122,6 +122,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "desktopBridge.ts",
   "diff.ts",
   "dnd.ts",
+  // A service's page whose address the server prepares after the click: phone
+  // browsers, the phone app and the desktop app each open it their own way.
+  "externalPage.ts",
   "format.ts",
   // Host mirror of the account's owner-set guardrails (Protected mode); any
   // feature with a refused control consults it instead of guessing.

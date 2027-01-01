@@ -217,6 +217,14 @@ export default function IntegrationsView({ ui, projectId, locale, resource, reso
   }, [load.state]);
 
   const payload = load.state === "ready" ? load.payload : null;
+  // Somebody may come back from signing in: that happens outside this window.
+  const waiting = payload?.installed.some((row) => row.needsSignIn) ?? false;
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => setAttempt((value) => value + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [waiting]);
   const entries = payload?.entries ?? [];
   const installedById = useMemo(() => {
     const map = new Map<string, InstalledIntegration>();
@@ -540,6 +548,13 @@ function Tags({ entry, s }: { entry: IntegrationManifest; s: CatalogStrings }) {
   );
 }
 
+/** How a connected service is doing. Green means its tools work, so one that
+ *  still waits for a sign-in says that instead. */
+function connection(installed: InstalledIntegration, s: CatalogStrings): { text: string; works: boolean } {
+  if (!installed.enabled) return { text: s.installedOff, works: false };
+  return installed.needsSignIn ? { text: s.installedSignIn, works: false } : { text: s.installed, works: true };
+}
+
 /** A directory row: mark, name, one line of what it gives the agent, and
  *  whether it is connected. */
 function Row({ entry, active, installed, s, onSelect }: {
@@ -549,6 +564,7 @@ function Row({ entry, active, installed, s, onSelect }: {
   s: CatalogStrings;
   onSelect: (id: string) => void;
 }) {
+  const state = installed ? connection(installed, s) : null;
   return (
     <button type="button" id={`icat-opt-${entry.id}`} className="icat-row" role="option" aria-selected={active} onClick={() => onSelect(entry.id)}>
       <Mark entry={entry} size="row" />
@@ -556,11 +572,7 @@ function Row({ entry, active, installed, s, onSelect }: {
         <span className="icat-row-name">{entry.name}<Tags entry={entry} s={s} /></span>
         <span className="icat-row-summary ui-meta">{entry.summary}</span>
       </span>
-      {installed ? (
-        <span className="icat-row-state ui-meta" data-on={installed.enabled ? "true" : undefined}>
-          {installed.enabled ? s.installed : s.installedOff}
-        </span>
-      ) : null}
+      {state ? <span className="icat-row-state ui-meta" data-on={state.works ? "true" : undefined}>{state.text}</span> : null}
     </button>
   );
 }
@@ -617,6 +629,8 @@ function Detail(props: {
   const registration = entry.evidence.probe.registration;
   const connect = action?.kind === "connect" ? action : null;
   const disconnect = action?.kind === "disconnect" ? action : null;
+  const signInLeft = Boolean(disconnect?.enabled && installed?.needsSignIn);
+  const state = installed ? connection(installed, s) : null;
   const tokenMissing = Boolean(connect?.needsToken && token.trim().length === 0);
   const connectDisabled = busy !== null || !connect || tokenMissing;
   const titleId = useId();
@@ -627,7 +641,7 @@ function Detail(props: {
         <Mark entry={entry} size="detail" />
         <div className="icat-detail-title">
           <h2 id={titleId}>{entry.name}<Tags entry={entry} s={s} />
-            {installed ? <span className="icat-tag" data-on={installed.enabled ? "true" : undefined}>{installed.enabled ? s.installed : s.installedOff}</span> : null}
+            {state ? <span className="icat-tag" data-on={state.works ? "true" : undefined}>{state.text}</span> : null}
           </h2>
           <p className="icat-detail-summary">{entry.summary}</p>
           <p className="icat-meta ui-meta">{fill(s.publishedBy, { publisher: entry.publisher })} · {entry.verified ? s.detailVerified : s.detailThirdParty}</p>
@@ -673,6 +687,7 @@ function Detail(props: {
           </p>
         ) : null}
         {disconnect && !disconnect.enabled ? <p className="icat-note ui-meta">{s.installedOffNote}</p> : null}
+        {signInLeft ? <p className="icat-note ui-meta">{fill(s.signInLeft, { name: entry.name })}</p> : null}
 
         <div className="icat-actions" aria-live="polite">
           {connect ? (
@@ -696,7 +711,7 @@ function Detail(props: {
           ) : null}
           {disconnect?.catalogManaged && !confirming ? (
             <>
-              {!disconnect.enabled && onOpenMcpSettings ? <Button variant="ghost" onClick={onOpenMcpSettings}>{s.manageInSettings}</Button> : null}
+              {(signInLeft || !disconnect.enabled) && onOpenMcpSettings ? <Button variant={signInLeft ? "primary" : "ghost"} onClick={onOpenMcpSettings}>{s.manageInSettings}</Button> : null}
               <Button variant="danger" busy={busy === "uninstall"} disabled={busy !== null} onClick={props.onUninstall}>
                 {busy === "uninstall" ? s.uninstalling : s.uninstall}
               </Button>

@@ -11,6 +11,10 @@
 // their owner and attach only to that person's private chats: native MCP
 // tools live in the harness process, which cannot gate them per turn, so a
 // chat anyone else can open never gets them.
+//
+// Access somebody signed in for (`mcpSignIn.ts`) is kept beside those secrets
+// (`mcp-oauth.json`, or the person's vault). Polyth's own checks and calls use
+// it directly; a harness gets the relay's address instead (`mcpRelay.ts`).
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -21,9 +25,16 @@ import type {
   DeploymentProfile, JsonObject, McpStatus, McpTombstone, McpTransport, SpaceContext,
 } from "@polyth/contracts";
 import type {
-  McpAccessDto, McpInspectionDto, McpInstallationDto, McpSessionScope, McpToolCallResult,
+  McpAccessDto, McpFailureReason, McpInspectionDto, McpInstallationDto, McpSessionScope, McpSignInFlowDto, McpSignInStartDto,
+  McpToolCallResult,
 } from "@polyth/contracts/capability-installations";
-import { callMcpTool, inspectMcpServer } from "./mcpProbe.ts";
+import { inspectOutboundHttpUrl } from "@polyth/outbound";
+import { signInError, signInErrorCode } from "./mcpOauth.ts";
+import { callMcpTool, headerSecrets, inspectMcpServer } from "./mcpProbe.ts";
+import type { McpRelay, McpRelayClaims, McpRelayTarget } from "./mcpRelay.ts";
+import {
+  createMcpSignIn, grantIn, signInDocument, type McpCallbackResult, type McpGrant, type SignInStore,
+} from "./mcpSignIn.ts";
 import { isSystemContext } from "./sessionPeople.ts";
 
 /** Package id of person-owned MCP data in `host.people`. */
@@ -68,6 +79,15 @@ interface McpPatchInput {
   enabled?: boolean;
 }
 
+export interface McpSignInInput {
+  /** The language of the page the browser comes back to. */
+  locale?: string;
+  /** Where the person's browser shows Polyth, when that is a better way back. */
+  origin?: string;
+  /** An app the person made with the service, when Polyth cannot register itself. */
+  client?: { id: string; secret?: string };
+}
+
 export interface McpConfigService {
   /** What the caller may change here. */
   access(space: SpaceContext): McpAccessDto;
@@ -97,6 +117,19 @@ export interface McpConfigService {
   testPersonal(space: SpaceContext, id: string): Promise<McpInspectionDto>;
   /** Does this person keep an enabled personal server? */
   hasPersonalServers(userId: string): boolean;
+  /** Start signing in to a server; who may change the server may do this. */
+  signIn(space: SpaceContext, id: string, input: McpSignInInput, projectId?: string): Promise<McpSignInStartDto>;
+  signInPersonal(space: SpaceContext, id: string, input: McpSignInInput): Promise<McpSignInStartDto>;
+  /** One's own attempts only. */
+  signInStatus(space: SpaceContext, flowId: string): McpSignInFlowDto;
+  finishSignIn(space: SpaceContext, flowId: string, address: string): Promise<McpSignInFlowDto>;
+  cancelSignIn(space: SpaceContext, flowId: string): void;
+  signOut(space: SpaceContext, id: string, projectId?: string): Promise<McpInstallationDto>;
+  signOutPersonal(space: SpaceContext, id: string): Promise<McpInstallationDto>;
+  /** A browser came back from the service. `viewer`: the account signed in there. */
+  signInCallback(viewer: string | undefined, search: string, confirmed: boolean): Promise<McpCallbackResult>;
+  /** Is what a relay bearer stands for still allowed, and where does it go? */
+  relayTarget(space: SpaceContext, claims: McpRelayClaims): Promise<McpRelayTarget>;
 }
 
 const MCP_OWNED_ENTRY_FIELDS = new Set(["type", "command", "environment", "enabled", "url", "headers"]);
@@ -186,6 +219,13 @@ const retainReferencedSecrets = (
     Object.prototype.hasOwnProperty.call(secrets, key) ? [[key, secrets[key]!]] : []),
 );
 
+const sameAddress = (left: McpTransport, right: McpTransport): boolean =>
+  left.kind === "http" && right.kind === "http" && left.url === right.url;
+
+/** A configured access key decides how the server is reached; no sign-in then. */
+const usesKey = (transport: McpTransport, secrets: Record<string, string>): boolean => transport.kind === "http"
+  && transport.headersSecretRefs.some((name) => name.toLowerCase() === "authorization" && !!secrets[name]);
+
 /** What a member who cannot manage a Space server sees of its transport:
  * the executable and the URL origin, never arguments, paths or queries
  * (where tokens often hide). Secret names stay; their values never leave. */
@@ -245,6 +285,12 @@ export function createMcpConfigService(opts: {
   people?: () => PeopleHost | undefined;
   /** The person a chat is private to (`privateSessionOwner`); absent → never. */
   privateOwner?: (spaceId: string, sessionId: string) => string | undefined;
+  /** This server's origin as a person's browser reaches it; absent → no signing in. */
+  signInOrigin?: (requested?: string) => string;
+  /** A context's standing now, for a sign-in that ends minutes after it began. Throws when it is gone. */
+  liveSpace?: (space: SpaceContext) => SpaceContext;
+  /** How harnesses reach a signed-in server; absent → they get its plain address. */
+  relay?: () => Pick<McpRelay, "transport"> | undefined;
 }): McpConfigService {
   mkdirSync(opts.dataDir, { recursive: true });
   const cache = new Map<string, SpaceMcpState>();
@@ -314,17 +360,68 @@ export function createMcpConfigService(opts: {
     cache.set(space.spaceId, state);
   };
   const inspectionKey = (projectId?: string): string => projectId ?? "__space__";
-  const inspectionFor = (s: StoredServer, projectId?: string): McpInspectionDto | undefined => {
-    const cached = s.inspections?.[inspectionKey(projectId)];
-    return cached?.revision === s.revision ? structuredClone(cached.result) : undefined;
+
+  // ---- signing in ------------------------------------------------------------
+  /** The access one row uses, and the store and row that hold it. */
+  interface SignedIn { store: SignInStore; serverId: string; url: string; grant: McpGrant; inherited: boolean }
+  const signIns = createMcpSignIn();
+  const spaceSignIns = (space: SpaceContext): SignInStore => {
+    const file = createSpaceStorage(space.storageDir).path("mcp-oauth.json");
+    return {
+      key: `space:${space.spaceId}`,
+      read: () => signInDocument(loadJson<unknown>(file, {})),
+      write: (document) => atomicWriteSync(file, JSON.stringify(document), 0o600),
+    };
   };
-  const toDto = (s: StoredServer, projectId?: string, view: { owner?: "space" | "person"; manage?: boolean } = {}): McpInstallationDto => {
+  /** A project's copy of a Space server (same name, same address) shares the
+   *  Space's access until it has its own: two copies of one renewable access
+   *  would end each other. */
+  const spaceSignIn = (space: SpaceContext, state: SpaceMcpState, row: StoredServer): SignedIn | undefined => {
+    if (row.transport.kind !== "http" || usesKey(row.transport, state.secrets[row.id] ?? {})) return undefined;
+    const store = spaceSignIns(space);
+    const document = store.read();
+    const url = row.transport.url;
+    const own = grantIn(document, row.id, url);
+    if (own) return { store, serverId: row.id, url, grant: own, inherited: false };
+    const shared = row.projectId === undefined ? undefined
+      : state.servers.find((s) => s.projectId === undefined && s.name === row.name && !usesKey(s.transport, state.secrets[s.id] ?? {}));
+    const grant = shared && grantIn(document, shared.id, url);
+    return grant ? { store, serverId: shared.id, url, grant, inherited: true } : undefined;
+  };
+  const access = (signedIn: SignedIn, rejected?: string): Promise<string | undefined> =>
+    signIns.access(signedIn.store, signedIn.serverId, signedIn.url, rejected);
+
+  /** What the last check printed. Kept in memory only: a command may say more
+   *  about its environment there than belongs in the configuration file. */
+  const outputs = new Map<string, string>();
+  const outputKey = (s: StoredServer, projectId?: string): string => `${s.id}\n${s.revision}\n${inspectionKey(projectId)}`;
+  const keepOutput = (s: StoredServer, projectId: string | undefined, { output, ...result }: McpInspectionDto): McpInspectionDto => {
+    const key = outputKey(s, projectId);
+    outputs.delete(key);
+    if (output) outputs.set(key, output);
+    if (outputs.size > 200) outputs.delete(outputs.keys().next().value!);
+    return result;
+  };
+
+  const inspectionFor = (s: StoredServer, projectId?: string, signedIn?: SignedIn): McpInspectionDto | undefined => {
+    const cached = s.inspections?.[inspectionKey(projectId)]
+      // A remote server answers a project the way it answers the Space.
+      ?? (s.transport.kind === "http" && projectId !== undefined ? s.inspections?.[inspectionKey()] : undefined);
+    // What a check said before the sign-in no longer describes the server.
+    return cached?.revision === s.revision && !(signedIn && cached.result.checkedAt < signedIn.grant.signedInAt && !cached.result.ok)
+      ? structuredClone(cached.result) : undefined;
+  };
+  const toDto = (s: StoredServer, projectId?: string, view: { owner?: "space" | "person"; manage?: boolean; signedIn?: SignedIn | undefined } = {}): McpInstallationDto => {
     const owner = view.owner ?? "space";
     const manage = view.manage ?? true;
-    const inspection = inspectionFor(s, projectId);
+    const { signedIn } = view;
+    const inspection = inspectionFor(s, projectId, signedIn);
+    const output = manage && inspection?.ok === false ? outputs.get(outputKey(s, projectId)) : undefined;
+    if (inspection && output) inspection.output = output;
+    const over = signedIn?.grant.state === "renew";
     return {
       id: s.id, name: s.name, transport: manage ? structuredClone(s.transport) : redactTransport(s.transport),
-      enabled: s.enabled, status: !s.enabled ? "disabled" : inspection?.ok ? "connected" : inspection ? "error" : "starting", revision: s.revision,
+      enabled: s.enabled, status: !s.enabled ? "disabled" : over ? "error" : inspection?.ok ? "connected" : inspection ? "error" : "starting", revision: s.revision,
       scope: owner === "person" ? "person" : s.projectId === undefined ? "space" : "project",
       owner,
       canManage: manage,
@@ -332,11 +429,16 @@ export function createMcpConfigService(opts: {
       ...(s.projectId !== undefined ? { projectId: s.projectId } : {}),
       ...(inspection ? { inspection } : {}),
       ...(inspection?.ok === false ? { lastError: inspection.message } : {}),
+      ...(signedIn ? { signIn: {
+        state: over ? "renew" as const : signedIn.grant.wantScope ? "wider" as const : "active" as const,
+        signedInAt: signedIn.grant.signedInAt,
+        ...(signedIn.inherited ? { inherited: true } : {}),
+      } } : {}),
     };
   };
   const canManageSpace = (space: SpaceContext): boolean => roleAtLeast(space.role, "admin");
-  const spaceDto = (space: SpaceContext, s: StoredServer, projectId?: string): McpInstallationDto =>
-    toDto(s, projectId, { owner: "space", manage: canManageSpace(space) });
+  const spaceDto = (space: SpaceContext, s: StoredServer, projectId?: string, state = load(space)): McpInstallationDto =>
+    toDto(s, projectId, { owner: "space", manage: canManageSpace(space), signedIn: spaceSignIn(space, state, s) });
   const effective = (state: SpaceMcpState, projectId?: string): StoredServer[] => {
     const byName = new Map<string, StoredServer>();
     for (const row of state.servers) if (row.projectId === undefined) byName.set(row.name, row);
@@ -397,6 +499,60 @@ export function createMcpConfigService(opts: {
     return row;
   };
   const unchecked = (): McpInspectionDto => ({ ok: false, message: "Tools have not been checked", checkedAt: 0, tools: [] });
+  const disabled = (): McpInspectionDto => ({ ...unchecked(), message: "Enable this MCP server before checking its tools", reason: "off" });
+  const remoteOnly = (): McpInspectionDto => ({
+    ok: false, checkedAt: Date.now(), tools: [], message: "MCP tool inspection is currently available for local projects", reason: "remote",
+  });
+  const reasonOf = (error: unknown): McpFailureReason | undefined => (error as { reason?: McpFailureReason } | null)?.reason;
+  const needsPerson = (error: unknown): boolean =>
+    reasonOf(error) === "sign-in" || ["sign-in-required", "sign-in-client-rejected"].includes(signInErrorCode(error) ?? "");
+
+  /** One check, with the access somebody signed in for when there is any. */
+  const check = async (signedIn: SignedIn | undefined, input: Parameters<typeof inspectMcpServer>[0]): Promise<McpInspectionDto> => {
+    const inspect = (bearer?: string): Promise<McpInspectionDto> => (opts.inspect ?? inspectMcpServer)({ ...input, ...(bearer ? { bearer } : {}) });
+    if (!signedIn) {
+      const result = await inspect();
+      if (result.reason !== "sign-in" || input.transport.kind !== "http") return result;
+      // It refused a stranger. Does it offer a sign-in, or does it want a key?
+      const headers = headerSecrets(input.transport.headersSecretRefs, input.secrets);
+      return await signIns.offered({ url: input.transport.url, headers, policy: networkPolicy }) ? result : { ...result, reason: "key" };
+    }
+    try {
+      const bearer = await access(signedIn);
+      const result = await inspect(bearer);
+      if (result.reason !== "sign-in") return result;
+      const renewed = await inspect(await access(signedIn, bearer));
+      if (renewed.reason === "sign-in") signIns.refused(signedIn.store, signedIn.serverId, signedIn.url);
+      return renewed;
+    } catch (error) {
+      return {
+        ok: false, checkedAt: Date.now(), tools: [], message: error instanceof Error ? error.message : "The sign-in could not be renewed",
+        reason: needsPerson(error) ? "sign-in" : "unreachable",
+      };
+    }
+  };
+  /** One call. A server that refuses the access has not run it, so only then
+   *  is the same call sent again, once, with renewed access. */
+  const invoke = async (signedIn: SignedIn | undefined, name: string, input: Parameters<typeof callMcpTool>[0]): Promise<McpToolCallResult> => {
+    const run = (bearer?: string): Promise<McpToolCallResult> => (opts.invoke ?? callMcpTool)({ ...input, ...(bearer ? { bearer } : {}) });
+    try {
+      if (!signedIn) return await run();
+      const bearer = await access(signedIn);
+      try { return await run(bearer); }
+      catch (error) {
+        if (reasonOf(error) !== "sign-in") throw error;
+        const renewed = await access(signedIn, bearer);
+        try { return await run(renewed); }
+        catch (again) {
+          if (reasonOf(again) === "sign-in") signIns.refused(signedIn.store, signedIn.serverId, signedIn.url);
+          throw again;
+        }
+      }
+    } catch (error) {
+      if (!needsPerson(error)) throw error;
+      throw signInError("sign-in-required", `${name} needs a sign-in. Ask the person to open Settings → MCP in Polyth and sign in.`);
+    }
+  };
 
   // ---- person-owned servers ------------------------------------------------
   const personalInFlight = new Map<string, Promise<McpInspectionDto>>();
@@ -448,7 +604,28 @@ export function createMcpConfigService(opts: {
     if (!row) throw err("not-found", "mcp server not found");
     return row;
   };
-  const personalDto = (s: StoredServer, projectId?: string): McpInstallationDto => toDto(s, projectId, { owner: "person", manage: true });
+  const personSignIns = (owner: { people: PeopleHost; userId: string }): SignInStore => {
+    const vault = owner.people.vault(owner.userId, PERSONAL_MCP_PACKAGE);
+    return {
+      key: `person:${owner.userId}`,
+      read: () => {
+        const stored = vault.getOpaque("mcp:oauth");
+        try { return signInDocument(stored ? JSON.parse(stored) : {}); } catch { return signInDocument({}); }
+      },
+      write: (document) => {
+        if (Object.keys(document.grants).length || Object.keys(document.clients).length) vault.putOpaque("mcp:oauth", JSON.stringify(document));
+        else vault.deleteOpaque("mcp:oauth");
+      },
+    };
+  };
+  const personalSignIn = (owner: { people: PeopleHost; userId: string }, row: StoredServer): SignedIn | undefined => {
+    if (row.transport.kind !== "http" || usesKey(row.transport, personalSecrets(owner.people, owner.userId, row))) return undefined;
+    const store = personSignIns(owner);
+    const grant = grantIn(store.read(), row.id, row.transport.url);
+    return grant ? { store, serverId: row.id, url: row.transport.url, grant, inherited: false } : undefined;
+  };
+  const personalDto = (owner: { people: PeopleHost; userId: string }, s: StoredServer, projectId?: string): McpInstallationDto =>
+    toDto(s, projectId, { owner: "person", manage: true, signedIn: personalSignIn(owner, s) });
   /** The person whose servers this chat may carry: it is private to them and
    *  they are still a member. Undefined for any chat someone else can open. */
   const chatOwner = (spaceId: string, sessionId: string | undefined): { people: PeopleHost; userId: string } | undefined => {
@@ -495,22 +672,22 @@ export function createMcpConfigService(opts: {
     target: { projectId?: string; cwd?: string; remote?: boolean },
   ): Promise<McpInspectionDto> => {
     const row = structuredClone(requirePersonal(loadPersonal(owner.people, owner.userId), id));
-    if (!row.enabled) return { ...unchecked(), message: "Enable this MCP server before checking its tools" };
+    if (!row.enabled) return disabled();
     assertExecutableTransport(row);
     const key = JSON.stringify(["person", owner.userId, target.projectId ?? "", id]);
     const pending = personalInFlight.get(key);
     if (pending) return pending;
     const operation = (async () => {
       const result: McpInspectionDto = target.remote
-        ? { ok: false, checkedAt: Date.now(), tools: [], message: "MCP tool inspection is currently available for local projects" }
-        : warnFailedCheck("personal", row.id, await (opts.inspect ?? inspectMcpServer)({
+        ? remoteOnly()
+        : warnFailedCheck("personal", row.id, await check(personalSignIn(owner, row), {
           transport: row.transport, secrets: personalSecrets(owner.people, owner.userId, row), cwd: target.cwd, networkPolicy,
           authorityFile: personalStorage(owner.people, owner.userId).path(`runtime/mcp-probes/${target.projectId ?? "person"}/${row.id}.json`),
         }));
       const servers = structuredClone(loadPersonal(owner.people, owner.userId));
       const stored = requirePersonal(servers, id);
       if (stored.revision !== row.revision) throw err("conflict", "MCP configuration changed during the tool check; check the current version");
-      stored.inspections = { ...stored.inspections, [inspectionKey(target.projectId)]: { revision: row.revision, result: structuredClone(result) } };
+      stored.inspections = { ...stored.inspections, [inspectionKey(target.projectId)]: { revision: row.revision, result: structuredClone(keepOutput(stored, target.projectId, result)) } };
       persistPersonal(owner.people, owner.userId, servers);
       return result;
     })();
@@ -523,8 +700,56 @@ export function createMcpConfigService(opts: {
     if (Buffer.byteLength(JSON.stringify(input.arguments)) > 32 * 1024) throw err("invalid-input", "MCP tool arguments are too large");
     if (input.signal?.aborted) throw err("aborted", "MCP tool call was canceled before execution");
   };
-  const notifyChanged = async (space: SpaceContext): Promise<void> => {
-    try { await opts.onChanged?.(space); } catch { /* desired state remains committed */ }
+  const notifyChanged = async (space: SpaceContext, projectId?: string): Promise<void> => {
+    try { await opts.onChanged?.(space, projectId); } catch { /* desired state remains committed */ }
+  };
+  const signInOwner = (space: SpaceContext): { spaceId: string; userId: string } => {
+    if (!space.userId || isSystemContext(space)) throw err("forbidden", "Only a person can sign in to an MCP server");
+    return { spaceId: space.spaceId, userId: space.userId };
+  };
+  const beginSignIn = (
+    space: SpaceContext, row: StoredServer, secrets: Record<string, string>, store: SignInStore, input: McpSignInInput,
+    save: (live: SpaceContext, grant: McpGrant) => void,
+  ): Promise<McpSignInStartDto> => {
+    const owner = signInOwner(space);
+    if (!opts.signInOrigin) throw err("unsupported", "Signing in to MCP servers is unavailable here");
+    if (row.transport.kind !== "http") throw err("invalid-input", "Only a server with a web address has a sign-in");
+    if (usesKey(row.transport, secrets)) throw err("conflict", "This server already uses an access key. Remove it before signing in.");
+    return signIns.begin({
+      store, owner, serverId: row.id, server: row.name, url: row.transport.url,
+      headers: headerSecrets(row.transport.headersSecretRefs, secrets), policy: networkPolicy,
+      origin: opts.signInOrigin(input.origin), locale: input.locale ?? "en",
+      ...(input.client ? { client: input.client } : {}),
+      async save(grant) {
+        // Minutes have passed: the person may have lost their place here, and
+        // the server may be gone or point elsewhere.
+        const live = opts.liveSpace?.(space) ?? space;
+        save(live, grant);
+        // Running chats pick the new access up without the browser waiting.
+        void notifyChanged(live, row.projectId);
+      },
+    });
+  };
+  const moved = (): Error => signInError("sign-in-failed", "The server changed while you were signing in. Start again.");
+  const renewed = (row: StoredServer): void => {
+    row.revision += 1;
+    delete row.inspections;
+    row.status = row.enabled ? "starting" : "disabled";
+    delete row.lastError;
+  };
+  /** A harness gets the relay's address; what it says about itself stays the
+   *  same while the sign-in lives, so a renewal never restarts a runtime. */
+  const relayed = (
+    space: SpaceContext, row: StoredServer, signedIn: SignedIn | undefined, projectId: string | undefined, person?: { userId: string; sessionId: string },
+  ): { transport: McpTransport; secrets: Record<string, string> } | undefined => {
+    const through = signedIn && opts.relay?.()?.transport({
+      spaceId: space.spaceId, serverId: row.id, grantId: signedIn.grant.id,
+      ...(projectId !== undefined ? { projectId } : {}), ...(person ?? {}),
+    });
+    return through && {
+      transport: { kind: "http", url: through.url, headersSecretRefs: ["Authorization"] },
+      secrets: { Authorization: through.authorization },
+    };
   };
 
   return {
@@ -541,7 +766,7 @@ export function createMcpConfigService(opts: {
       const rows = shared.map((s) => spaceDto(space, s, projectId));
       const owner = actingOwner(space, session);
       if (!owner) return rows;
-      return [...rows, ...attachable(owner, new Set(shared.map((s) => s.name))).map((s) => personalDto(s, projectId))];
+      return [...rows, ...attachable(owner, new Set(shared.map((s) => s.name))).map((s) => personalDto(owner, s, projectId))];
     },
     projection(space, projectId, sessionId) {
       // Internal callers without a registry (standalone/test service consumers)
@@ -559,8 +784,18 @@ export function createMcpConfigService(opts: {
       ]));
       for (const row of personal) secrets.set(row.id, personalSecrets(owner!.people, owner!.userId, row));
       const strip = ({ status: _status, lastError: _lastError, inspections: _inspections, ...row }: StoredServer): McpProjectorServer => structuredClone(row);
+      const project = (row: StoredServer, through: ReturnType<typeof relayed>): McpProjectorServer => {
+        if (through) secrets.set(row.id, through.secrets);
+        return through ? { ...strip(row), transport: through.transport } : strip(row);
+      };
       return {
-        servers: [...rows.map(strip), ...personal.map((row) => ({ ...strip(row), ownerUserId: owner!.userId }))],
+        servers: [
+          ...rows.map((row) => project(row, relayed(space, row, spaceSignIn(space, state, row), projectId))),
+          ...personal.map((row) => ({
+            ...project(row, relayed(space, row, personalSignIn(owner!, row), projectId, { userId: owner!.userId, sessionId: sessionId! })),
+            ownerUserId: owner!.userId,
+          })),
+        ],
         retiredNames: tombstones.map((t) => t.name),
         tombstones: tombstones.map((t) => ({ ...t })),
         secretsFor: (id) => ({ ...secrets.get(id) }),
@@ -587,7 +822,7 @@ export function createMcpConfigService(opts: {
         next.servers.push(row);
         const secrets = retainReferencedSecrets(row.transport, input.secrets ?? {});
         if (Object.keys(secrets).length) next.secrets[row.id] = secrets;
-        return toDto(row, projectId);
+        return spaceDto(space, row, projectId, next);
       };
       if (input.origin === "backend-import") {
         const next = structuredClone(state);
@@ -622,11 +857,10 @@ export function createMcpConfigService(opts: {
         });
         if (Object.keys(secrets).length) next.secrets[id] = secrets;
         else delete next.secrets[id];
-        current.revision += 1;
-        delete current.inspections;
-        current.status = current.enabled ? "starting" : "disabled";
-        delete current.lastError;
-        return toDto(current, projectId);
+        renewed(current);
+        // Access given for another address, or replaced by a key, is over.
+        if (!sameAddress(row.transport, current.transport) || usesKey(current.transport, secrets)) signIns.forget(spaceSignIns(space), [id]);
+        return spaceDto(space, current, projectId, next);
       });
     },
     async remove(space, id, projectId) {
@@ -637,6 +871,7 @@ export function createMcpConfigService(opts: {
         retire(next, requireRow(next, id, projectId));
         next.servers = next.servers.filter((s) => s.id !== id);
         delete next.secrets[id];
+        signIns.forget(spaceSignIns(space), [id]);
         return true;
       });
     },
@@ -666,7 +901,7 @@ export function createMcpConfigService(opts: {
           next.tombstones = next.tombstones.filter((t) => t.name !== row.name || !sameScope(t, projectId));
           if (Object.keys(secrets).length) next.secrets[row.id] = secrets;
         }
-        return rows.map(({ row }) => toDto(row, projectId));
+        return rows.map(({ row }) => spaceDto(space, row, projectId, next));
       });
     },
     async override(space, id, projectId, enabled) {
@@ -702,7 +937,7 @@ export function createMcpConfigService(opts: {
           const live = findForSession(space, id, projectId, session);
           if (live.owner?.userId !== owner.userId || live.row.revision !== row.revision) throw err("conflict", "MCP configuration changed before execution");
           if (input.signal?.aborted) throw err("aborted", "MCP tool call was canceled before execution");
-          return await (opts.invoke ?? callMcpTool)({
+          return await invoke(personalSignIn(owner, row), row.name, {
             transport: row.transport, secrets: personalSecrets(owner.people, owner.userId, row), cwd: input.cwd, networkPolicy,
             authorityFile: personalStorage(owner.people, owner.userId).path(`runtime/mcp-calls/${space.spaceId}/${projectId}/${input.sessionId}/${row.id}.json`),
             toolName: input.toolName, arguments: input.arguments, signal: input.signal,
@@ -726,8 +961,8 @@ export function createMcpConfigService(opts: {
         const secrets = retainReferencedSecrets(row.transport, load(space).secrets[row.id] ?? {});
         const storage = createSpaceStorage(space.storageDir);
         // A separate authority per admitted session avoids sharing MCP process
-        // state between concurrent conversations. No invocation is retried here.
-        return await (opts.invoke ?? callMcpTool)({
+        // state between concurrent conversations.
+        return await invoke(spaceSignIn(space, load(space), row), row.name, {
           transport: row.transport, secrets, cwd: input.cwd, networkPolicy,
           authorityFile: storage.path(`runtime/mcp-calls/${projectId}/${input.sessionId}/${row.id}.json`),
           toolName: input.toolName, arguments: input.arguments, signal: input.signal,
@@ -736,6 +971,7 @@ export function createMcpConfigService(opts: {
     },
     removeProject(space, projectId) {
       const next = structuredClone(load(space));
+      signIns.forget(spaceSignIns(space), next.servers.filter((row) => row.projectId === projectId).map((row) => row.id));
       for (const row of next.servers) if (row.projectId === projectId) delete next.secrets[row.id];
       next.servers = next.servers.filter((s) => s.projectId !== projectId);
       next.tombstones = next.tombstones.filter((t) => t.projectId !== projectId);
@@ -755,7 +991,7 @@ export function createMcpConfigService(opts: {
       }
       assertScope(space, projectId, true);
       const row = structuredClone(effectiveRow(space, id, projectId));
-      if (!row.enabled) return { ...unchecked(), message: "Enable this MCP server before checking its tools" };
+      if (!row.enabled) return disabled();
       assertExecutableTransport(row);
       const key = JSON.stringify([space.spaceId, projectId ?? "", id]);
       const pending = inFlight.get(key);
@@ -764,7 +1000,7 @@ export function createMcpConfigService(opts: {
         const project = projectId ? await processProject(space, projectId) : undefined;
         const secrets = retainReferencedSecrets(row.transport, load(space).secrets[row.id] ?? {});
         const storage = createSpaceStorage(space.storageDir);
-        const result = project?.remote ? { ok: false, checkedAt: Date.now(), tools: [], message: "MCP tool inspection is currently available for local projects" } : warnFailedCheck(projectId ? "project" : "space", row.id, await (opts.inspect ?? inspectMcpServer)({
+        const result = project?.remote ? remoteOnly() : warnFailedCheck(projectId ? "project" : "space", row.id, await check(spaceSignIn(space, load(space), row), {
           transport: row.transport, secrets, cwd: project?.path, networkPolicy,
           authorityFile: storage.path(`runtime/mcp-probes/${projectId ?? "space"}/${row.id}.json`),
         }));
@@ -773,7 +1009,7 @@ export function createMcpConfigService(opts: {
         if (current.revision !== row.revision) throw err("conflict", "MCP configuration changed during the tool check; check the current version");
         const next = structuredClone(load(space));
         const stored = next.servers.find((s) => s.id === id)!;
-        stored.inspections = { ...stored.inspections, [inspectionKey(projectId)]: { revision: row.revision, result: structuredClone(result) } };
+        stored.inspections = { ...stored.inspections, [inspectionKey(projectId)]: { revision: row.revision, result: structuredClone(keepOutput(stored, projectId, result)) } };
         persist(space, next);
         return result;
       })();
@@ -782,10 +1018,10 @@ export function createMcpConfigService(opts: {
       finally { if (inFlight.get(key) === operation) inFlight.delete(key); }
     },
     listPersonal(space) {
-      const { people, userId } = personOf(space);
-      return loadPersonal(people, userId)
+      const owner = personOf(space);
+      return loadPersonal(owner.people, owner.userId)
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((row) => personalDto(row));
+        .map((row) => personalDto(owner, row));
     },
     async createPersonal(space, input) {
       const { people, userId } = personOf(space, true);
@@ -804,7 +1040,7 @@ export function createMcpConfigService(opts: {
       servers.push(row);
       persistPersonal(people, userId, servers);
       await notifyChanged(space);
-      return personalDto(row);
+      return personalDto({ people, userId }, row);
     },
     async updatePersonal(space, id, patch, expectedRevision) {
       const { people, userId } = personOf(space, true);
@@ -817,21 +1053,21 @@ export function createMcpConfigService(opts: {
       const transport = patch.transport ?? current.transport;
       validateSecrets(transport, patch.secrets);
       if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") throw err("invalid-input", "enabled must be a boolean");
+      const before = current.transport;
       current.name = name;
       current.transport = structuredClone(transport);
       if (patch.enabled !== undefined) current.enabled = patch.enabled;
       // Stored values the new transport still names survive; the rest go.
-      writePersonalSecrets(people, userId, id, retainReferencedSecrets(transport, {
+      const secrets = retainReferencedSecrets(transport, {
         ...personalSecrets(people, userId, current),
         ...(patch.secrets ?? {}),
-      }));
-      current.revision += 1;
-      delete current.inspections;
-      current.status = current.enabled ? "starting" : "disabled";
-      delete current.lastError;
+      });
+      writePersonalSecrets(people, userId, id, secrets);
+      if (!sameAddress(before, transport) || usesKey(transport, secrets)) signIns.forget(personSignIns({ people, userId }), [id]);
+      renewed(current);
       persistPersonal(people, userId, servers);
       await notifyChanged(space);
-      return personalDto(current);
+      return personalDto({ people, userId }, current);
     },
     async removePersonal(space, id) {
       const { people, userId } = personOf(space, true);
@@ -839,6 +1075,7 @@ export function createMcpConfigService(opts: {
       if (!servers.some((s) => s.id === id)) return false;
       persistPersonal(people, userId, servers.filter((s) => s.id !== id));
       writePersonalSecrets(people, userId, id, {});
+      signIns.forget(personSignIns({ people, userId }), [id]);
       await notifyChanged(space);
       return true;
     },
@@ -855,6 +1092,97 @@ export function createMcpConfigService(opts: {
       if (!people) return false;
       try { return loadPersonal(people, userId).some((row) => row.enabled); }
       catch { return false; }
+    },
+    async signIn(space, id, input, projectId) {
+      assertScope(space, projectId, true);
+      const state = load(space);
+      const row = structuredClone(requireRow(state, id, projectId));
+      const store = spaceSignIns(space);
+      return beginSignIn(space, row, state.secrets[id] ?? {}, store, input, (live, grant) => {
+        assertScope(live, projectId, true);
+        const next = structuredClone(load(live));
+        const current = next.servers.find((s) => s.id === id && sameScope(s, projectId));
+        if (!current || !sameAddress(current.transport, row.transport) || usesKey(current.transport, next.secrets[id] ?? {})) throw moved();
+        const document = store.read();
+        document.grants[id] = grant;
+        store.write(document);
+        renewed(current);
+        persist(live, next);
+      });
+    },
+    async signInPersonal(space, id, input) {
+      const owner = personOf(space, true);
+      const row = structuredClone(requirePersonal(loadPersonal(owner.people, owner.userId), id));
+      const store = personSignIns(owner);
+      return beginSignIn(space, row, personalSecrets(owner.people, owner.userId, row), store, input, (live, grant) => {
+        personOf(live, true);
+        const servers = structuredClone(loadPersonal(owner.people, owner.userId));
+        const current = servers.find((s) => s.id === id);
+        if (!current || !sameAddress(current.transport, row.transport)
+          || usesKey(current.transport, personalSecrets(owner.people, owner.userId, current))) throw moved();
+        const document = store.read();
+        document.grants[id] = grant;
+        store.write(document);
+        renewed(current);
+        persistPersonal(owner.people, owner.userId, servers);
+      });
+    },
+    signInStatus: (space, flowId) => signIns.status(signInOwner(space), flowId),
+    finishSignIn: (space, flowId, address) => signIns.finish(signInOwner(space), flowId, address),
+    cancelSignIn(space, flowId) { signIns.cancel(signInOwner(space), flowId); },
+    async signOut(space, id, projectId) {
+      assertScope(space, projectId, true);
+      requireRow(load(space), id, projectId);
+      return commit(space, projectId, (next) => {
+        const current = requireRow(next, id, projectId);
+        signIns.forget(spaceSignIns(space), [id]);
+        renewed(current);
+        return spaceDto(space, current, projectId, next);
+      });
+    },
+    async signOutPersonal(space, id) {
+      const owner = personOf(space, true);
+      const servers = structuredClone(loadPersonal(owner.people, owner.userId));
+      const current = requirePersonal(servers, id);
+      signIns.forget(personSignIns(owner), [id]);
+      renewed(current);
+      persistPersonal(owner.people, owner.userId, servers);
+      await notifyChanged(space);
+      return personalDto(owner, current);
+    },
+    signInCallback: (viewer, search, confirmed) => signIns.callback(viewer, search, confirmed),
+    async relayTarget(space, claims) {
+      const { projectId, userId, sessionId } = claims;
+      if (projectId !== undefined) opts.assertProject?.(space, projectId);
+      const state = load(space);
+      const shared = effective(state, projectId);
+      let row = userId === undefined ? shared.find((s) => s.id === claims.serverId) : undefined;
+      let signedIn = row && spaceSignIn(space, state, row);
+      let secrets = state.secrets[claims.serverId] ?? {};
+      if (userId !== undefined) {
+        // The chat must still be private to them: a bearer a running harness
+        // holds ends with that, not only the next launch.
+        const owner = chatOwner(space.spaceId, sessionId);
+        if (owner?.userId !== userId) throw err("not-found", "mcp server not found");
+        row = attachable(owner, new Set(shared.map((s) => s.name))).find((s) => s.id === claims.serverId);
+        signedIn = row && personalSignIn(owner, row);
+        secrets = row ? personalSecrets(owner.people, owner.userId, row) : {};
+      }
+      if (!row?.enabled || row.transport.kind !== "http" || signedIn?.grant.id !== claims.grantId) throw err("not-found", "mcp server not found");
+      const decision = await inspectOutboundHttpUrl(row.transport.url, { policy: networkPolicy });
+      if (!decision.ok) throw err("unavailable", decision.reason);
+      const used = signedIn;
+      return {
+        name: row.name, url: decision.url, addresses: decision.addresses,
+        headers: headerSecrets(row.transport.headersSecretRefs, retainReferencedSecrets(row.transport, secrets)),
+        async access(rejected) {
+          const bearer = await access(used, rejected);
+          if (!bearer) throw signInError("sign-in-required", "signed out");
+          return bearer;
+        },
+        refused: () => signIns.refused(used.store, used.serverId, used.url),
+        narrow: (scope) => signIns.narrow(used.store, used.serverId, used.url, scope),
+      };
     },
   };
 }

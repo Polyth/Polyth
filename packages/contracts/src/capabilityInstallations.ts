@@ -18,12 +18,54 @@ export interface McpToolDto {
   inputSchema: JsonObject;
 }
 
+/** Why a check failed, so a page can say it plainly and offer what helps.
+ * - `sign-in`: the service wants a person to sign in (OAuth).
+ * - `key`: the service wants an access key, or refused the configured one.
+ * - `timeout`, `unreachable`: no answer in time, no connection at all.
+ * - `address`: something answered there, but not an MCP server.
+ * - `command`, `stopped`: the local command could not start, or ended before it answered.
+ * - `off`, `remote`: nothing was checked (disabled, or a remote project).
+ * - `server`: the server answered with an error of its own. */
+export type McpFailureReason =
+  | "sign-in" | "key" | "timeout" | "unreachable" | "address"
+  | "command" | "stopped" | "off" | "remote" | "server";
+
 export interface McpInspectionDto {
   ok: boolean;
+  /** Technical text, for the details and the log. */
   message: string;
   checkedAt: number;
   tools: McpToolDto[];
   serverInfo?: { name: string; version: string };
+  /** Only with `ok: false`, once a check ran. */
+  reason?: McpFailureReason;
+  /** The last lines a local command printed before it failed, secrets removed.
+   * Only for a caller who can manage the server. */
+  output?: string;
+}
+
+/** Access Polyth holds after a person signed in to the service. Tokens stay on
+ * the server: harnesses reach the service through Polyth and never see them. */
+export interface McpSignInDto {
+  /** `renew`: the access ended, only a new sign-in helps. `wider`: it works,
+   *  but a tool asked for more than the person allowed. */
+  state: "active" | "renew" | "wider";
+  signedInAt: number;
+  /** Signed in on the Space's server of the same name and address. */
+  inherited?: boolean;
+}
+
+/** `open` carries the service's page for the browser. `client-needed`: the
+ * service does not let apps register themselves, so the person makes one there
+ * (with `redirectUri`) and enters its id. */
+export type McpSignInStartDto =
+  | { state: "open"; flowId: string; url: string; service: string; redirectUri: string; expiresAt: number }
+  | { state: "client-needed"; service: string; redirectUri: string; message?: string };
+
+export interface McpSignInFlowDto {
+  flowId: string;
+  state: "waiting" | "done" | "failed" | "expired";
+  message?: string;
 }
 
 /** Who owns an MCP server (Spaces §14.6): the Space (Space or project scope,
@@ -43,6 +85,8 @@ export interface McpInstallationDto extends McpServerDto {
   redacted?: boolean;
   /** Cached protocol check, cleared when configuration changes. */
   inspection?: McpInspectionDto;
+  /** Absent: nobody signed in. Whether the service asks for it is `inspection.reason`. */
+  signIn?: McpSignInDto;
 }
 
 /** What the caller may do with MCP servers in the current Space. */

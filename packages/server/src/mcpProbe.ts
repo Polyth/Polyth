@@ -3,15 +3,20 @@
 import { readFileSync } from "node:fs";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import type { JsonObject, JsonValue, McpTransport } from "@polyth/contracts";
-import type { McpInspectionDto, McpToolDto, McpToolCallResult } from "@polyth/contracts/capability-installations";
+import type { McpFailureReason, McpInspectionDto, McpToolDto, McpToolCallResult } from "@polyth/contracts/capability-installations";
+import { redactSecretValues } from "@polyth/contracts/secret-text";
+import { terminalPlainText } from "@polyth/contracts/terminal-text";
 import { createHarnessProcessAuthority, type HarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
 import { inspectOutboundHttpUrl, pinnedHttpRequest } from "@polyth/outbound";
+import { MCP_USER_AGENT } from "./mcpOauth.ts";
 
 const MODERN_VERSION = "2026-07-28";
 const PROTOCOL_VERSION = "2025-11-25";
 const SUPPORTED_VERSIONS = new Set([PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"]);
 const OUTBOUND_METHODS = new Set(["server/discover", "initialize", "notifications/initialized", "notifications/cancelled", "tools/list", "tools/call"]);
 const DEFAULT_TIMEOUT_MS = 8_000;
+// The first start of an `npx` or `uvx` server downloads it before it answers.
+const COMMAND_TIMEOUT_MS = 45_000;
 // The only size bound on server output: per connection over stdio, per response
 // over HTTP. One frame may use all of it, since a valid tools/list is one frame.
 const MAX_OUTPUT_BYTES = 512 * 1024;
@@ -22,6 +27,9 @@ const MAX_DESCRIPTION = 4_000;
 const MAX_CURSOR = 512;
 const MAX_DEPTH = 8;
 const MAX_SCHEMA_NODES = 64;
+/** The end of what a command printed, kept to explain why it failed. */
+const MAX_STDERR_BYTES = 8 * 1024;
+const MAX_STDERR_LINES = 12;
 const REDACTED = "[redacted]";
 const DESCRIPTION_TRUNCATED = " …[truncated]";
 const SCHEMA_OMITTED = "[Input schema omitted: it is nested deeper or wider than Polyth accepts.]";
@@ -42,6 +50,8 @@ interface McpProbeInput {
   timeoutMs?: number;
   signal?: AbortSignal;
   networkPolicy?: "public-only" | "user-origin";
+  /** Access to an HTTP server somebody signed in to. */
+  bearer?: string;
 }
 
 interface McpCallInput extends McpProbeInput {
@@ -71,6 +81,13 @@ interface McpRpc {
   close(): Promise<void>;
 }
 
+/** An error that knows which plain words and which action belong to it. */
+const because = (reason: McpFailureReason, message: string, extra: { definitive?: boolean } = {}): Error & { reason: McpFailureReason } =>
+  Object.assign(new Error(message), { reason, ...extra });
+const reasonOf = (error: unknown): McpFailureReason => {
+  const known = error && typeof error === "object" ? (error as { reason?: McpFailureReason }).reason : undefined;
+  return known ?? "server";
+};
 const aborted = (): Error => Object.assign(new Error("MCP request cancelled"), { code: "cancelled" });
 const unknownOutcome = (): Error => Object.assign(new Error("MCP tool outcome is unknown; the call was not retried"), { code: "outcome-unknown" });
 const metadata = (version: string, params: Record<string, unknown>): Record<string, unknown> => version === MODERN_VERSION
@@ -88,8 +105,9 @@ const objectResult = (result: unknown): Record<string, unknown> => {
   return record;
 };
 
-const secretValues = (secrets: Record<string, string> | undefined): string[] => {
-  const values = new Set<string>();
+const secretValues = (input: Pick<McpProbeInput, "secrets" | "bearer"> | undefined): string[] => {
+  const values = new Set<string>(input?.bearer ? [input.bearer] : []);
+  const secrets = input?.secrets;
   for (const value of Object.values(secrets ?? {})) {
     if (typeof value !== "string" || !value) continue;
     values.add(value);
@@ -120,8 +138,13 @@ const failure = (secrets: readonly string[], error: unknown): McpInspectionDto =
         ? error
         : "MCP inventory failed";
   const message = redact(raw, secrets).replace(/\s+/g, " ").trim().slice(0, 400) || "MCP inventory failed";
-  return { ok: false, message, checkedAt: Date.now(), tools: [] };
+  const stderr = error && typeof error === "object" ? (error as { stderr?: unknown }).stderr : undefined;
+  const output = typeof stderr === "string" ? lastLines(stderr, secrets) : "";
+  return { ok: false, message, reason: reasonOf(error), checkedAt: Date.now(), tools: [], ...(output ? { output } : {}) };
 };
+
+const lastLines = (text: string, secrets: readonly string[]): string => redactSecretValues(terminalPlainText(text), secrets)
+  .split(/\r?\n/).map((line) => line.trimEnd().slice(0, 300)).filter(Boolean).slice(-MAX_STDERR_LINES).join("\n");
 
 const success = (inventory: Inventory): McpInspectionDto => ({
   ok: true,
@@ -159,7 +182,7 @@ const scrubbedEnv = (secrets: Record<string, string>, envKeys: readonly string[]
   return env;
 };
 
-const headerSecrets = (
+export const headerSecrets = (
   names: readonly string[],
   secrets: Record<string, string>,
 ): Record<string, string> => {
@@ -380,6 +403,8 @@ const releaseConfirmed = (file: string, authorityId: string, generation: number)
 };
 
 const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(): void } => {
+  let answered = false;
+  let noise = false;
   let buffer = Buffer.alloc(0);
   let received = 0;
   let nextId = 0;
@@ -406,7 +431,12 @@ const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(
     child.stdin?.write(line);
   };
 
+  /** Nothing but other text came out: saying only "no answer" would hide that. */
+  const silent = (reason: McpFailureReason, message: string): Error =>
+    noise && !answered ? because("address", "malformed MCP response") : because(reason, message);
+
   const onMessage = (message: RpcMessage): void => {
+    answered = true;
     if (typeof message.method === "string") {
       if (message.id !== undefined && message.id !== null) {
         if (protocolVersion === MODERN_VERSION) {
@@ -444,8 +474,12 @@ const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(
       buffer = buffer.subarray(end + 1);
       if (line.length && line[line.length - 1] === 13) line = line.subarray(0, line.length - 1);
       if (!line.length) continue;
+      let message: RpcMessage;
+      // A start-up banner on stdout is a server's mistake that MCP clients
+      // put up with; it counts only when no message ever follows.
+      try { message = parseRpcText(line.toString("utf8")); } catch { noise = true; continue; }
       try {
-        onMessage(parseRpcText(line.toString("utf8")));
+        onMessage(message);
       } catch (error) {
         fail(error instanceof Error ? error : new Error("malformed MCP response"));
         return;
@@ -454,15 +488,15 @@ const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(
   };
 
   child.stdout?.on("data", onData);
-  child.stdout?.on("end", () => fail(new Error("MCP server closed the connection")));
-  child.stdout?.on("error", () => fail(new Error("MCP server connection failed")));
-  child.stdin?.on("error", () => fail(new Error("MCP server connection failed")));
-  child.on("error", () => fail(new Error("MCP command failed to start")));
-  child.stderr?.resume();
+  child.stdout?.on("end", () => fail(silent("stopped", "MCP server closed the connection")));
+  // A program that quit refuses what is written to it, sometimes before its output closes.
+  child.stdout?.on("error", () => fail(silent("stopped", "MCP server closed the connection")));
+  child.stdin?.on("error", () => fail(silent("stopped", "MCP server closed the connection")));
+  child.on("error", () => fail(because("command", "MCP command failed to start")));
 
   const remaining = (): number => {
     const left = deadline - Date.now();
-    if (left <= 0) throw new Error("MCP server timed out");
+    if (left <= 0) throw silent("timeout", "MCP server timed out");
     return left;
   };
 
@@ -494,7 +528,7 @@ const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(
         };
         const timer = setTimeout(() => {
           finish(() => {
-            const error = new Error("MCP server timed out");
+            const error = method === "server/discover" ? because("timeout", "MCP server timed out") : silent("timeout", "MCP server timed out");
             if (method !== "server/discover") fail(error);
             reject(method === "tools/call" ? unknownOutcome() : error);
           });
@@ -544,7 +578,7 @@ const parseHttpBody = (contentType: string, body: Buffer): RpcMessage[] => {
   const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   const text = body.toString("utf8");
   if (type === "text/event-stream") return parseSse(text);
-  if (type && type !== "application/json") throw new Error("unsupported MCP response type");
+  if (type && type !== "application/json") throw because("address", "unsupported MCP response type");
   if (!text.trim()) return [];
   let parsed: unknown;
   try {
@@ -597,6 +631,8 @@ const createHttpRpc = (options: {
   url: URL;
   addresses: readonly string[];
   headers: Record<string, string>;
+  /** An access key is configured, so a refusal is about that key. */
+  keyed: boolean;
   deadline: number;
 }): McpRpc => {
   let sessionId: string | undefined;
@@ -605,7 +641,7 @@ const createHttpRpc = (options: {
   let nextId = 0;
   const remaining = (): number => {
     const left = options.deadline - Date.now();
-    if (left <= 0) throw new Error("MCP server timed out");
+    if (left <= 0) throw because("timeout", "MCP server timed out");
     return left;
   };
   const send = async (payload: unknown, replyToRequests: boolean, requestOptions?: { timeoutMs?: number; signal?: AbortSignal }): Promise<RpcMessage[]> => {
@@ -646,13 +682,14 @@ const createHttpRpc = (options: {
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (requestOptions?.signal?.aborted) throw aborted();
-      if (/timed out|AbortError|NETWORK_TIMEOUT/i.test(message)) throw new Error("MCP server timed out");
+      if (/timed out|AbortError|NETWORK_TIMEOUT/i.test(message)) throw because("timeout", "MCP server timed out");
       if (/exceeds limit/i.test(message)) throw new Error("MCP response exceeds bounds");
-      throw new Error("MCP server connection failed");
+      throw because("unreachable", "MCP server connection failed");
     }
     const status = response.status;
-    if (status >= 300 && status < 400) throw new Error("MCP server redirect was rejected");
-    if (status === 401) throw new Error("HTTP 401");
+    if (status >= 300 && status < 400) throw because("address", "MCP server redirect was rejected");
+    // Refused at the door: the request did not run, a tool call included.
+    if (status === 401) throw because(options.keyed ? "key" : "sign-in", "HTTP 401", { definitive: true });
     if (status !== 200 && status !== 202 && status !== 204) {
       try {
         const error = parseHttpBody(response.headers.get("content-type") ?? "", response.body).find((message) => message.error !== undefined)?.error;
@@ -660,7 +697,7 @@ const createHttpRpc = (options: {
       } catch (error) {
         if ((error as { definitive?: boolean }).definitive) throw error;
       }
-      throw Object.assign(new Error(`HTTP ${status}`), { definitive: true });
+      throw because(status === 403 ? "key" : status >= 500 || status === 429 ? "server" : "address", `HTTP ${status}`, { definitive: true });
     }
     const session = method === "initialize" ? response.headers.get("mcp-session-id") : null;
     if (session && !sessionId) {
@@ -706,7 +743,7 @@ const createHttpRpc = (options: {
         });
       } catch (error) {
         if (method === "tools/call" && !(error as { definitive?: boolean }).definitive) throw unknownOutcome();
-        if ((error as { code?: string }).code === "cancelled" && !requestOptions?.signal?.aborted) throw new Error("MCP server timed out");
+        if ((error as { code?: string }).code === "cancelled" && !requestOptions?.signal?.aborted) throw because("timeout", "MCP server timed out");
         throw error;
       }
       const match = messages.find((message) => message.id === id && typeof message.method !== "string");
@@ -729,16 +766,23 @@ const createHttpRpc = (options: {
 };
 
 const awaitSpawn = (child: ChildProcess, timeoutMs: number): Promise<void> => new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error("MCP command failed to start")), timeoutMs);
+  const timer = setTimeout(() => reject(because("command", "MCP command failed to start")), timeoutMs);
   child.once("spawn", () => {
     clearTimeout(timer);
     resolve();
   });
   child.once("error", (error) => {
     clearTimeout(timer);
-    reject(error instanceof Error ? error : new Error("MCP command failed to start"));
+    reject(because("command", error instanceof Error ? error.message : "MCP command failed to start"));
   });
 });
+
+/** Waits for something due at any moment, but never for long. */
+const soon = async (work: Promise<void>, ms = 1_000): Promise<void> => {
+  let timer: NodeJS.Timeout | undefined;
+  const enough = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); });
+  try { await Promise.race([work, enough]); } finally { clearTimeout(timer); }
+};
 
 async function withStdio<T>(
   input: McpProbeInput,
@@ -763,10 +807,21 @@ async function withStdio<T>(
       spawnOptions.cwd = input.cwd;
     }
     const child = authority.spawn(input.transport.command, [...input.transport.args], spawnOptions);
+    let stderr = "";
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-MAX_STDERR_BYTES); });
+    const lastWords = new Promise<void>((resolve) => { if (child.stderr) child.stderr.once("close", resolve); else resolve(); });
     await awaitSpawn(child, Math.max(1, deadline - Date.now()));
     const rpc = createStdioRpc(child, deadline);
     try {
       return await operation(rpc);
+    } catch (error) {
+      // Why it quit may still be on its way when its output closes.
+      if (reasonOf(error) === "stopped") await soon(lastWords);
+      // The process supervisor starts first and reports a missing command itself.
+      const unstarted = /could not launch .*: (.+)/.exec(stderr)?.[1];
+      if (unstarted && reasonOf(error) === "stopped") throw because("command", unstarted.trim());
+      if (error instanceof Error && stderr) Object.assign(error, { stderr });
+      throw error;
     } finally {
       await rpc.close();
       rpc.stop();
@@ -793,15 +848,20 @@ async function withHttp<T>(
   if (input.transport.kind !== "http") throw new Error("unknown MCP transport");
   const deadline = Date.now() + timeoutMs;
   const decision = await inspectOutboundHttpUrl(input.transport.url, { policy: input.networkPolicy ?? "user-origin" });
-  if (!decision.ok) throw new Error(decision.reason);
+  if (!decision.ok) throw because("unreachable", decision.reason);
   if (decision.url.username || decision.url.password || decision.url.hash) {
     throw new Error("URLs with embedded credentials are not allowed");
   }
   const headers = headerSecrets(input.transport.headersSecretRefs, input.secrets ?? {});
+  const named = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
+  const keyed = named.has("authorization");
+  if (!named.has("user-agent")) headers["user-agent"] = MCP_USER_AGENT;
+  if (input.bearer && !keyed) headers.authorization = `Bearer ${input.bearer}`;
   const rpc = createHttpRpc({
     url: decision.url,
     addresses: decision.addresses,
     headers,
+    keyed,
     deadline,
   });
   try { return await operation(rpc); } finally { await rpc.close(); }
@@ -816,9 +876,9 @@ async function withConnection<T>(input: McpProbeInput, timeoutMs: number, operat
 
 /** Inventory one configured MCP server. Failures return ok:false and never claim a connection. */
 export async function inspectMcpServer(input: McpProbeInput): Promise<McpInspectionDto> {
-  const secrets = secretValues(input?.secrets);
+  const secrets = secretValues(input);
   try {
-    const timeoutMs = resolveTimeout(input?.timeoutMs);
+    const timeoutMs = resolveTimeout(input?.timeoutMs, input?.transport?.kind === "stdio" ? COMMAND_TIMEOUT_MS : DEFAULT_TIMEOUT_MS, 60_000);
     return await withConnection(input, timeoutMs, async (rpc) => success(await collectInventory(rpc, secrets, timeoutMs, input.signal)));
   } catch (error) {
     return failure(secrets, error);
@@ -827,7 +887,7 @@ export async function inspectMcpServer(input: McpProbeInput): Promise<McpInspect
 
 /** Call a discovered tool once. Cancellation/transport loss after sending never authorizes replay. */
 export async function callMcpTool(input: McpCallInput): Promise<McpToolCallResult> {
-  const secrets = secretValues(input?.secrets);
+  const secrets = secretValues(input);
   try {
     const timeoutMs = resolveTimeout(input?.timeoutMs, 60_000, 120_000);
     if (typeof input.toolName !== "string" || !input.toolName || input.toolName.length > 128 || /[\u0000-\u001f]/.test(input.toolName)) {
@@ -857,8 +917,8 @@ export async function callMcpTool(input: McpCallInput): Promise<McpToolCallResul
       }
     });
   } catch (error) {
-    const e = error as { code?: unknown };
+    const e = error as { code?: unknown; reason?: McpFailureReason };
     const message = redact(error instanceof Error ? error.message : "MCP tool call failed", secrets).replace(/\s+/g, " ").slice(0, 400);
-    throw Object.assign(new Error(message), typeof e?.code === "string" ? { code: e.code } : {});
+    throw Object.assign(new Error(message), typeof e?.code === "string" ? { code: e.code } : {}, e?.reason ? { reason: e.reason } : {});
   }
 }

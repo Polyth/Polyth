@@ -1,27 +1,66 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { McpTransport } from "@polyth/contracts";
+import type { McpFailureReason } from "@polyth/contracts/capability-installations";
 import {
   describeNativeProvision,
   filterTools,
-  formatArgsJson,
-  inspectionStatusLabel,
+  formatCheckedAt,
+  formatCommandLine,
   nativeMcpStatuses,
-  parseArgsJson,
+  parseCommandLine,
   parseMcpServersJson,
+  pastedKind,
   RESERVED_MCP_NAME,
   sanitizeImportPreview,
+  serverState,
+  suggestMcpName,
   toImportRequestBody,
+  toolParameters,
   validateImportBatch,
   validateMcpName,
 } from "../widgets/mcpHelpers.ts";
 
-test("JSON argument arrays preserve spaces", () => {
-  const parsed = parseArgsJson('["--config","path with spaces","keep"]');
-  assert.equal(parsed.error, undefined);
-  assert.deepEqual(parsed.args, ["--config", "path with spaces", "keep"]);
-  assert.equal(formatArgsJson(parsed.args), '["--config","path with spaces","keep"]');
-  assert.equal(parseArgsJson("").args.length, 0);
-  assert.match(parseArgsJson("[1]").error ?? "", /JSON array of strings/);
+test("a command line keeps quoted words together and is no shell", () => {
+  const typed = parseCommandLine('npx -y "@scope/server files" --root \'/data/My files\' plain\\ word');
+  assert.deepEqual(typed, { words: ["npx", "-y", "@scope/server files", "--root", "/data/My files", "plain word"] });
+  // Copied from a page that breaks the line.
+  assert.deepEqual(parseCommandLine("docker run \\\n  -i --rm image").words, ["docker", "run", "-i", "--rm", "image"]);
+  for (const line of ["npx server | tee log", "npx a && npx b", "npx a > out"]) {
+    assert.match(parseCommandLine(line).error ?? "", /without pipes/, line);
+  }
+  assert.match(parseCommandLine('npx "open').error ?? "", /quote/);
+  assert.match(parseCommandLine(`npx ${"a ".repeat(300)}`).error ?? "", /too many/);
+});
+
+test("a stored command comes back from its own line as it was", () => {
+  for (const words of [
+    ["node", ""], ["node", 'say "hi"', "back\\slash"], ["C:\\Program Files\\node.exe", "a'b"],
+    ["sh", "-c", "a && b | c"], ["x", "|"], ["node", "two\nlines"],
+  ]) assert.deepEqual(parseCommandLine(formatCommandLine(words)), { words });
+});
+
+test("pasted text says which way to connect it means", () => {
+  assert.equal(pastedKind(" https://mcp.linear.app/mcp \n"), "http");
+  assert.equal(pastedKind("npx -y @playwright/mcp"), "stdio");
+  assert.equal(pastedKind('{"mcpServers":{}}'), "import");
+  assert.equal(pastedKind("linear"), undefined);
+});
+
+test("a name is suggested from the service or the program, never a taken one", () => {
+  const url = (value: string) => suggestMcpName({ url: value });
+  const command = (line: string) => suggestMcpName({ words: parseCommandLine(line).words });
+  assert.equal(url("https://mcp.linear.app/mcp"), "linear");
+  assert.equal(url("https://docs.example.co.uk/mcp"), "example");
+  assert.equal(url("http://localhost:3000/mcp"), "local");
+  assert.equal(url("https:/"), "");
+  assert.equal(command("npx -y @playwright/mcp@latest"), "playwright");
+  assert.equal(command("npx -y @modelcontextprotocol/server-filesystem /data"), "filesystem");
+  assert.equal(command("python3 -m mempalace.mcp_server"), "mempalace");
+  assert.equal(command("docker run -i --rm mcp/github:latest"), "github");
+  assert.equal(command("node /srv/my-tool/dist/index.js"), "my-tool");
+  assert.equal(suggestMcpName({ url: "https://mcp.linear.app/mcp" }, new Set(["linear", "linear-2"])), "linear-3");
+  assert.equal(validateMcpName(command("npx -y @playwright/mcp@latest")), undefined);
 });
 
 test("reserved polyth-agent-tools names are rejected", () => {
@@ -99,7 +138,7 @@ test("import validation flags duplicates, reserved names, and malformed JSON", (
     [{ name: "docs", transport: { kind: "http", url: "https://x.test/mcp", headersSecretRefs: [] }, enabled: true }],
     new Set(["docs"]),
   );
-  assert.match(batch[0] ?? "", /already exists/);
+  assert.match(batch[0] ?? "", /already a server named “docs”/);
 });
 
 test("import request body keeps secrets for the protected form POST only", () => {
@@ -113,13 +152,75 @@ test("import request body keeps secrets for the protected form POST only", () =>
   assert.equal(body.servers[0]?.secrets?.Authorization, "Bearer hidden");
 });
 
-test("inspection labels stay honest for an unchecked starting server", () => {
-  assert.equal(inspectionStatusLabel({ enabled: true, status: "starting" }), "Not checked yet");
-  assert.equal(inspectionStatusLabel({
-    enabled: true,
-    status: "connected",
-    inspection: { ok: true, message: "ok", checkedAt: 1, tools: [] },
-  }), "Checked");
+const http = { kind: "http" as const, url: "https://mcp.example.com/mcp", headersSecretRefs: [] };
+const program = { kind: "stdio" as const, command: "npx", args: ["server"], envKeys: [] };
+const failed = (reason?: McpFailureReason, message = "raw words") =>
+  ({ ok: false, message, checkedAt: 1, tools: [], ...(reason ? { reason } : {}) });
+
+test("a server is never called working without a check that worked", () => {
+  const unchecked = serverState({ enabled: true, status: "starting", transport: http });
+  assert.deepEqual([unchecked.label, unchecked.tone, unchecked.need], ["Not checked yet", "quiet", "check"]);
+  // A status without a check behind it proves nothing either.
+  assert.equal(serverState({ enabled: true, status: "connected", transport: http }).label, "Not checked yet");
+  const ok = { ok: true, message: "ok", checkedAt: 1, tools: [{ name: "search", inputSchema: {} }] };
+  assert.deepEqual(serverState({ enabled: true, status: "connected", transport: http, inspection: ok }), { tone: "ok", label: "Tools: 1" });
+  assert.equal(serverState({ enabled: false, status: "disabled", transport: http, inspection: ok }).label, "Off");
+  assert.equal(serverState({ enabled: true, status: "connected", transport: http, inspection: ok }, true).label, "Checking…");
+});
+
+test("every failure names its cause and at most one step that helps", () => {
+  const state = (reason: McpFailureReason | undefined, transport: McpTransport = http) =>
+    serverState({ enabled: true, status: "error", transport, inspection: failed(reason) });
+  assert.deepEqual([state("sign-in").tone, state("sign-in").need], ["ask", "sign-in"]);
+  assert.match(state("sign-in").help ?? "", /mcp\.example\.com works only with an account/);
+  assert.deepEqual([state("key").tone, state("key").need], ["ask", "key"]);
+  for (const reason of ["timeout", "unreachable", "address", "command", "stopped", "server"] as const) {
+    assert.deepEqual([state(reason).tone, state(reason).need], ["fault", "check"], reason);
+    assert.doesNotMatch(`${state(reason).label} ${state(reason).help}`, /harnessruntime|\{/, `${reason} has its words`);
+  }
+  assert.match(state("command", program).help ?? "", /“npx”/);
+  // The same failure means another thing for a program than for an address.
+  assert.notEqual(state("timeout", program).help, state("timeout").help);
+  assert.notEqual(state("address", program).help, state("address").help);
+  // Nothing a person could press helps from here.
+  assert.equal(state("remote").need, undefined);
+  // An older record without a cause keeps the words it has.
+  assert.deepEqual([state(undefined).label, state(undefined).help], ["The check failed", "raw words"]);
+});
+
+test("a sign-in that ended or needs more asks for a new one", () => {
+  const ok = { ok: true, message: "ok", checkedAt: 1, tools: [] };
+  const signed = (state: "active" | "renew" | "wider", inspection = ok) =>
+    serverState({ enabled: true, status: "connected", transport: http, inspection, signIn: { state, signedInAt: 1 } });
+  assert.equal(signed("active").tone, "ok");
+  assert.deepEqual([signed("renew").label, signed("renew").need], ["The sign-in has ended", "sign-in"]);
+  assert.deepEqual([signed("wider").label, signed("wider").need], ["Some tools need wider access", "sign-in"]);
+});
+
+test("a tool's inputs are read from its schema, and an odd schema breaks nothing", () => {
+  assert.deepEqual(toolParameters({
+    type: "object",
+    required: ["query"],
+    properties: {
+      query: { type: "string", description: "Words" }, state: { type: "string", enum: ["open", "closed"] },
+      reason: { type: ["string", "null"] }, anything: true,
+    },
+  }), [
+    { name: "query", type: "string", required: true, description: "Words" },
+    { name: "state", type: "open | closed", required: false },
+    { name: "reason", type: "string | null", required: false },
+    { name: "anything", type: "", required: false },
+  ]);
+  for (const schema of [undefined, null, "text", {}, { properties: [] }, { properties: { a: null }, required: "a" }]) {
+    assert.ok(Array.isArray(toolParameters(schema)));
+  }
+});
+
+test("a check from today shows its hour, an older one its day", () => {
+  const now = new Date(2026, 4, 12, 15, 30).getTime();
+  assert.equal(formatCheckedAt(0), undefined);
+  assert.doesNotMatch(formatCheckedAt(now - 60_000, now) ?? "", /2026/);
+  assert.match(formatCheckedAt(now - 3 * 86_400_000, now) ?? "", /2026/);
 });
 
 test("tool search matches name and description", () => {

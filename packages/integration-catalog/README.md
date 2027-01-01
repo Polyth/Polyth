@@ -93,6 +93,7 @@ only, and composes the host `TextInput`, `Tabs`, `Button` and `EmptyState`.
 | Connecting / disconnecting | The button's own busy spinner; the rest of the window stays usable. |
 | Connected | A "Connected" tag, the word in the row, the Connected section and tab. |
 | Just connected | No "Connected." line: the tag and the Disconnect button say it. What Connect set up (a data folder, an added or kept skill) is a host `Notice` under the button; one Disconnect left behind is the same `Notice` without a heading. |
+| Connected, not signed in | "Needs a sign-in" in place of "Connected", and not green: its tools do not work yet. The entry names the step that is left and leads to MCP settings; coming back to the window reads the state again. |
 | Connected, switched off | "Connected, turned off", the reason, and a way to MCP settings. |
 | Connected by hand | No Disconnect (the catalog never removes what it did not add); a way to MCP settings. |
 | Disconnecting a personal key | One in-place confirmation, because the stored key is deleted. |
@@ -195,7 +196,7 @@ secret and writes the native configuration:
 
 | Entry | Scope | Where the secret lives |
 | --- | --- | --- |
-| `auth: "oauth"` | the project | none — the first tool call starts the service's sign-in |
+| `auth: "oauth"` | the project | the host's own MCP sign-in: the person signs in once in Settings → MCP, and the catalog never sees the access |
 | `auth: "none"` | the project (or the Space) | none |
 | `auth: "token"` | the person only | their Credential Vault partition, write-only |
 | local server | the project | none, and the command must be pinned |

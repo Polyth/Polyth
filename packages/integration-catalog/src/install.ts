@@ -214,9 +214,7 @@ export function planInstall(
     ok: true,
     scope: options.scope === "space" ? "space" : "project",
     input: { name: serverNameFor(entry), transport: { kind: "http", url: remote.url, headersSecretRefs: [] }, enabled: true },
-    notes: entry.mcp.auth === "oauth"
-      ? ["The first tool call opens the service's sign-in page."]
-      : [],
+    notes: [],
   };
 }
 
@@ -232,6 +230,8 @@ export interface InstalledIntegration {
   enabled: boolean;
   /** True when this ledger recorded the install, so the catalog owns removal. */
   catalogManaged: boolean;
+  /** The service wants an account and nobody has signed in yet, or the sign-in ended. */
+  needsSignIn?: boolean;
 }
 
 /** The subset of a host installation this module reads. */
@@ -242,7 +242,16 @@ export interface LiveInstallation {
   enabled?: boolean;
   projectId?: string;
   scope?: string;
+  transport?: { kind: string; headersSecretRefs?: readonly string[] };
+  inspection?: { ok: boolean };
+  signIn?: { state: string };
 }
+
+/** A key the person typed, or a check that passed without an account, needs no sign-in. */
+const waitsForSignIn = (entry: IntegrationManifest, server: LiveInstallation): boolean =>
+  entry.mcp.auth === "oauth"
+  && (server.signIn ? server.signIn.state === "renew" : !server.transport?.headersSecretRefs?.length)
+  && !server.inspection?.ok;
 
 /**
  * Match live servers to catalog entries by name. A server the person created by
@@ -270,6 +279,7 @@ export function installedFrom(
       revision: server.revision ?? 0,
       enabled: server.enabled !== false,
       catalogManaged: owned.has(server.id),
+      ...(waitsForSignIn(entry, server) ? { needsSignIn: true } : {}),
     });
   }
   for (const server of personalServers) {
@@ -283,6 +293,7 @@ export function installedFrom(
       revision: server.revision ?? 0,
       enabled: server.enabled !== false,
       catalogManaged: owned.has(server.id),
+      ...(waitsForSignIn(entry, server) ? { needsSignIn: true } : {}),
     });
   }
   return out;

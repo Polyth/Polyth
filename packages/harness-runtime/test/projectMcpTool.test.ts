@@ -15,7 +15,7 @@ test("portable MCP contribution is permission-gated, scoped to an admitted sessi
   services.provide(serverServiceKey("harness.capabilities"), registry);
   const called: unknown[] = [];
   const service: ProjectMcpService = {
-    list: (_s, p) => [{ id: "server-a", name: "project-server", enabled: true, scope: "project", projectId: p, revision: 1, status: "starting", transport: { kind: "stdio", command: "private-command", args: ["private-config"], envKeys: [] } }],
+    list: (_s, p) => [{ id: "server-a", name: "project-server", enabled: true, scope: "project", projectId: p, revision: 1, status: "error", transport: { kind: "stdio", command: "private-command", args: ["private-config"], envKeys: [] }, inspection: { ok: false, checkedAt: 1, message: "HTTP 401", tools: [], reason: "sign-in" } }],
     tools: () => ({ ok: false, checkedAt: 0, message: "Not checked", tools: [] }),
     test: async () => ({ ok: true, checkedAt: 1, message: "Connected", tools: [{ name: "ping", inputSchema: { type: "object" } }] }),
     call: async (s, id, p, input) => { called.push({ s, id, p, input }); return { content: [{ type: "text", text: "pong" }] }; },
@@ -43,6 +43,7 @@ test("portable MCP contribution is permission-gated, scoped to an admitted sessi
   const listed = await execute({ action: "list", projectId: "foreign-project" }, callContext);
   assert.match(listed.output, /project-server/);
   assert.doesNotMatch(listed.output, /private-command|private-config|foreign-project/);
+  assert.equal(JSON.parse(listed.output).servers[0].reason, "sign-in", "the agent can say what the person has to do");
   await execute({ action: "call", serverId: "server-a", toolName: "ping", arguments: { value: 1 } }, callContext);
   assert.equal(called.length, 1);
   assert.equal((called[0] as { p: string }).p, context.projectId);

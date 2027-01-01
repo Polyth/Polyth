@@ -26,7 +26,7 @@ Object.defineProperty(window, "matchMedia", {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 register("./tsxHooks.mjs", import.meta.url);
 
-const { act, createElement } = await import("react");
+const { act, createElement, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { api } = await import("@polyth/session/web-api");
 const {
@@ -41,6 +41,7 @@ const { registerSlot } = await import("../src/slots.ts");
 const { registerSettingsItems } = await import("../src/settings/registry.ts");
 const { default: SettingsView } = await import("../src/components/SettingsView.tsx");
 const { ProjectsPage } = await import("../src/components/settings/pages.tsx");
+const { useSettingsSubpage } = await import("../src/components/settings/subpage.tsx");
 
 function HarnessPage({ settingsTarget }: { settingsTarget?: { itemId?: string; sectionId?: string } }) {
   return createElement("div", { "data-settings-target": true }, `${settingsTarget?.itemId ?? ""}/${settingsTarget?.sectionId ?? ""}`);
@@ -435,6 +436,75 @@ test("phone Settings knows the edge it came from and moves its stages as a stack
   } finally {
     await act(async () => { root.unmount(); });
     container.remove();
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: previousMatchMedia });
+    setOverlay(null);
+    localStorage.clear();
+  }
+});
+
+test("a swipe on a page's own sub-view goes back to that page first, then to the list", async () => {
+  const previousMatchMedia = window.matchMedia;
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: (media: string) => ({ matches: media.includes("max-width: 700px"), media, addEventListener() {}, removeEventListener() {} }),
+  });
+  function ServersPage() {
+    const [open, setOpen] = useState(true);
+    useSettingsSubpage(open ? { title: "One server", backLabel: "Servers", onBack: () => setOpen(false) } : null);
+    return createElement("p", { "data-servers": open ? "one" : "all" });
+  }
+  const offPage = registerSlot("settings.pages", "test.servers", () => createElement(ServersPage), 10, { pageId: "servers", label: "Servers", group: "Engineering" });
+  let stamp = 1000;
+  const touch = (type: string, x?: number) => {
+    const event = new dom.Event(type, { bubbles: true, cancelable: true });
+    const at = { identifier: 1, clientX: x ?? 0, clientY: 300 };
+    Object.defineProperty(event, "touches", { value: x === undefined ? [] : [at] });
+    Object.defineProperty(event, "changedTouches", { value: [at] });
+    Object.defineProperty(event, "timeStamp", { value: (stamp += 16) });
+    container.querySelector("[data-servers]")!.dispatchEvent(event as unknown as Event);
+  };
+  const swipe = (to: number) => act(async () => {
+    touch("touchstart", 200);
+    for (let x = 200; x <= to; x += 50) touch("touchmove", x);
+    touch("touchend");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const body = () => container.querySelector<HTMLElement>(".settings-pane-body")!;
+  // happy-dom leaves a cancelled animation's promise unhandled, which a browser does not.
+  const springs = new Set<object>();
+  const animate = (_frames: Keyframe[], timing: KeyframeAnimationOptions) => {
+    const spring = Object.assign(new dom.EventTarget(), {
+      id: timing.id, effect: { target: body() }, ready: Promise.resolve(), startTime: 0, currentTime: 0,
+      cancel() { springs.delete(spring); },
+    });
+    if (timing.id) springs.add(spring);
+    return spring;
+  };
+  try {
+    openSettingsPage("servers", { itemId: "one" });
+    await act(async () => { root.render(createElement(SettingsView)); });
+    assert.equal(container.querySelector(".settings-mobile-title")?.textContent, "One server");
+    for (const layer of [body(), container.querySelector(".settings-pane")!]) {
+      Object.defineProperty(layer, "animate", { configurable: true, value: animate });
+      Object.defineProperty(layer, "getAnimations", { configurable: true, value: () => [...springs] });
+    }
+
+    await swipe(900);
+    assert.equal(container.querySelector(".settings-mobile-title")?.textContent, "Servers");
+    assert.ok(container.querySelector('.settings-mobile-page [data-servers="all"]'), "the page itself, not the Settings list");
+    assert.equal(body().style.transform, "", "the page that took its place is at rest");
+    assert.equal(body().hasAttribute("data-swipe-handoff"), false);
+    assert.equal(springs.size, 0, "no spring holds it where the swipe sent the sub-view");
+
+    await swipe(900);
+    assert.ok(container.querySelector(".settings-mobile-nav"), "the next swipe leaves the page");
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    offPage();
     Object.defineProperty(window, "matchMedia", { configurable: true, value: previousMatchMedia });
     setOverlay(null);
     localStorage.clear();

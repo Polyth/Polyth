@@ -128,7 +128,7 @@ export default defineWebPackage((host) => () => {
       pageId: "mcp",
       label: t("mcp.servers"),
       description: t("mcp.serversDescription"),
-      keywords: ["mcp", "servers", "install", "stdio", "http"],
+      keywords: ["mcp", "servers", "stdio", "http", "sign in", "oauth", "login", "account"],
       focusTarget: "mcp.servers",
     },
     {
@@ -136,7 +136,7 @@ export default defineWebPackage((host) => () => {
       pageId: "mcp",
       label: t("mcp.install"),
       description: t("mcp.installDescription"),
-      keywords: ["mcp", "install", "url", "command", "npx"],
+      keywords: ["mcp", "add", "install", "url", "command", "npx"],
       focusTarget: "mcp.install",
     },
     {
@@ -160,16 +160,9 @@ export default defineWebPackage((host) => () => {
       pageId: "mcp",
       label: t("mcp.tools"),
       description: t("mcp.toolsDescription"),
-      keywords: ["mcp", "tools", "schema", "inventory", "probe"],
-      focusTarget: "mcp.tools",
-    },
-    {
-      id: "mcp.check",
-      pageId: "mcp",
-      label: t("mcp.check"),
-      description: t("mcp.checkDescription"),
-      keywords: ["mcp", "check", "probe", "tools", "list"],
-      focusTarget: "mcp.check",
+      keywords: ["mcp", "tools", "check", "schema", "inventory", "probe", "list"],
+      // A server's tools and its check are on its own page: the list leads there.
+      focusTarget: "mcp.servers",
     },
   ]);
   const disposeHarnessItems = host.settings.registerItems([

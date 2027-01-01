@@ -42,7 +42,8 @@ import { setUiSettings, useUiSettings } from "../uiPrefs.ts";
 import { swipeZoneInHost } from "../shellSwipe.ts";
 import { animateSettle, attachSwipeSurface, parkLeavingLayer, type SwipeSettle } from "../swipeSurface.ts";
 import { useEdgeSwipeBack } from "../useEdgeSwipeBack.ts";
-import { motionIsReduced, scheduleSurfaceExit } from "../motionPresence.ts";
+import { restEdgeSwipeLayer } from "../edgeSwipeBack.ts";
+import { motionIsReduced, scheduleSurfaceExit, stackMotionDurationMs } from "../motionPresence.ts";
 import { useExitGhost } from "../exitGhost.ts";
 import { setSettingsBackHandler, takeSettingsOrigin, type SettingsOrigin } from "../settingsPresentation.ts";
 import { Button, Icon, IconButton, TextInput } from "./ui/index.ts";
@@ -108,6 +109,17 @@ function settingsOnTop(shell: HTMLElement | null): boolean {
     if (el.getClientRects().length > 0) return false;
   }
   return true;
+}
+
+/** A page drawn where its sub-view was just swiped away: at rest at once, arriving from the side it lies on. */
+function arriveInPlace(layer: HTMLElement): void {
+  restEdgeSwipeLayer(layer);
+  if (motionIsReduced() || typeof layer.animate !== "function") return;
+  const style = getComputedStyle(layer);
+  layer.animate(
+    [{ opacity: 0, transform: `translate3d(${style.direction === "rtl" ? "" : "-"}14%, 0, 0)` }, { opacity: 1, transform: "none" }],
+    { duration: stackMotionDurationMs(), easing: style.getPropertyValue("--motion-stack-ease").trim() || "ease-out" },
+  );
 }
 
 // A plain open resumes where Settings was last left: this browser only, never
@@ -409,13 +421,27 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   // settles in behind it (edgeSwipeBack.ts); the release carries on into the
   // same pop a tap on Back plays.
   useEdgeSwipeBack({
-    enabled: mobile && swipeZone !== null && mobileStage === "page",
+    enabled: mobile && swipeZone !== null && mobileStage === "page" && !subpage,
     ...(swipeZone ? { zone: swipeZone } : {}),
     canStart: () => settingsOnTop(modalRef.current),
     layer: () => modalRef.current?.querySelector<HTMLElement>(":scope > .settings-pane") ?? null,
     under: settingsNav,
     underMotion: settingsNav,
     onBack: () => setMobileStage("nav"),
+  });
+
+  // A page's own sub-view goes back to that page first, like Back in the
+  // header. The page is drawn where its sub-view was, so nothing peeks in
+  // beneath: the content leaves with the finger and the page takes its place.
+  useEdgeSwipeBack({
+    enabled: mobile && swipeZone !== null && mobileStage === "page" && subpage !== null,
+    ...(swipeZone ? { zone: swipeZone } : {}),
+    canStart: () => settingsOnTop(modalRef.current),
+    layer: () => paneRef.current,
+    onBack: () => {
+      subpage?.onBack();
+      if (paneRef.current) arriveInPlace(paneRef.current);
+    },
   });
 
   // Dismissal follows the finger toward the edge Settings came from: toward

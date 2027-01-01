@@ -22036,6 +22036,8 @@ html[dir="rtl"] .settings-list-chevron > * { transform: scaleX(-1); }
   }
   .settings-list-title { align-self: stretch; align-content: center; min-height: var(--control-h-sm); }
   .settings-list-trailing, .settings-list-chevron { align-self: start; min-height: var(--control-h-sm); }
+  /* A button brings its touch height to the line; the chevron keeps to its middle. */
+  .settings-list-row:has(> .settings-list-trailing > .ui-btn) > .settings-list-chevron { min-height: max(var(--control-h-sm), var(--hit-min)); }
   .settings-list-select { align-self: start; min-height: var(--control-h-sm); align-items: center; }
   .settings-list-desc { margin-top: 0; }
 }

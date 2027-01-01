@@ -57,6 +57,8 @@ export interface CatalogMcpService {
   createPersonal(space: SpaceContext, input: McpInstallInput): Promise<LiveInstallation>;
   remove(space: SpaceContext, id: string, projectId?: string): Promise<boolean>;
   removePersonal(space: SpaceContext, id: string): Promise<boolean>;
+  /** Connects once and remembers how it went, for MCP settings. */
+  test?(space: SpaceContext, id: string, projectId?: string): Promise<unknown>;
 }
 
 const MCP_SERVICE = serverServiceKey<CatalogMcpService>("mcp.project");
@@ -318,6 +320,8 @@ export default function registerPackage(host: ServerPackageHost, options: Catalo
         const created = scope === "person"
           ? await mcp().createPersonal(rc.space, plan.input)
           : await mcp().create(rc.space, plan.input, scope === "project" ? projectId : undefined);
+        // MCP settings then say at once that the service waits for a sign-in.
+        if (entry!.mcp.auth === "oauth") void mcp().test?.(rc.space, created.id, scope === "project" ? projectId : undefined).catch(() => {});
         const notes = [...plan.notes];
         let skill: InstallRecord["skill"];
         if (entry!.agentSkill) {

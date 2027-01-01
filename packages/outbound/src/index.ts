@@ -1,5 +1,5 @@
 import { lookup as dnsLookupNative } from "node:dns/promises";
-import { request as httpRequest } from "node:http";
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
@@ -187,6 +187,78 @@ function pinOf(
   return { address, family: familyOf(address) };
 }
 
+const headersOf = (incoming: IncomingMessage): Headers => {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(incoming.headers)) {
+    if (typeof value === "string") headers.append(key, value);
+    else if (Array.isArray(value)) for (const item of value) headers.append(key, item);
+  }
+  return headers;
+};
+
+/** One request to an already-validated address. Preserves TLS SNI and Host. */
+function sendPinned(
+  url: URL,
+  resolved: { address: string; family: 4 | 6 },
+  init: Pick<PinnedHttpRequest, "method" | "headers" | "signal">,
+  onResponse: (incoming: IncomingMessage) => void,
+): ClientRequest {
+  const tls = url.protocol === "https:";
+  const send = tls ? httpsRequest : httpRequest;
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  return send({
+    protocol: url.protocol,
+    hostname: resolved.address,
+    port: url.port ? Number(url.port) : tls ? 443 : 80,
+    path: `${url.pathname}${url.search}`,
+    method: (init.method ?? "GET").toUpperCase(),
+    headers: { ...init.headers, host: url.host },
+    ...(tls ? { servername: hostname } : {}),
+    family: resolved.family,
+    lookup: (_host, _opts, callback) => {
+      (callback as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
+        null,
+        resolved.address,
+        resolved.family,
+      );
+    },
+    signal: init.signal,
+  }, onResponse);
+}
+
+const timedOut = (): Error => Object.assign(new Error("network request timed out"), {
+  code: "NETWORK_TIMEOUT",
+  name: "AbortError",
+});
+
+export interface PinnedHttpStream {
+  status: number;
+  headers: Headers;
+  body: IncomingMessage;
+}
+
+/** {@link pinnedHttpRequest} for a response of unknown length: resolves with
+ *  the headers and hands the body over unread. The caller must read or destroy
+ *  it. `timeoutMs` bounds the silence on the connection, not the whole answer. */
+export function openPinnedHttp(
+  url: URL,
+  pin: { address: string; family: 4 | 6 } | readonly string[],
+  init: Omit<PinnedHttpRequest, "maxBytes" | "completeWhen"> = {},
+): Promise<PinnedHttpStream> {
+  const resolved = pinOf(pin);
+  if (!resolved) return Promise.reject(new Error("no pinned address"));
+  return new Promise((resolve, reject) => {
+    const req = sendPinned(url, resolved, init, (incoming) => {
+      resolve({ status: incoming.statusCode ?? 0, headers: headersOf(incoming), body: incoming });
+    });
+    // After the headers this rejection is a no-op and the body reports the loss.
+    req.on("error", reject);
+    if (init.timeoutMs && init.timeoutMs > 0) req.setTimeout(init.timeoutMs, () => req.destroy(timedOut()));
+    if (init.body !== undefined) req.write(init.body);
+    req.end();
+  });
+}
+
 /** Connect to an already-validated pinned IP. Preserves TLS SNI and Host. */
 export function pinnedHttpRequest(
   url: URL,
@@ -195,10 +267,6 @@ export function pinnedHttpRequest(
 ): Promise<PinnedHttpResult> {
   const resolved = pinOf(pin);
   if (!resolved) return Promise.reject(new Error("no pinned address"));
-  const tls = url.protocol === "https:";
-  const send = tls ? httpsRequest : httpRequest;
-  const hostname = url.hostname.replace(/^\[|\]$/g, "");
-  const port = url.port ? Number(url.port) : tls ? 443 : 80;
   const method = (init.method ?? "GET").toUpperCase();
   const maxBytes = init.maxBytes;
   return new Promise((resolve, reject) => {
@@ -208,31 +276,10 @@ export function pinnedHttpRequest(
       settled = true;
       fn();
     };
-    const req = send({
-      protocol: url.protocol,
-      hostname: resolved.address,
-      port,
-      path: `${url.pathname}${url.search}`,
-      method,
-      headers: { ...init.headers, host: url.host },
-      ...(tls ? { servername: hostname } : {}),
-      family: resolved.family,
-      lookup: (_host, _opts, callback) => {
-        (callback as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
-          null,
-          resolved.address,
-          resolved.family,
-        );
-      },
-      signal: init.signal,
-    }, (incoming) => {
+    const req = sendPinned(url, resolved, init, (incoming) => {
       const chunks: Buffer[] = [];
       let size = 0;
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(incoming.headers)) {
-        if (typeof value === "string") headers.append(key, value);
-        else if (Array.isArray(value)) for (const item of value) headers.append(key, item);
-      }
+      const headers = headersOf(incoming);
       const result = (): PinnedHttpResult => ({
         status: incoming.statusCode ?? 0, headers, body: Buffer.concat(chunks, size),
       });
@@ -270,10 +317,7 @@ export function pinnedHttpRequest(
     if (init.timeoutMs && init.timeoutMs > 0) {
       req.setTimeout(init.timeoutMs, () => {
         req.destroy();
-        finish(() => reject(Object.assign(new Error("network request timed out"), {
-          code: "NETWORK_TIMEOUT",
-          name: "AbortError",
-        })));
+        finish(() => reject(timedOut()));
       });
     }
     req.on("error", (cause) => finish(() => reject(cause)));

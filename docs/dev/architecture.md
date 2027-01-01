@@ -698,9 +698,12 @@ delegated child is still settled to `failed`, but its chat stays. Forensics for
 - `behavior.ts` / `mcp.ts` — server-owned behavior instructions (`behavior.md`) and MCP
   server config (`mcp.json`), applied to OpenCode through the adapter's config applier.
   Disabled MCP servers are removed from the applied config entirely (F10); secret
-  values live in `mcp-secrets.json` and are never returned by any API. Space/project
-  servers are admin-managed; personal servers live in the person's `mcp` storage and
-  vault partition (Spaces §14.6).
+  values live in `mcp-secrets.json`, access from sign-ins in `mcp-oauth.json`, and
+  neither is ever returned by any API. Space/project servers are admin-managed;
+  personal servers live in the person's `mcp` storage and vault partition (Spaces §14.6).
+  `mcpProbe.ts` is the protocol client, `mcpOauth.ts` and `mcpSignIn.ts` sign a person in,
+  `mcpRelay.ts` is how a harness reaches a signed-in server
+  ([multi-harness](../architecture/multi-harness.md#signing-in-to-mcp-servers)).
 - `search.ts` — pure workspace matcher (projects/sessions metadata, `is:archived`).
 - `permissionPreview.ts` — redacted, risk-scored previews built server-side before
   `permission/requested` is appended.
@@ -757,9 +760,12 @@ small-model title+body draft from `git diff base...HEAD` and never submits),
 sessions `{items, total}`; POST `/import {projectId, ids}` adopts selected —
 listing sessions no longer auto-adopts), `/api/agent-profiles`, `/api/settings/behavior`,
 `/api/mcp/servers` (CRUD + POST `:id/test`|`:id/probe` reachability check that
-stores status/lastError; `:id/authorize` is an honest 501 until the backend
-bridge exists; writes need a Space admin), `/api/mcp/personal/servers` (the
-caller's own servers: CRUD, `:id/tools`, `:id/test`|`:id/probe`), `/api/mcp/access`, `/api/plugins` (+install), `/api/system/info`,
+stores the result; `:id/authorize` starts a sign-in with POST and signs out with
+DELETE; writes need a Space admin), `/api/mcp/personal/servers` (the caller's own
+servers: CRUD, `:id/tools`, `:id/test`|`:id/probe`, `:id/authorize`),
+`/api/mcp/sign-ins/:flowId` (GET follows a sign-in, POST `{address}` finishes it
+by hand, DELETE drops it), `/api/mcp/oauth/callback` (public: the browser comes
+back here), `/api/mcp/access`, `/api/plugins` (+install), `/api/system/info`,
 `/api/settings/voice` (GET/PUT engine endpoints in `data/voice.json`; a key is either a
 write-only value typed in Settings — PUT `keys: {slot: value|null}`, stored per service slot
 (`tts:<provider>`, `tts-secret:<provider>`, `dictation:<provider>`, `stt`) in owner-only
@@ -1559,7 +1565,8 @@ out-of-tree browser scripts.
 
 `sessions.db` (events, projections, queue, folders, labels, profiles),
 per-Space `packages/knowledge/knowledge.db`, per-Space `packages/memory/memory.db` (project memory; moved out of `knowledge.db` on first open, see [Memory](memory.md#storage)), per-Space `packages/usage/analytics-v2/` (rebuildable analytics checkpoint, 64 files by session-id hash; replaces the single `analytics-v1.json`, which is moved over on first read), host-account `packages/usage/usage-limits-v1.json` (last-good provider/harness limit snapshots plus bounded pace samples), `projects.json`, per-Space `packages/planner/planner.json`, per-Space `packages/agents/schedule.json` (formerly `packages/schedule/`; the shared `schedule.json` keeps only tasks whose project has no resolvable Space; the pre-split copy is kept once as `schedule.json.pre-space-split`),
-`behavior.md`, `mcp.json`, `plugins/` + `trusted-plugins/`, `packages/<id>/`
+`behavior.md`, per-Space `mcp.json` with `mcp-secrets.json` and `mcp-oauth.json` (both `0600`),
+`mcp-relay.key` (signs the bearers a harness reaches signed-in MCP servers with), `plugins/` + `trusted-plugins/`, `packages/<id>/`
 (each removable package's deployment-wide data, e.g. `packages/ssh/ssh.json`,
 `packages/walkthrough/walkthroughs.json`, `packages/dictation/{models,voices,runtime}`;
 files a package once wrote at the root are moved there on first start by

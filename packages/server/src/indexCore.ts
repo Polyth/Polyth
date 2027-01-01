@@ -163,6 +163,7 @@ import { authRequestLike, createAuthService, publicHttpIngress } from "./auth.ts
 import { createSessionEventWaiters, MAX_LONG_POLL_MS } from "./sessionEventWaiters.ts";
 import { createServerApplicationSurface } from "./applicationSurface.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { mcpCallbackRoutes } from "./routes/mcpCallback.ts";
 import { watchClaimRoutes } from "./routes/watchClaim.ts";
 import { createLimitAnnouncements, createPushNotifier, createPushService, plainTextExcerpt, type PushPayload } from "./push.ts";
 import { pushRoutes } from "./routes/push.ts";
@@ -197,6 +198,7 @@ import { resolveModelContextLimit } from "@polyth/contracts/model-context";
 import { createFailedStartupCleanupPolicy, type SessionAccountDeps } from "./failedStartupCleanup.ts";
 import { createExpiredSessionPolicy, sessionsKeptByPeople, startExpiredSessionCleanup } from "./expiredSessionCleanup.ts";
 import { createMcpConfigService, mcpEntriesFromBackendConfig, PERSONAL_MCP_PACKAGE } from "./mcp.ts";
+import { createMcpRelay, mcpRelayKey } from "./mcpRelay.ts";
 import { createCapabilityProvisioningController, reconcilePinnedHarness } from "./capabilityProvisioning.ts";
 import { guardedPermissions, spaceHasGuardedMember } from "./accountGuardrails.ts";
 import { AGENT_TOOLS_PATH, POLYTH_SESSION_CONTROL_TOOL_ID, authorizePackageToolAfterPermissions, createAgentToolBridge, packageAnswersHarness, redactToolInput, summarizeToolInput } from "./agentTools.ts";
@@ -211,7 +213,7 @@ import { assistRoutes } from "./routes/assist.ts";
 import { launchTimelineRoutes } from "./routes/launchTimelines.ts";
 import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
-import { createSessionSharingService, personPromptName, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
+import { createSessionSharingService, personDisplayName, personPromptName, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
 import { createAccountLifecycle } from "./accountLifecycle.ts";
@@ -2391,6 +2393,17 @@ export async function boot(opts: BootOptions = {}) {
     },
     people: () => personalMcpPeople,
     privateOwner: privateSessionOwner,
+    // The page's own origin when it is https: the browser comes back to where
+    // the person is signed in. Otherwise the configured one, or this computer.
+    signInOrigin: (requested) => (requested?.startsWith("https://") && URL.canParse(requested) ? new URL(requested).origin : undefined)
+      ?? services.get(SERVER_APPLICATION_SURFACE)?.publicOrigin?.() ?? `http://127.0.0.1:${port}`,
+    liveSpace: (space) => canonicalSecurity() ? spaceGateway.resolver.forUser(space.userId, space.spaceId) : space,
+    relay: () => mcpRelay,
+  });
+  const mcpRelay = createMcpRelay({
+    key: mcpRelayKey(dataDir),
+    origin: () => `http://127.0.0.1:${port}`,
+    resolve: (claims) => mcp.relayTarget(spaceGateway.resolveInternal(claims.spaceId), claims),
   });
   cleanupProjectCapabilities = (project) => {
     if (!project.spaceId) return;
@@ -4071,6 +4084,8 @@ export async function boot(opts: BootOptions = {}) {
   });
   const staticCoreRoutes: RouteHandler[] = [
     async (request) => agentTools.route(request),
+    (request) => mcpRelay.route(request),
+    mcpCallbackRoutes({ mcp, personName: personDisplayName }),
     authRoutes(auth, {
       onAccountRemoved: async (userId) => {
         const { failed } = await erasePerson(userId);

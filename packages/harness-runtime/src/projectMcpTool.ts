@@ -18,7 +18,7 @@ export function registerProjectMcpTool(host: ServerPackageHost) {
     scope: "project" as const,
     revision: "1",
     name: "polyth_mcp",
-    description: "Use MCP servers installed for this Polyth project, plus your own personal servers when this chat is private to you. List servers with action=list; read cached tool schemas with action=tools; initialize and discover tools with action=inspect; invoke one tool with action=call, serverId, toolName and arguments. This is the portable MCP path for engines without native MCP configuration. Calls are permission-gated, executed once, and never automatically retried after an uncertain outcome. Only this session's project is accessible.",
+    description: "Use MCP servers installed for this Polyth project, plus your own personal servers when this chat is private to you. List servers with action=list; read cached tool schemas with action=tools; initialize and discover tools with action=inspect; invoke one tool with action=call, serverId, toolName and arguments. This is the portable MCP path for engines without native MCP configuration. Calls are permission-gated, executed once, and never automatically retried after an uncertain outcome. Only this session's project is accessible. A server whose reason is sign-in or key waits for the person: ask them to open Settings → MCP in Polyth.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["action"],
       properties: {
@@ -50,7 +50,7 @@ export function registerProjectMcpTool(host: ServerPackageHost) {
       // owns this chat and nobody else can open it; the service decides.
       const scope = { sessionId: ctx.sessionId, ...(ctx.actorUserId ? { actorUserId: ctx.actorUserId } : {}) };
       if (action === "list") {
-        const servers = service.list(space, ctx.projectId, scope).map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, scope: s.scope, status: s.status, tools: s.inspection?.tools.map((t) => t.name) ?? [] }));
+        const servers = service.list(space, ctx.projectId, scope).map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, scope: s.scope, status: s.status, ...(s.inspection?.reason ? { reason: s.inspection.reason } : {}), tools: s.inspection?.tools.map((t) => t.name) ?? [] }));
         return { output: JSON.stringify({ servers }), metadata: { action, projectId: ctx.projectId } };
       }
       if (typeof input.serverId !== "string" || !input.serverId) return invalid("serverId is required");

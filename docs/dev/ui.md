@@ -6651,7 +6651,12 @@ host.surfaces.register({
     `stack-cover` and dimmed) and popped back off it (`pop`), and Back —
     button, Escape, native Back (`stepSettingsBack`, unless something is open
     over Settings) or a swipe toward the inline end with the list peeking in —
-    is that pop. A released dismissal hands `--settings-from` /
+    is that pop. A page that shows a view of its own (`useSettingsSubpage`: a
+    voice engine, one MCP server) goes back to itself first: the header's Back
+    and the swipe call the view's `onBack`. The page is drawn where that view
+    was, so the swipe moves the page's content alone with nothing beneath it, and
+    the page settles in from the start side on release (`arriveInPlace`).
+    A released dismissal hands `--settings-from` /
     `--settings-settle` to the ghost's `settings-out-start|end`; the entrance
     is dropped for good once a finger has moved the layer (`data-dragged`), so
     it can never replay.
@@ -9557,7 +9562,8 @@ that menu no longer finds it.
   wiring), `sheetDrag.test.ts` (drag-to-dismiss), `swipeSurface.test.ts`
   (catch-up, catching a spring-home, lost touches, owners, extent),
   `settingsNavigation.test.ts` "phone Settings knows the edge…" (origin, stage
-  stack, native Back), `workspaceEditor.test.ts` "the Workspace leads with
+  stack, native Back) and "a swipe on a page's own sub-view…",
+  `workspaceEditor.test.ts` "the Workspace leads with
   Back…", `attachmentPreviewGestures.test.ts` (media viewer paging,
   pull-down, mouse click/wheel zoom, and a zoomed image that never pages),
   `mediaZoom.test.ts` (pinch, double tap, pan bounds, mouse click/wheel zoom,
