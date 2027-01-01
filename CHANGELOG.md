@@ -21,6 +21,10 @@ milestones are named after what shipped.
   Notices (a finished agent or command, a timer, a CI result) now reach it while
   it works, and those about work it has already taken or dropped are withdrawn.
   An agent about to work on its next message is no longer reported as finished.
+- A new chat on a branch failed when the folder for that branch was taken, for
+  example by a checkout that has since switched to another branch. The chat now
+  gets a folder of its own. When Git does refuse, the notice says why instead of
+  claiming that the connection dropped.
 
 ### Changed
 

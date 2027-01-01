@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   buildLocalConflictResolutionPrompt,
   cloneRepository,
@@ -303,6 +303,53 @@ test("worktree create, list and remove (with branch cleanup)", async () => {
   assert.equal(existsSync(join(created.path, "..")), true, "a folder still holding a worktree stays");
   await git.worktrees.remove(dir, { path: keep.path });
   assert.equal(existsSync(join(created.path, "..")), false, "the emptied default folder is removed");
+});
+
+test("a worktree whose default folder is taken goes to the next free one", async () => {
+  const dir = repo();
+  const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  const first = await git.worktrees.create(dir, { branch: "wt/one" });
+  dirs.push(dirname(first.path));
+  // A checkout keeps its folder when it switches to another branch.
+  g(first.path, "switch", "-q", "-c", "wt/moved");
+
+  const again = await git.worktrees.create(dir, { branch: "wt/one" });
+  assert.equal(again.path, `${first.path}-2`);
+  const branchIn = async (folder: string) => (await git.worktrees.list(dir)).find((tree) => basename(tree.path) === folder)?.branch;
+  assert.equal(await branchIn("wt-one"), "wt/moved", "the checkout that was there is untouched");
+  assert.equal(await branchIn("wt-one-2"), "wt/one");
+
+  // Another branch can ask for the same folder name.
+  assert.equal((await git.worktrees.create(dir, { branch: "wt-one" })).path, `${first.path}-3`);
+
+  // Deleted by hand, the first checkout still holds its folder for Git.
+  rmSync(first.path, { recursive: true, force: true });
+  g(again.path, "switch", "-q", "--detach");
+  assert.equal((await git.worktrees.create(dir, { branch: "wt/one" })).path, `${first.path}-4`);
+});
+
+test("a refused worktree is settled with git's reason, a failed hook is not", async () => {
+  const dir = repo();
+  const held = await git.worktrees.create(dir, { branch: "wt/held" });
+  dirs.push(dirname(held.path));
+  await assert.rejects(git.worktrees.create(dir, { branch: "wt/held" }), (error: Error & { code?: string; mutationOutcome?: string }) => {
+    assert.match(error.message, /^'wt\/held' is already /);
+    assert.equal(error.code, "git-failed");
+    assert.equal(error.mutationOutcome, "rejected", "no checkout was made, so nothing waits to be confirmed");
+    return true;
+  });
+
+  // Git fails when the post-checkout hook does, and leaves the checkout in place.
+  const hooks = mkdtempSync(join(tmpdir(), "polyth-hooks-"));
+  dirs.push(hooks);
+  writeFileSync(join(hooks, "post-checkout"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  execFileSync("git", ["branch", "wt/hooked"], { cwd: dir });
+  execFileSync("git", ["config", "core.hooksPath", hooks], { cwd: dir });
+  await assert.rejects(git.worktrees.create(dir, { branch: "wt/hooked" }), (error: Error & { mutationOutcome?: string }) => {
+    assert.equal(error.mutationOutcome, undefined, "the checkout exists, so the failure is not settled");
+    return true;
+  });
+  assert.equal((await git.worktrees.list(dir)).some((tree) => tree.branch === "wt/hooked"), true);
 });
 
 test("worktree removal refuses to destroy uncommitted work unless forced", async () => {

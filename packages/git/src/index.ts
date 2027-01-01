@@ -8,7 +8,7 @@ import type { BufferedExecError } from "@polyth/kernel/buffered-exec";
 import { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
 import { createHash } from "node:crypto";
 import { constants as FS_CONSTANTS, existsSync, rmSync, statSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readlink, realpath, rm, rmdir, writeFile, type FileHandle } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rm, rmdir, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, posix, resolve, sep } from "node:path";
 import type { ProjectCloneInput, RemoteHost } from "@polyth/contracts";
@@ -218,6 +218,9 @@ export interface GitMergeConflicts {
 
 export interface WorktreeService {
   list(root: string): Promise<Worktree[]>;
+  /** Without `path` the checkout goes to `<repo>-worktrees/<branch>`, or to the
+   *  next free `-2`, `-3`… when that folder is taken: use the returned path. A
+   *  failure that left no checkout carries `mutationOutcome: "rejected"`. */
   create(root: string, input: { branch: string; path?: string; base?: string; newBranchOnly?: boolean }): Promise<{ path: string; branch: string }>;
   /** Git is the authority. First call is `git worktree remove` without
    *  `--force`. Dirty/untracked refusal becomes `worktree-dirty`. `--force`
@@ -1170,6 +1173,23 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
     const listed = await run(root, ["worktree", "list", "--porcelain"], true);
     if (listed.code !== 0) return { ok: false, trees: [] };
     return { ok: true, trees: parseWorktrees(listed.stdout) };
+  };
+
+  /** The folder for a checkout whose caller names none. The branch's own name
+   *  can be taken while the branch is free: a checkout keeps its folder when it
+   *  switches branches, and `a/b` and `a-b` share one. Git refuses a folder that
+   *  holds anything, or that it still has registered after someone deleted it by
+   *  hand, and by then `-b` has already made the branch. */
+  const freeWorktreePath = async (root: string, branch: string): Promise<string> => {
+    const folder = join(dirname(resolve(root)), `${basename(resolve(root))}-worktrees`);
+    const real = await realpath(folder).catch(() => folder); // Git lists real paths.
+    const registered = new Set((await listWorktrees(root)).trees.map((tree) => resolve(tree.path)));
+    const taken = async (name: string): Promise<boolean> => registered.has(join(real, name))
+      || (existsSync(join(folder, name)) && (await readdir(join(folder, name)).catch(() => [name])).length > 0);
+    const plain = sanitizeBranchDir(branch);
+    let name = plain;
+    for (let n = 2; await taken(name); n += 1) name = `${plain}-${n}`;
+    return join(folder, name);
   };
 
   const deleteOwnedBranch = async (root: string, branch: string): Promise<boolean> => {
@@ -2545,16 +2565,26 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       async create(root, input) {
         const branch = input.branch.trim();
         if (!branch) throw Object.assign(new Error("branch name is required"), { code: "invalid-input" });
-        const target = input.path
-          ? resolve(input.path)
-          : join(dirname(resolve(root)), `${basename(resolve(root))}-worktrees`, sanitizeBranchDir(branch));
+        const target = input.path ? resolve(input.path) : await freeWorktreePath(root, branch);
         await mkdir(dirname(target), { recursive: true });
         const exists = (await run(root, ["rev-parse", "--verify", `refs/heads/${branch}`], true)).code === 0;
         if (exists && input.newBranchOnly) throw Object.assign(new Error("branch already exists"), { code: "conflict" });
-        if (exists) await run(root, ["worktree", "add", target, branch]);
-        else {
-          const base = input.base ?? "HEAD";
-          await run(root, [...(input.newBranchOnly ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add", "-b", branch, target, base]);
+        try {
+          if (exists) await run(root, ["worktree", "add", target, branch]);
+          else {
+            const base = input.base ?? "HEAD";
+            await run(root, [...(input.newBranchOnly ? ["-c", "core.hooksPath=/dev/null"] : []), "worktree", "add", "-b", branch, target, base]);
+          }
+        } catch (error) {
+          // Git removes a checkout it could not finish, but also fails when only
+          // the post-checkout hook did, with the checkout in place. Without one
+          // nothing waits to be confirmed: git's reason is the whole answer.
+          const after = await listWorktrees(root);
+          const at = await realpath(target).catch(() => target);
+          if (after.ok && !after.trees.some((tree) => tree.branch === branch && resolve(tree.path) === at)) {
+            Object.assign(error as Error, { mutationOutcome: "rejected", retryability: "safe" });
+          }
+          throw error;
         }
         return { path: target, branch };
       },
