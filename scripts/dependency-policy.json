@@ -3,7 +3,7 @@
   "budget": {
     "npmLockPackages": {
       "package-lock.json": 331,
-      "tools/release/package-lock.json": 305
+      "tools/release/package-lock.json": 304
     },
     "cargoLockCrates": {
       "Cargo.lock": 495,
