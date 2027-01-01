@@ -233,9 +233,9 @@ when the locale switches between LTR and RTL.
 | `--space-6` | 32px spacing step. |
 | `--density-scale` | Active interface-density multiplier used by conversation geometry. |
 | `--gutter` | Standard desktop content gutter; aliases `--space-5`. |
-| `--screen-gutter` | Compact/phone screen gutter; aliases `--space-4`. |
+| `--screen-gutter` | Compact/phone screen gutter; aliases `--space-4`, and `--space-3` on a phone (up to 620px wide, or a phone on its side), where it, `--conversation-inset` and `--conversation-chrome-inset` are one 12px margin: the header islands, the new chat's rows, the transcript, the composer and every page stand on the same line. |
 | `--chat-measure` | Shared reading measure for the chat timeline, composer, and inline conversation widgets. Settings → Chat → Width picks it: *Normal* 768px, *Wide* 1180px, *Ultra wide* 1600px. A measure wider than the workspace meets the gutters instead of overflowing, and the floating launcher strip's lane is reserved in the frame so the timeline, composer and header keep one right edge. |
-| `--conversation-inset` | Density-scaled conversation gutter. |
+| `--conversation-inset` | Density-scaled conversation gutter; on a phone the same as `--conversation-chrome-inset`. |
 | `--conversation-chrome-inset` | Density-scaled viewport inset for floating conversation chrome. |
 | `--conversation-related-gap` | Gap between tightly related conversation content. |
 | `--conversation-row-gap` | Gap between repeated activity rows. |

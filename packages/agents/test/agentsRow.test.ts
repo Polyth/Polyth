@@ -58,10 +58,17 @@ test("a tap opens the agent's own conversation at the newest; nobody to show dra
   const faces = [...container.querySelectorAll("button")];
   assert.deepEqual(faces.map((face) => face.textContent), ["Asks", "News", "Quiet", "Working", "Paused"]);
   assert.match(faces[0]!.getAttribute("aria-label") ?? "", /^Open agent Asks\. \S/, "its state is said, not only coloured");
+  assert.equal(container.querySelector(".agents-row")!.getAttribute("data-full"), "true", "enough faces to fill a phone's line");
   await act(async () => faces[0]!.click());
   assert.deepEqual(opened, [["agents", "Asks", { projectId: "polyth" }]]);
   assert.deepEqual(takeAgentPageRequest("Asks"), { agentId: "Asks", tab: "conversation", latest: true });
   assert.equal(navigated, 1);
+  await close();
+
+  close = await show({ query: "ask", placement: "picker" });
+  const narrowed = container.querySelector(".agents-row")!;
+  assert.equal(narrowed.hasAttribute("data-full"), false, "a few faces stay a centred group");
+  assert.equal(narrowed.getAttribute("data-placement"), "picker", "the project list has a margin of its own");
   await close();
 
   tasks = [];

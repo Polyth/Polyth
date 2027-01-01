@@ -1030,7 +1030,7 @@
   justify-items: center;
   align-content: start;
   gap: var(--space-2);
-  /* On a phone the fifth face always peeks in: there is more to scroll to. */
+  /* In a narrow project list the fifth face always peeks in: there is more to scroll to. */
   width: min(84px, (100% + var(--scroll-affordance)) / 4.45);
   padding: var(--space-2) var(--space-1);
   border: 0;
@@ -1052,6 +1052,51 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+/* On a phone the row runs off both screen edges, and the edge is the cut, so
+   nothing fades. The first mark stands on the screen margin, over the
+   composer's edge, and the last one does too once it is scrolled to. The mark
+   after the last whole face is cut in half: there is more to scroll to. Faces
+   that all fit spread between the margins; up to three stay a group. */
+@media (max-width: 480px) {
+  .agents-row.ui-scroll-tabs {
+    --row-margin: var(--screen-gutter);
+    /* From the row's edge to the centre of a mark that stands on the margin. */
+    --row-edge: calc(var(--row-margin) + 23px);
+    padding-inline: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  /* The project list is a popover: its edge is the cut, its search field the margin. */
+  .agents-row[data-placement="picker"] {
+    --row-margin: var(--space-2);
+    margin-inline: calc(var(--space-1) * -1);
+  }
+  .agents-row .agents-row-face {
+    --face: calc((100% - var(--row-edge)) / var(--row-faces, 4));
+    width: var(--face);
+    padding-inline: 2px;
+  }
+  .agents-row[data-full] { justify-content: space-between; }
+  .agents-row[data-full] > .agents-row-face:is(:first-child, :last-child) {
+    width: calc(var(--face) / 2 + var(--row-edge));
+    margin-inline: 0;
+    padding-inline: var(--space-1);
+  }
+  .agents-row[data-full] > .agents-row-face:first-child { justify-items: start; }
+  .agents-row[data-full] > .agents-row-face:last-child { justify-items: end; }
+  .agents-row[data-full] > .agents-row-face:is(:first-child, :last-child) > .agent-mark { margin-inline: calc(var(--row-margin) - var(--space-1)); }
+  /* Centred under its mark while it fits beside the screen edge; a longer word
+     grows inward instead of being cut by it. */
+  .agents-row[data-full] > .agents-row-face:is(:first-child, :last-child) > .agents-row-name {
+    width: min-content;
+    min-width: calc(2 * (var(--row-edge) - var(--space-1)));
+    overflow-wrap: break-word;
+  }
+}
+/* A wide phone holds five. */
+@container hero-body (min-width: 388px) {
+  .agents-row { --row-faces: 5; }
 }
 /* Something for the person: amber waits for them, blue is news. */
 .agents-row :is([data-phase="needs-you"], [data-phase="review"], [data-phase="stopped"], [data-phase="alert"], [data-phase="unread"]) .agent-mark::after {

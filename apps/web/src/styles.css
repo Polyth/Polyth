@@ -13538,10 +13538,21 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   gap: var(--space-3) var(--space-2);
 }
 .hero-apps[data-labels="false"] { grid-template-columns: repeat(auto-fit, calc(var(--hero-app-tile) + var(--space-2))); }
-/* Eight tiles share one row of the 640px column; phones keep the wider gap
-   and their balanced four-up rows. */
+/* Eight tiles share one row of the 640px column. */
 @media (min-width: 481px) {
   .hero-apps:not(.hero-apps--edit, .hero-apps--available) { column-gap: var(--space-1); }
+}
+/* A phone row runs from one screen margin to the other, so its outer tiles
+   stand over the composer's edges: six bare tiles to a line, sized to fit the
+   narrow phones too, or four with names. Up to three stay a centred group. */
+@media (max-width: 480px) {
+  .hero-widget > .hero-apps[data-full] { justify-content: space-between; }
+  .hero-widget > .hero-apps[data-labels="false"] {
+    /* 1px of slack, so rounding never drops the sixth to a second line. */
+    --hero-app-tile: clamp(var(--tap), (100cqi - 5 * var(--space-3) - 1px) / 6, 52px);
+    grid-template-columns: repeat(auto-fit, var(--hero-app-tile));
+    column-gap: var(--space-3);
+  }
 }
 .hero-apps > li { position: relative; display: flex; justify-content: center; }
 .hero-app {
@@ -14027,6 +14038,11 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
      a chip is its own target without a caret, and the lock itself is the switch. */
   .context-strip,
   .context-selector-all { --context-tile: 32px; }
+  /* Alone on the row the project has no lit field around it, so its tile, not
+     the chip's padding and edge, starts over the card's. */
+  .session-context-bar > .context-selector-project { margin-inline-start: calc(var(--space-2) * -1 - 1px); }
+  /* The tile, not the tap box around it, ends the row over the card's edge. */
+  .context-selector-all { margin-inline-end: calc((var(--context-tile) - max(var(--control-h-sm), var(--hit-min))) / 2); }
   .context-strip { gap: 0; }
   .context-here { gap: 0; }
   .context-here :is(.picker-caret, .context-isolation-label) { display: none; }
@@ -14036,6 +14052,9 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   .context-here .context-isolation-control[data-active] .context-isolation-icon { color: var(--accent-text); }
   .stage-new { --dock-bg: color-mix(in srgb, var(--bg) 94%, var(--elevated)); }
   .hero-body { padding: var(--space-5) var(--screen-gutter) var(--space-4); }
+  /* A row's own padding is its pill: that reaches into the margin, and the
+     status mark and the time stand on it. */
+  .hero-recent { margin-inline: calc(var(--space-2) * -1); }
   /* Last-resort guard: on a very short band (small phone + tall keyboard)
      the dock scrolls instead of clipping its own send button. */
   .hero-dock {

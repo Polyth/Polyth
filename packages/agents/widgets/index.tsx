@@ -85,7 +85,7 @@ export default defineWebPackage((host) => () => {
       },
       // Above the new chat's full project list there is room for one row only.
       render: (context) => context.placement === "picker"
-        ? createElement(AgentsRow, { host, query: context.query as string, onNavigate: context.onNavigate as () => void })
+        ? createElement(AgentsRow, { host, placement: "picker", query: context.query as string, onNavigate: context.onNavigate as () => void })
         : createElement(AgentNavSection, { host, context: context as AgentNavContext }),
     }),
     // An agent's own session, opened in Chat, leads its header with Back to

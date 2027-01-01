@@ -49,6 +49,8 @@ test("the core token contract is isolated, imported first, and fully documented"
   // shell (shellDirection.ts).
   assert.deepEqual(rules.map((rule) => rule.selector), [
     ":root",
+    // A phone's one side margin.
+    "@media (max-width: 620px), (max-height: 480px) and (pointer: coarse)",
     '[dir="rtl"]',
     '[dir="ltr"]',
     ":root, .focus-conversation, .widget-conversation, .activity-group, .agent-status-dock, .subagent-island, .prompt-nav-panel",

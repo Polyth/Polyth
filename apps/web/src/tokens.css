@@ -493,6 +493,16 @@
   --term-a15: #f6f7f9;
 }
 
+/* A phone has one side margin. The floating chrome, the transcript, the
+   composer and every page read it through these two roles, so their edges
+   stand on one line. */
+@media (max-width: 620px), (max-height: 480px) and (pointer: coarse) {
+  :root {
+    --screen-gutter: var(--space-3);
+    --conversation-inset: var(--conversation-chrome-inset);
+  }
+}
+
 /* Engines without dynamic viewport units (Android System WebView before
    Chromium 108, which a phone on our minSdk 24 can still run) drop `100dvh`
    at computed-value time, so every height built from the frame defaults above

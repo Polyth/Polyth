@@ -26,8 +26,10 @@ export function agentFaces(agents: readonly ScheduleTaskDto[], query = ""): { ag
     .sort((a, b) => RANK[a.live.phase] - RANK[b.live.phase] || a.agent.createdAt - b.agent.createdAt);
 }
 
-export default function AgentsRow({ host, query, editing = false, onNavigate }: {
+export default function AgentsRow({ host, placement, query, editing = false, onNavigate }: {
   host: WebPackageHost;
+  /** On top of the full project list instead of the new-chat screen. */
+  placement?: "picker";
   /** Only the agents whose name holds it. */
   query?: string;
   /** The screen is being arranged: with no agents there is still a tile to hold. */
@@ -39,7 +41,14 @@ export default function AgentsRow({ host, query, editing = false, onNavigate }: 
   const faces = useMemo(() => agentFaces(agents ?? [], query), [agents, query]);
   if (faces.length === 0) return editing ? <p className="agents-row-none">{tr("agents.navSection")}</p> : null;
   return (
-    <div className="agents-row ui-scroll-tabs" role="group" aria-label={tr("agents.navSection")}>
+    <div
+      className="agents-row ui-scroll-tabs"
+      data-placement={placement}
+      // Enough faces to run a phone's line from margin to margin.
+      data-full={faces.length > 3 ? "true" : undefined}
+      role="group"
+      aria-label={tr("agents.navSection")}
+    >
       {faces.map(({ agent, live }) => {
         const name = agentName(agent);
         const project = projects.find(({ id }) => id === agent.projectId);

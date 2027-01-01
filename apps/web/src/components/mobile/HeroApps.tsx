@@ -44,7 +44,13 @@ export function HeroAppsWidget() {
   if (apps.length === 0) return null;
   return (
     <HeroWidget id="apps">
-      <ul className="hero-apps" aria-label={tr("workspace.heroapps.title")} data-labels={prefs.labels ? "true" : "false"}>
+      <ul
+        className="hero-apps"
+        aria-label={tr("workspace.heroapps.title")}
+        data-labels={prefs.labels ? "true" : "false"}
+        // Enough tiles to run a phone's line from margin to margin.
+        data-full={apps.length > 3 ? "true" : undefined}
+      >
         {apps.map((app) => (
           <li key={app.id}>
             <button

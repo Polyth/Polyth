@@ -4370,7 +4370,11 @@ a typed project the package is not relevant to. Pinned in
 **New Chat Apps** (`builtin.hero-apps`, `components/mobile/HeroApps.tsx`):
 package windows the user pins onto the screen as icon tiles (rail glyph on an
 accent-tinted squircle, optional name under it) in a centred grid whose short
-last row aligns to the columns. A tile opens the window through the
+last row aligns to the columns. On a phone four tiles or more run from one
+screen margin to the other, six bare tiles to a line or four with names, so the
+outer ones stand over the composer's edges; the agents row
+(`packages/agents/widgets/styles.css`) and the Recent list keep the same two
+lines (`heroEdges.test.ts`). A tile opens the window through the
 capability's `open()`. Candidates are `useWindowPackages()` (same set as
 Shortcuts' *Package windows*); nothing is pinned by default, so the widget
 renders nothing until the user picks apps. The Apps fold-out in Customize
