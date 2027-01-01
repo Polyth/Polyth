@@ -691,6 +691,8 @@ export const bg: AgentsMessages = {
   "agents.need.approveMessageValue": "Да, направи го: {need}",
   "agents.need.declineMessageValue": "Не, не прави това: {need}. Затвори молбата и потърси друг начин, ако има.",
   "agents.need.declined": "Отказано",
+  "agents.need.settled": "Решено",
+  "agents.need.settledValue": "Решено: {what}",
   "agents.attention.stoppedTitleValue": "Спрян след {count} поредни незавършени изпълнения",
   "agents.attention.stoppedDetail": "Няма да се събужда по график, докато не го възобновите.",
   "agents.attention.budgetDetail": "Ще се събуди сам, щом в последните 24 часа се освободи място.",

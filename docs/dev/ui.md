@@ -7137,8 +7137,18 @@ all of that width, a short one too; the person's own takes at most 85% of it.
   two is the person's message: it settles the request with the answer kept on it
   (`done.answer`) and wakes the agent. One that is refused opens the request
   again and says why. Done settles the request without waking the agent; for the
-  rest of that day "no" and "done" can be taken back. The agent closes one itself
-  with a `Resolved:` line.
+  rest of that day "no" and "done" can be taken back.
+
+  The person may also answer in words of their own, on the page or in the
+  agent's full chat. The words go to the agent as they are and the page guesses
+  nothing from them. From then on the question or decision is the agent's move
+  (`waitingNeeds`): its buttons, the status line and the badges let go of it at
+  once, and only the words of the question stay. Then the agent's report says
+  which it was. Settled (`Resolved:`), one pale line under the question tells
+  what came of it ("Settled: monthly, from the 5th"), for that day with Undo
+  beside it. About something else (`Not resolved:`), or the run failed, and the
+  buttons are back. A `Needs you:` request never goes away this way: words do not
+  do the work.
 - **What a run in progress waits for.** A permission in the words of what it
   would do, a question with its answers, or the host's own card where a line
   cannot say it whole. What comes of it without an answer is said beside the

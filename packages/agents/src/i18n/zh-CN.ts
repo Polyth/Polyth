@@ -691,6 +691,8 @@ export const zhCN: AgentsMessages = {
   "agents.need.approveMessageValue": "可以，去做：{need}",
   "agents.need.declineMessageValue": "不，不要这样做：{need}。关闭这个请求，如果有其他办法就换一种。",
   "agents.need.declined": "已拒绝",
+  "agents.need.settled": "已解决",
+  "agents.need.settledValue": "已解决：{what}",
   "agents.attention.stoppedTitleValue": "连续 {count} 次运行未完成后已停止",
   "agents.attention.stoppedDetail": "在你恢复之前，它不会再按计划唤醒。",
   "agents.attention.budgetDetail": "最近 24 小时有余量后，它会自行再次唤醒。",

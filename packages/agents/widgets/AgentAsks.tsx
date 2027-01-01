@@ -13,6 +13,7 @@ import { AgentCards, type CardControls } from "./AgentCards.tsx";
 import { agentAttention } from "./agentFailure.ts";
 import { NeedLanded, NeedLinks } from "./AgentNeeds.tsx";
 import { useNotice } from "./agentNotice.ts";
+import { settledWords } from "./needSettled.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
 import { factLines, mayWords, requestNote, useRequest } from "./AgentRequests.tsx";
 import { isToday, timeOf, whenOf } from "./agentDates.ts";
@@ -145,6 +146,8 @@ function NeedCard({ need, count, told }: { need: OpenNeed; count: string | null;
   const done = run?.needs?.[need.index]?.done;
   const options = need.options ?? [];
   const kind = given?.kind ?? done?.answer ?? "done";
+  /** Nobody pressed anything here: the agent closed it, or is reading what the person wrote to it. */
+  const elsewhere = given ? null : done ? settledWords({ ...need, done }) : tr("agents.thinking");
   return (
     <>
       <Said
@@ -156,9 +159,9 @@ function NeedCard({ need, count, told }: { need: OpenNeed; count: string | null;
       </Said>
       {going || !told.waits ? (
         <Given
-          words={given?.words ?? tr(kind === "yes" ? "agents.need.approve" : kind === "no" ? "agents.need.decline" : "agents.need.done")}
-          // The agent acts on a yes and on an answer; a no and what the person did can be taken back.
-          onUndo={!going && (kind === "no" || (kind === "done" && !need.kind)) ? () => { told.onStay(); setGiven(null); void page.reopenNeed(need); } : undefined}
+          words={given?.words ?? elsewhere ?? tr(kind === "yes" ? "agents.need.approve" : "agents.need.done")}
+          // The agent acts on a yes and on an answer; a no, what the person did and what the agent closed can be taken back.
+          onUndo={!going && (given || done) && (kind === "no" || done?.by === "agent" || (kind === "done" && !need.kind)) ? () => { told.onStay(); setGiven(null); void page.reopenNeed(need); } : undefined}
         />
       ) : (
         <div className="agent-card-answers">

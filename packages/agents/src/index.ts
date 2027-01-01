@@ -30,13 +30,17 @@ import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark
 import {
   openNeeds,
   sameNeed,
+  answerable,
   appendToNotebook,
   clipReport,
   headlineFrom,
   mergeArtifacts,
   NOTEBOOK_LIMIT,
   parseAgentReport,
+  unsaidOf,
+  withPerson,
   type AgentNeed,
+  type AgentReport,
   type NeedAnswer,
   type AgentNotifyPolicy,
   type AgentSignal,
@@ -1042,6 +1046,9 @@ export interface ScheduleRunSettlement {
   resumed?: number;
   steered?: boolean;
   stopped?: boolean;
+  /** Which of the requests its final message says nothing of (`unsaidOf`) the
+   *  person's words settled, by their text; absent when nobody could tell. */
+  settled?: string[];
   /** The newest event of the session the settlement read. What began at or
    *  after it is not this run's. */
   throughSeq?: number;
@@ -2157,10 +2164,6 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     }
   };
 
-  /** The run answers the person's own words, not what another chat wrote. */
-  const withPerson = (rec: ScheduleRunRecord): boolean =>
-    rec.outside !== "chat" && Boolean(rec.input || rec.attachments?.length);
-
   /** `Next wake:` lines of a conversation with the person: only a run that
    *  carries the person's words relays what they asked for later (a
    *  scheduled run's lines are ignored). A report read again replaces what
@@ -2190,10 +2193,35 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     rerest(task);
   };
 
+  const earlierThan = (task: ScheduleTask, rec: ScheduleRunRecord): ScheduleRunRecord[] =>
+    (task.history ?? []).filter((run) => run !== rec);
+  const readReport = (task: ScheduleTask, rec: ScheduleRunRecord, text: string): AgentReport =>
+    parseAgentReport(text, { requests: earlierThan(task, rec).flatMap((run) => (run.needs ?? []).map((need) => need.text)) });
+
+  /** The agent's word on its earlier requests, wherever they were asked: no
+   *  longer waiting (`resolved`), or after all still so. What the person
+   *  settled stands. */
+  const settleNeeds = (task: ScheduleTask, rec: ScheduleRunRecord, said: Pick<AgentReport, "resolved"> & Partial<Pick<AgentReport, "unresolved" | "needs">>): void => {
+    // Closed since then, it was closed for this very report before that came.
+    const from = rec.untold ?? rec.startedAt;
+    for (const need of earlierThan(task, rec).flatMap((run) => run.needs ?? [])) {
+      if (need.done?.by === "user") continue;
+      const named = ({ text }: { text: string }): boolean => sameNeed(text, need.text);
+      const fresh = !need.done || need.done.at >= from;
+      const closed = said.resolved.find(named);
+      // Asked again in the same breath, it waits after all.
+      if (said.unresolved?.some((text) => named({ text })) || (fresh && said.needs?.some(named))) delete need.done;
+      else if (closed && fresh) {
+        const note = closed.note ?? need.done?.note;
+        need.done = { at: now(), by: "agent", ...(note ? { note } : {}) };
+      }
+    }
+  };
+
   /** A run's final message, as its record keeps it. The report line, notes
    *  and listed artifacts are protocol, not prose: they are kept apart. */
   const applyReport = (task: ScheduleTask, rec: ScheduleRunRecord, text: string, ok: boolean): void => {
-    const report = parseAgentReport(text);
+    const report = readReport(task, rec, text);
     if (report.body) rec.summary = clipReport(report.body, SUMMARY_LIMIT);
     else delete rec.summary;
     // The report owns what the agent listed; what Polyth found in the run
@@ -2212,7 +2240,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     else delete rec.needs;
     // Asking the person again for what already waits, with the same figures,
     // is not news: filed quietly, so it neither lights up nor notifies.
-    const repeated = ok && !rec.input ? repeatedReport(rec, (task.history ?? []).filter((run) => run !== rec), now()) : undefined;
+    const repeated = ok && !rec.input ? repeatedReport(rec, earlierThan(task, rec), now()) : undefined;
     if (repeated) {
       rec.repeat = repeated;
       rec.signal = "quiet";
@@ -2222,15 +2250,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       else remember(task, rec, report.remember);
       setAside(task, rec, report.nextWake);
       relay(task, rec, report);
-      // What the agent says no longer waits is settled wherever it was asked.
-      for (const words of report.resolved) {
-        for (const run of task.history ?? []) {
-          if (run === rec) continue;
-          for (const need of run.needs ?? []) {
-            if (!need.done && sameNeed(need.text, words)) need.done = { at: now(), by: "agent" };
-          }
-        }
-      }
+      settleNeeds(task, rec, report);
     }
   };
 
@@ -2243,7 +2263,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (result.error) rec.error = result.error;
     else delete rec.error;
     if (result.summary !== undefined) {
+      const asked = result.status === "ok" ? answerable(task.history, rec.runId) : [];
+      const unsaid = unsaidOf(asked, result.summary);
       applyReport(task, rec, result.summary, result.status === "ok");
+      // The person wrote after these and the agent went on without a word on
+      // whether that settled them. Where nobody could tell, what it asked last
+      // counts as answered; nobody's yes or no is assumed.
+      settleNeeds(task, rec, {
+        resolved: unsaid.filter((need) => result.settled?.includes(need.text) ?? (need.kind === "question" && need.runId === asked[0]!.runId)),
+      });
     } else if (result.status === "ok") {
       rec.signal = "update";
     }
@@ -2389,7 +2417,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           const untold = rec.untold !== undefined;
           delete rec.untold;
           const late = scan.report;
-          const adopted = !!late && (untold || clipReport(parseAgentReport(late.text).body, SUMMARY_LIMIT) !== (rec.summary ?? ""));
+          const adopted = !!late && (untold || clipReport(readReport(task, rec, late.text).body, SUMMARY_LIMIT) !== (rec.summary ?? ""));
           if (adopted) {
             applyReport(task, rec, late.text, true);
             // What was told before it was not this report.
@@ -2664,6 +2692,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       delete task.queuedHeld;
     }
     pushHistory(task, rec);
+    const asked = answerable(task.history, runId);
+    if (asked.length) wake.asked = asked;
     inFlight.add(runId);
     const cancel = new AbortController();
     admitting.set(runId, cancel);

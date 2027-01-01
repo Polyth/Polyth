@@ -6,7 +6,7 @@ import type { SpaceContext } from "@polyth/contracts";
 import { serverServiceKey } from "@polyth/plugins";
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { agentLive, isReport, isScheduledMessage, isUnread, type AgentPhase } from "./agentLive.ts";
-import { headlineFrom, openNeeds, type AgentNeed, type NeedAnswer } from "./agentReport.ts";
+import { headlineFrom, waitingNeeds, type AgentNeed, type NeedAnswer } from "./agentReport.ts";
 import { AGENT_INPUT_LIMIT } from "./agentThread.ts";
 import { validateClientId, type ScheduleRunRecord, type ScheduleService, type ScheduleTask } from "./index.ts";
 import { agentsLocales } from "./i18n/index.ts";
@@ -192,7 +192,7 @@ const glance = (task: ScheduleTask, now: number, words: AgentsWords): AgentGlanc
     waiting: live.waiting.map(({ run, request }) => ({
       kind: request.kind, requestId: request.requestId, sessionId: run.sessionId!, title: clean(request.title), since: request.since,
     })),
-    needs: openNeeds(history, now, NEEDS_SHOWN).map((need) => needGlance(need.runId, need.index, need)),
+    needs: waitingNeeds(task, now, NEEDS_SHOWN).map((need) => needGlance(need.runId, need.index, need)),
   };
 };
 

@@ -691,6 +691,8 @@ export const ptBR: AgentsMessages = {
   "agents.need.approveMessageValue": "Sim, pode fazer: {need}",
   "agents.need.declineMessageValue": "Não, não faça isso: {need}. Feche o pedido e procure outro jeito, se houver.",
   "agents.need.declined": "Recusado",
+  "agents.need.settled": "Resolvido",
+  "agents.need.settledValue": "Resolvido: {what}",
   "agents.attention.stoppedTitleValue": "Parado depois de {count} execuções seguidas sem terminar",
   "agents.attention.stoppedDetail": "Ele não vai acordar pela agenda até você retomá-lo.",
   "agents.attention.budgetDetail": "Ele volta a acordar sozinho quando as últimas 24 horas tiverem espaço.",

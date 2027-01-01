@@ -81,7 +81,7 @@ test("the last Report line sets the signal and headline; Remember lines become n
   assert.match(report.body, /inside a code sample/, "fenced protocol text is content");
   assert.doesNotMatch(report.body, /3 commits landed/);
 
-  assert.deepEqual(parseAgentReport("Report: quiet"), { signal: "quiet", body: "", remember: [], needs: [], resolved: [], nextWake: [], lookAfter: [], letGo: [], artifacts: [] });
+  assert.deepEqual(parseAgentReport("Report: quiet"), { signal: "quiet", body: "", remember: [], needs: [], resolved: [], unresolved: [], nextWake: [], lookAfter: [], letGo: [], artifacts: [] });
   assert.equal(parseAgentReport("All good.").signal, undefined);
 });
 
@@ -168,7 +168,7 @@ test("a request about a chat leads to it, and its words stay plain", () => {
     { text: "Merge Fix rounding into devel", kind: "decision", detail: "CI is green", url: CHAT },
     { text: "Fix servers - older ones", detail: "look at it on a phone", url: CHAT },
   ]);
-  assert.deepEqual(report.resolved, ["Merge Fix cart — again into main"], "a dash in a chat's title is no reason");
+  assert.deepEqual(report.resolved, [{ text: "Merge Fix cart — again into main", note: "you did it" }], "a dash in a chat's title is no reason");
   assert.equal(report.headline, "Fix rounding is ready");
   assert.equal(report.body, "Two fixes are ready.");
   assert.match(REPORT_INSTRUCTIONS, /the link of the chat it is about/);

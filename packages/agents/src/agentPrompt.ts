@@ -7,7 +7,7 @@ import type { AgentContinuation, AgentFreshReason, ThreadTarget } from "./agentT
 import type { AgentRecalled } from "./agentMemory.ts";
 import { describeEvent, type AgentEvent } from "./agentEvents.ts";
 import { morningLines } from "./agentMorning.ts";
-import { NOTEBOOK_LIMIT, openNeeds, REPORT_INSTRUCTIONS, REPORT_REMINDER } from "./agentReport.ts";
+import { NOTEBOOK_LIMIT, openNeeds, REPORT_INSTRUCTIONS, REPORT_REMINDER, type OpenNeed } from "./agentReport.ts";
 
 export type AgentTrigger = "schedule" | "manual" | "event" | "heartbeat";
 
@@ -48,6 +48,9 @@ export interface AgentWake {
   unheard?: Array<{ text: string; at: number; files?: number }>;
   /** Nobody has said hello to the person today: this run may (`opensDay`). */
   opensDay?: boolean;
+  /** What the agent had asked that this message of the person may answer, so
+   *  that its report says whether it did (`answerable`). */
+  asked?: OpenNeed[];
 }
 
 /** How long the person's words to a run that never started wait for a run
@@ -229,6 +232,36 @@ interface ComposeOptions {
   self?: { id: string; name: string; wakes: string };
 }
 
+/** What it already asked for: so it neither asks again nor forgets to close
+ *  what was settled. Of what the person's words now may answer (`asked`) it
+ *  says either way, for only it can tell whether they did. */
+function requestLines(open: readonly OpenNeed[], asked: readonly OpenNeed[], zone: string | undefined): string[] {
+  const answers = (need: OpenNeed): boolean => asked.some(({ runId, index }) => runId === need.runId && index === need.index);
+  return [
+    "Still waiting for the user, from your earlier reports (do not ask again; if one is settled or no longer matters, close it with \"Resolved: <the same words> — <what was settled, in a few words>\"):",
+    ...open.map((need) => `- ${need.text} (since ${formatWhen(need.since, zone).slice(0, 10)}${answers(need) ? "; what the user wrote now may answer it" : ""})`),
+    ...(open.some(answers) ? [
+      "Only you can tell whether it did, so your final message says so of each: an answer in any words, a no or a \"later\" settles it (that Resolved line); if they wrote about something else or asked you something back, add a line \"Not resolved: <the same words>\".",
+    ] : []),
+  ];
+}
+
+/** All the context blocks of one turn share 2 KB, and one that does not fit is dropped whole. */
+const REQUESTS_CONTEXT_BYTES = 1_200;
+
+/** The same for a turn the person began in the conversation itself, which has
+ *  no wake to say it. Empty when nothing waits. */
+export function requestsContext(open: readonly OpenNeed[], asked: readonly OpenNeed[], zone?: string): string {
+  const block = (needs: readonly OpenNeed[]): string => `<polyth-agent-requests>\n${requestLines(needs, asked, zone).join("\n")}\n</polyth-agent-requests>`;
+  const size = new TextEncoder();
+  // Newest first, so what was asked last is never the one left out.
+  for (let count = open.length; count > 0; count -= 1) {
+    const text = block(open.slice(0, count));
+    if (count === 1 || size.encode(text).length <= REQUESTS_CONTEXT_BYTES) return text;
+  }
+  return "";
+}
+
 /** What its instructions do not tell an agent: that its clock and notebook are
  *  kept by Polyth, and the one call that changes them. Without it an agent
  *  looks for them in files, and keeps time with timers. */
@@ -406,12 +439,7 @@ export function composeAgentPrompt(
     for (const note of wake.setAside) lines.push(`- ${wakeNoteLine(note, zone)}`);
   }
   const waiting = wake.trigger === "heartbeat" && !wake.light && !wake.opensDay ? [] : openNeeds(task.history, wake.at);
-  if (waiting.length) {
-    // What it already asked for: so it neither asks again nor forgets to
-    // close what was settled.
-    lines.push("", "Still waiting for the user, from your earlier reports (do not ask again; if one is settled or no longer matters, close it with \"Resolved: <the same words>\"):");
-    for (const need of waiting) lines.push(`- ${need.text} (since ${formatWhen(need.since, zone).slice(0, 10)})`);
-  }
+  if (waiting.length) lines.push("", ...requestLines(waiting, wake.asked ?? [], zone));
   // A light check in between neither hides the cut run nor is one to finish.
   const unfinished = unfinishedRun(task.history?.filter((run) => !run.light));
   if (unfinished && wake.trigger !== "heartbeat") {

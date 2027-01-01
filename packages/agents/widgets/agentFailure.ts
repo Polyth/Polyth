@@ -2,7 +2,7 @@
 // person on an agent's page. DOM-free so it is tested directly.
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { openNeeds, type OpenNeed } from "../src/agentReport.ts";
+import { waitingNeeds, type OpenNeed } from "../src/agentReport.ts";
 import { failureDetail as detailOf, failureTitle as titleOf, plainError, runCause } from "../src/runFailure.ts";
 import { agentState } from "./agentModel.ts";
 
@@ -21,7 +21,7 @@ export type AttentionItem =
   | { kind: "route"; key: string; run: ScheduleRunDto; detail: string }
   /** The newest run stopped on a request nobody answered. */
   | { kind: "approval"; key: string; run: ScheduleRunDto }
-  /** What a report said only the person can do. */
+  /** What a report asked of the person, and they have not answered. */
   | { kind: "need"; key: string; need: OpenNeed };
 
 /** Everything on an agent's page that waits for the person, most urgent
@@ -53,6 +53,6 @@ export function agentAttention(task: ScheduleTaskDto, now = Date.now()): Attenti
     if (cause === "route") items.push({ kind: "route", key: `route-${last.runId}`, run: last, detail: plainError(last.error) });
     else if (cause === "approval") items.push({ kind: "approval", key: `approval-${last.runId}`, run: last });
   }
-  for (const need of openNeeds(history, now)) items.push({ kind: "need", key: `need-${need.runId}-${need.index}`, need });
+  for (const need of waitingNeeds(task, now)) items.push({ kind: "need", key: `need-${need.runId}-${need.index}`, need });
   return items;
 }

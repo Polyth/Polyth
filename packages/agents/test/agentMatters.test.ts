@@ -188,7 +188,7 @@ test("the page's route begins one as the agent's person, and another Space finds
   const pkg = registerPackage(host as never);
   await pkg.onEnable!();
   t.after(async () => { await pkg.onDisable!(); assert.equal(contributors.size, 0); });
-  assert.equal(contributors.size, 2, "the matters' lines and an unfinished run's reminder");
+  assert.equal(contributors.size, 3, "the matters' lines, an unfinished run's reminder and what still waits for an answer");
   const schedule = services.get(serverServiceKey("agents").id) as { create(input: unknown): ScheduleTask };
   const { id } = schedule.create({ projectId: "p", spaceId: "home", ownerUserId: "olena", title: "Склад", prompt: "Стеж.", kind: "every", everyMinutes: 60 });
   const ask = async (method: "GET" | "POST", path: string, spaceId: string, userId: string, body: JsonObject = {}) => {

@@ -691,6 +691,8 @@ export const pt: AgentsMessages = {
   "agents.need.approveMessageValue": "Sim, avança: {need}",
   "agents.need.declineMessageValue": "Não, não faças isto: {need}. Fecha o pedido e procura outra forma, se houver.",
   "agents.need.declined": "Recusado",
+  "agents.need.settled": "Resolvido",
+  "agents.need.settledValue": "Resolvido: {what}",
   "agents.attention.stoppedTitleValue": "Parado depois de {count} execuções seguidas por terminar",
   "agents.attention.stoppedDetail": "Não volta a acordar pelo agendamento até o retomar.",
   "agents.attention.budgetDetail": "Volta a acordar sozinho quando as últimas 24 horas tiverem espaço.",

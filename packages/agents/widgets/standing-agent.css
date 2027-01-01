@@ -34,6 +34,8 @@
 .standing[data-kind="agent"] :where(.standing-balloon .bubble p) { margin-block: var(--space-2); }
 /* Blocks of a message, one under another. A run at work is one line: its dots and its words. */
 .standing[data-kind="agent"] :where(.standing-balloon:not(.standing-busy) > * + *) { margin-block-start: var(--space-2); }
+/* What came of what it asked is a sentence: however long, the way back stays beside it. */
+.standing[data-kind="agent"] :where(.standing-balloon > .standing-under-line) { flex-wrap: nowrap; padding-inline: 0; font-variant-numeric: normal; }
 .standing[data-kind="agent"] :where(.standing-headline) {
   font-weight: 600;
   overflow-wrap: anywhere;

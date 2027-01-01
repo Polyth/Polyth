@@ -693,6 +693,8 @@ export const en = {
   "agents.need.approveMessageValue": "Yes, go ahead: {need}",
   "agents.need.declineMessageValue": "No, do not do this: {need}. Close the request and find another way if there is one.",
   "agents.need.declined": "Declined",
+  "agents.need.settled": "Settled",
+  "agents.need.settledValue": "Settled: {what}",
   "agents.attention.stoppedTitleValue": "Stopped after {count} runs in a row did not finish",
   "agents.attention.stoppedDetail": "It will not wake on its schedule until you resume it.",
   "agents.attention.budgetDetail": "It wakes again by itself once the last 24 hours have room.",

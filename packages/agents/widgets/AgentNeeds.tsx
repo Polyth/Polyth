@@ -11,6 +11,7 @@ import { CheckIcon, ExternalLinkIcon, Icon, UndoIcon } from "../../../apps/web/s
 import { StandingIcon, StandingReplies, StandingUnder, useStanding, type StandingAnswer } from "@polyth/standing-chat/widgets";
 import type { OpenNeed } from "../src/agentReport.ts";
 import { isToday } from "./agentDates.ts";
+import { settledWords } from "./needSettled.ts";
 import { needKey, useAgentPage } from "./agentPage.tsx";
 import { chatLink, isPullRequest, siteOf, useGoing, useNeedWays, webLink } from "./needWays.ts";
 
@@ -90,12 +91,14 @@ export function NeedAnswers({ entry, run, need, index }: { entry: StandingEntryD
   const onItsWay = useSyncExternalStore(stream.subscribe, () => !!answering && stream.getState().outgoing.some(({ id }) => id === answering));
   const open = !need.done && !onItsWay && page.needs.find((one) => needKey(one) === key);
   if (!open) {
-    const no = need.done?.answer === "no";
-    if (!need.done || !isToday(need.done.at) || need.done.by !== "user" || (!no && (need.done.answer || need.kind))) return null;
+    const words = settledWords(need);
+    const today = !!need.done && isToday(need.done.at);
+    // How the agent took their answer stays to be read, and can be taken back too; what they did themselves they know.
+    if (!words || (!today && need.done?.by === "user")) return null;
     return (
       <StandingUnder>
-        <span>{tr(no ? "agents.need.declined" : "agents.need.done")}</span>
-        <StandingIcon icon={UndoIcon} label={tr("agents.need.undo")} onClick={() => void page.reopenNeed({ ...need, runId: run.runId, index, since: entry.at })} />
+        <span dir="auto">{words}</span>
+        {today && <StandingIcon icon={UndoIcon} label={tr("agents.need.undo")} onClick={() => void page.reopenNeed({ ...need, runId: run.runId, index, since: entry.at })} />}
       </StandingUnder>
     );
   }

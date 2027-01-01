@@ -691,6 +691,8 @@ export const fr: AgentsMessages = {
   "agents.need.approveMessageValue": "Oui, vas-y : {need}",
   "agents.need.declineMessageValue": "Non, ne fais pas ceci : {need}. Clos la demande et cherche une autre solution s’il y en a une.",
   "agents.need.declined": "Refusé",
+  "agents.need.settled": "Réglé",
+  "agents.need.settledValue": "Réglé : {what}",
   "agents.attention.stoppedTitleValue": "Arrêté après {count} exécutions de suite inachevées",
   "agents.attention.stoppedDetail": "Il ne se réveillera plus selon son planning tant que vous ne l’aurez pas relancé.",
   "agents.attention.budgetDetail": "Il se réveillera de lui-même dès que les dernières 24 heures auront de la place.",

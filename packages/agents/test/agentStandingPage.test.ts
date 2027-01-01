@@ -43,7 +43,7 @@ const { default: AgentScreen } = await import("../widgets/AgentScreen.tsx");
 const { api } = await import("@polyth/session/web-api");
 const { agentStream, resetAgentStreams } = await import("../widgets/agentStanding.ts");
 const { agentLive } = await import("../widgets/agentLive.ts");
-const { agentsSnapshot, putAgent, refreshAgents, requestAgentPage } = await import("../widgets/agentsStore.ts");
+const { agentsSnapshot, bindAgentsHost, putAgent, refreshAgents, requestAgentPage } = await import("../widgets/agentsStore.ts");
 const { RunArchive } = await import("../src/runArchive.ts");
 const { answerStanding } = await import("./fakeStanding.ts");
 
@@ -693,6 +693,88 @@ test("the settings set how wide the conversation is, the same setting every chat
     setUiSettings({ chatWidth: "normal" });
     await view.unmount();
   }
+});
+
+test("whether the person's own words answer its question is the agent's to tell; what it made of them stays under the question", async () => {
+  resetRegistry();
+  const task = agent({ history: [
+    run({ runId: "r-ask", ago: HOUR, signal: "update", headline: "Two payments are due", summary: "Both are monthly.", needs: [
+      { text: "Create the January drafts?", kind: "question", options: ["Both", "No"] },
+    ] }),
+  ] });
+  const writes = fakeServer([task], { run: (body) => {
+    task.history = [{ runId: "r-words", startedAt: Date.now(), status: "running", trigger: "manual", sessionId: "s1", input: String(body.input) }, ...task.history!];
+    return response(task);
+  } });
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  const block = () => view.container.querySelector<HTMLElement>('[data-run="r-ask"]')!;
+  const answers = () => [...block().querySelectorAll(".standing-reply")].map((button) => button.textContent);
+  const box = () => view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!;
+  /** The agent's own word on it, and the page that reads it. */
+  const reported = async (done?: NonNullable<ScheduleRunDto["needs"]>[number]["done"]) => {
+    const [words, asked] = task.history!;
+    Object.assign(words!, { status: "ok", finishedAt: Date.now(), signal: "update", headline: "Monday it is", summary: "I will." });
+    if (done) asked!.needs![0]!.done = done;
+    await act(async () => { await refreshAgents(); await delay(80); });
+  };
+  try {
+    assert.deepEqual(answers(), ["Both", "No"]);
+    assert.match(box().placeholder, /own words/);
+    await act(async () => { typeInto(box(), "Remind me on Monday"); await delay(0); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".standing-compose form")!.requestSubmit(); await delay(120); });
+    assert.equal(writes.find((write) => write.url.endsWith("/run"))!.body.input, "Remind me on Monday", "as they wrote it");
+    assert.ok(!writes.some((write) => write.url.includes("/needs/")), "nobody has settled it yet");
+    assert.deepEqual(answers(), [], "the next move is the agent's, so its buttons are gone");
+    assert.match(block().textContent ?? "", /Create the January drafts\?/);
+    assert.equal(statusOf(view.container), "Working…");
+    assert.doesNotMatch(box().placeholder, /own words/);
+
+    await reported();
+    assert.deepEqual(answers(), ["Both", "No"], "taken for something else, it waits again");
+    assert.equal(statusOf(view.container), "Waiting for you: Create the January drafts?");
+
+    await reported({ at: Date.now(), by: "agent", note: "both are made" });
+    assert.deepEqual(answers(), []);
+    assert.match(block().textContent ?? "", /Settled: both are made/);
+    assert.doesNotMatch(statusOf(view.container), /Waiting for you/);
+    await act(async () => { buttonNamed(block(), "Undo")!.click(); await delay(80); });
+    assert.deepEqual(answers(), ["Both", "No"], "misunderstood, it is one press away");
+  } finally { await view.unmount(); }
+});
+
+test("an answer written in the agent's full chat takes the buttons off its page before the person is back on it", async () => {
+  resetRegistry();
+  const task = agent({ history: [
+    run({ runId: "r-ask", ago: HOUR, signal: "update", headline: "Two payments are due", summary: "Both are monthly.", needs: [
+      { text: "Create the January drafts?", kind: "question", options: ["Both", "No"] },
+    ] }),
+  ] });
+  fakeServer([task]);
+  const { host } = fakeHost();
+  let tell!: (event: { type: string; sessionId: string }) => void;
+  const unbind = bindAgentsHost({
+    sessions: { get: () => ({ purpose: "agent" }), subscribeEvents: (listener: typeof tell) => { tell = listener; return () => {}; } },
+  } as unknown as Parameters<typeof bindAgentsHost>[0]);
+  try {
+    const page = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+    await act(async () => { await delay(180); });
+    assert.equal(page.container.querySelectorAll(".standing-reply").length, 2);
+    // Over to the chat: nothing of the agents is on the screen there.
+    await page.unmount();
+    task.history = [{ runId: "r-words", startedAt: Date.now(), status: "running", trigger: "manual", outside: "person", sessionId: "s1", input: "Both, please" }, ...task.history!];
+    tell({ type: "turn/started", sessionId: "s1" });
+    await delay(1_700);
+    assert.equal(agentsSnapshot().agents?.[0]?.history?.[0]?.runId, "r-words", "heard without a page to ask for it");
+
+    const back = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+    try {
+      await act(async () => { await delay(180); });
+      assert.match(back.container.querySelector('[data-run="r-ask"]')!.textContent ?? "", /Create the January drafts\?/);
+      assert.equal(back.container.querySelectorAll(".standing-reply").length, 0);
+    } finally { await back.unmount(); }
+  } finally { unbind(); }
 });
 
 test("a declined need says so, can be taken back, and a failed run keeps its error in details", async () => {

@@ -677,6 +677,9 @@ export interface ScheduleRunDto {
   /** Fired after its due time passed while Polyth was not running. */
   late?: boolean;
   trigger?: "schedule" | "manual" | "event" | "heartbeat";
+  /** No run started this turn: it began in the agent's conversation itself, by
+   *  the person's words, another chat's, or background work (`wake`). */
+  outside?: "person" | "chat" | "wake";
   /** The person's words (only theirs). */
   input?: string;
   /** Their messages one by one, when that tells more than `input`: `at` is
@@ -748,8 +751,8 @@ export interface ScheduleRunDto {
   /** Once finished: the agent's passing lines and its waits, oldest first. */
   timeline?: Array<{ at: number; text: string; kind?: "wait" | "resume"; until?: number }>;
   /** Once finished: what the report says only the person can do. `done`:
-   *  settled by the person, or by a later report of the agent. */
-  needs?: Array<{ text: string; kind?: "decision" | "question"; options?: string[]; many?: boolean; detail?: string; url?: string; done?: { at: number; by: "user" | "agent"; answer?: "yes" | "no" } }>;
+   *  settled by the person, or by a later report of the agent (`note`: how). */
+  needs?: Array<{ text: string; kind?: "decision" | "question"; options?: string[]; many?: boolean; detail?: string; url?: string; done?: { at: number; by: "user" | "agent"; answer?: "yes" | "no"; note?: string } }>;
   /** Why a run that did not finish ended. `person`: someone stopped it;
    *  `cut`: its turn was cut under it and its own continuations ran out;
    *  `route`: its model refused (sign-in, quota, the model itself);

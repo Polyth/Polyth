@@ -229,6 +229,25 @@ test("settle: a decision and a question reach the agent in the page's words; a p
   assert.ok(page.feed.at(-1)!.needs!.every((need) => need.done === true));
 });
 
+test("words of the person's own take a question off the glance while the agent reads them, and it says what came of them", async (t) => {
+  const { companion, create, run, ok, runs } = setup(t);
+  const agent = create("Asker", { manualOnly: true });
+  await run(agent, ok("Asks you: Which days? — Monday | Friday\nNeeds you: Sign the paper\nReport: update — Two things"));
+  const waits = async () => (await companion.page(me, agent.id))!.agent.needs.map(({ text }) => text);
+  const say = async (text: string, clientId: string) => { await companion.say(me, agent.id, { text, clientId }); await flush(); };
+  const reply = async (report: string) => { runs.get(agent.id)!.finish(ok(report)); await flush(); };
+  assert.deepEqual(await waits(), ["Which days?", "Sign the paper"]);
+
+  await say("What is it for?", "w1");
+  assert.deepEqual(await waits(), ["Sign the paper"], "the next move is the agent's; what only the person can do stays theirs");
+  await reply("For the visit.\n\nNot resolved: Which days?\nReport: update — For the visit");
+  assert.deepEqual(await waits(), ["Which days?", "Sign the paper"]);
+
+  await say("The day after Thursday", "w2");
+  await reply("Booked.\n\nResolved: Which days? — Friday\nReport: update — Friday it is");
+  assert.deepEqual(await waits(), ["Sign the paper"]);
+});
+
 test("what the package says itself is in the language asked for, English otherwise", async (t) => {
   const { companion, create, run, ok, wakes, schedule } = setup(t);
   const agent = create("Asker", { manualOnly: true });

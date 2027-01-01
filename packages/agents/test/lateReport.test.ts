@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { waitingNeeds } from "../src/agentReport.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,6 +135,35 @@ test("a run that settled on an interim line takes its late report, notes and not
   assert.deepEqual(run!.remembered, ["CI takes 25 minutes"]);
   assert.match(svc.get(agent.id)!.notebook ?? "", /CI takes 25 minutes/);
   assert.deepEqual(notified, ["report:Electron patches shipped to devel"]);
+});
+
+test("what was taken as an answer when a run ended on an interim line gives way to its late report", async (t) => {
+  const ask = "Asks you: Which day? — Monday | Friday\nReport: update — Which day?";
+  for (const [report, waits, note] of [
+    ["Nothing is booked.\nNot resolved: Which day?\nReport: update — Nothing yet", ["Which day?"], undefined],
+    ["It is booked.\nResolved: Which day? — Friday at noon\nReport: update — Booked", [], "Friday at noon"],
+    ["Friday is full.\nAsks you: Which day? — Monday | Tuesday\nReport: update — Friday is full", ["Which day?"], undefined],
+  ] as const) {
+    const { runner } = lateRunner({ status: "ok", summary: interim }, [{ closed: true, report: { text: report } }]);
+    const settlements: ScheduleRunSettlement[] = [{ status: "ok", summary: ask }, { status: "ok", summary: interim }];
+    let now = 1_000;
+    const svc = createScheduleService({ file: tempFile(t), runner: { ...runner, settle: async () => settlements.shift()! }, now: () => now });
+    const agent = svc.create({ projectId: "p", prompt: "x", kind: "every", everyMinutes: 60, manualOnly: true });
+    const waiting = () => waitingNeeds(svc.get(agent.id)!, now).map(({ text }) => text);
+    await svc.runNow(agent.id);
+    await flush();
+    now += 1_000;
+    await svc.runNow(agent.id, { input: "The day after Thursday" });
+    await flush();
+    assert.deepEqual(waiting(), [], "nobody said otherwise yet");
+
+    now += 60_000;
+    await svc.tick(); await flush();
+    assert.deepEqual(waiting(), waits, report);
+    const [run, asked] = svc.runsOf(agent.id);
+    assert.doesNotMatch(run!.summary!, /resolved/i, "the line is no part of the message");
+    assert.equal(asked!.needs![0]!.done?.note, note);
+  }
 });
 
 test("a run with its own report is never read again", async (t) => {

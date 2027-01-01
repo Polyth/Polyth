@@ -113,6 +113,26 @@ async function harness(t: { after(fn: () => void): void }, members: Record<strin
 
 const ida = { mode: "pinned", harnessId: "claude-ida" } as const;
 
+test("the owner's words straight into an agent's conversation come with what it still waits for, and nobody else's do", async (t) => {
+  const { agents, settled, context } = await harness(t, { spc: ["u-ida"] }, "Asks you: Create the January drafts? — Both | No\nReport: update — Drafts?");
+  const create = (ownerUserId: string) => agents.create({ projectId: "prj", spaceId: "spc", ownerUserId, prompt: "Keep the invoices.", kind: "every", everyMinutes: 60, target: { mode: "dedicated-session" } });
+  const agent = create("u-ida");
+  await agents.runNow(agent.id);
+  await settled(agent.id);
+  const told = await context("ses1");
+  assert.match(told, /^<polyth-agent-requests>\n[^]*\n- Create the January drafts\? \(since [\d-]+; what the user wrote now may answer it\)\n[^]*"Not resolved: <the same words>"[^]*\n<\/polyth-agent-requests>$/);
+  assert.ok(Buffer.byteLength(told) <= 1_200, "it leaves room for the other blocks of the turn");
+  assert.equal(await context("ses1", "elsewhere"), "");
+
+  agents.setNeedDone(agent.id, agents.runsOf(agent.id)[0]!.runId, 0, true);
+  assert.equal(await context("ses1"), "", "nothing waits any more");
+
+  const others = create("u-bob");
+  await agents.runNow(others.id);
+  await settled(others.id);
+  assert.equal(await context(agents.runsOf(others.id)[0]!.sessionId!), "", "someone else's agent keeps its requests to its owner");
+});
+
 test("a schedule pinned to its owner's private profile runs as the owner", async (t) => {
   const { agents, calls, settled } = await harness(t, { spc: ["u-ida", "u-bob"] });
   const agent = agents.create({ projectId: "prj", spaceId: "spc", ownerUserId: "u-ida", prompt: "Check the build.", kind: "every", everyMinutes: 60, harness: ida });

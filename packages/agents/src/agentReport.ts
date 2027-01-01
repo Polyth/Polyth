@@ -35,9 +35,15 @@ export interface AgentNeed {
   /** Where to do it: a web address (http/https), or the chat it is about
    *  (`polyth://session/<id>`). */
   url?: string;
-  /** Settled: the person marked it done or answered it (`answer`), or a
-   *  later report of the agent said it no longer waits (`Resolved:`). */
-  done?: { at: number; by: "user" | "agent"; answer?: NeedAnswer };
+  /** Settled: the person marked it done or answered it (`answer`), or the
+   *  agent said it no longer waits (`Resolved:`) and what came of it (`note`). */
+  done?: { at: number; by: "user" | "agent"; answer?: NeedAnswer; note?: string };
+}
+
+/** An earlier request the agent closes: its words, and what was settled. */
+export interface ResolvedNeed {
+  text: string;
+  note?: string;
 }
 
 export interface AgentReport {
@@ -51,7 +57,10 @@ export interface AgentReport {
   /** What waits for the person, in the order written. */
   needs: AgentNeed[];
   /** Earlier requests the agent says no longer wait, in the order written. */
-  resolved: string[];
+  resolved: ResolvedNeed[];
+  /** Earlier requests it says the person's words did not settle
+   *  (`Not resolved:`). */
+  unresolved: string[];
   /** What the person asked to have done at the agent's next wake rather than
    *  now, in the order written (`Next wake:` lines). */
   nextWake: string[];
@@ -110,6 +119,8 @@ const NEEDS_LINE = new RegExp(`^${DECOR}needs[ \\t]+you(r[ \\t]+(?:ok|okay|appro
 const ASKS_LINE = new RegExp(`^${DECOR}asks[ \\t]+you(?:[ \\t]*[(,][ \\t]*(several|many|multiple)[ \\t]*\\)?)?${DECOR}:${DECOR}(.+)$`, "is");
 const RESOLVED_LINE = new RegExp(`^${DECOR}resolved${DECOR}:${DECOR}(.+)$`, "is");
 export const RESOLVED_PER_RUN = 6;
+const RESOLVED_NOTE_LIMIT = 100;
+const NOT_RESOLVED_LINE = new RegExp(`^${DECOR}not[ \\t]+resolved${DECOR}:${DECOR}(.+)$`, "is");
 const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "is");
 export const NEXT_WAKE_LINE_LIMIT = 500;
 export const NEXT_WAKE_PER_RUN = 3;
@@ -317,9 +328,10 @@ export function mergeArtifacts(...groups: ReadonlyArray<readonly AgentRunArtifac
 }
 
 /** Split a run's final message into its report parts. Lines inside code
- *  fences are content, never protocol. */
-export function parseAgentReport(text: string | undefined, options?: { projectRoot?: string }): AgentReport {
-  const projectRoot = options?.projectRoot;
+ *  fences are content, never protocol. `requests`: what the agent asked
+ *  before, in its words; only that a `Not resolved:` line may name. */
+export function parseAgentReport(text: string | undefined, options?: { projectRoot?: string; requests?: readonly string[] }): AgentReport {
+  const { projectRoot, requests = [] } = options ?? {};
   const lines = (text ?? "").replace(/\r\n/g, "\n").split("\n");
   let fenced = false;
   let reportAt = -1;
@@ -328,7 +340,8 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
   const protocolAt = new Set<number>();
   const remember: string[] = [];
   const needs: AgentNeed[] = [];
-  const resolved: string[] = [];
+  const resolved: ResolvedNeed[] = [];
+  const unresolved: string[] = [];
   const nextWake: string[] = [];
   const lookAfter: string[] = [];
   const letGo: string[] = [];
@@ -373,9 +386,19 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     const settled = RESOLVED_LINE.exec(line);
     if (settled) {
       protocolAt.add(index);
-      // Only the request's own words: a reason after a dash is commentary.
-      const value = clean(dashParts(settled[1]!, /\s[—–]\s+/g)[0] ?? "", NEED_TEXT_LIMIT);
-      if (value && resolved.length < RESOLVED_PER_RUN && !resolved.includes(value)) resolved.push(value);
+      // The request's own words, and after a dash what was settled.
+      const [words = "", ...rest] = dashParts(settled[1]!, /\s[—–]\s+/g);
+      const value = clean(words, NEED_TEXT_LIMIT);
+      const note = clean(rest.join(" — "), RESOLVED_NOTE_LIMIT);
+      if (value && resolved.length < RESOLVED_PER_RUN && !resolved.some((known) => known.text === value)) resolved.push({ text: value, ...(note ? { note } : {}) });
+      return;
+    }
+    const kept = NOT_RESOLVED_LINE.exec(line);
+    const open = kept && clean(dashParts(kept[1]!, /\s[—–]\s+/g)[0] ?? "", NEED_TEXT_LIMIT);
+    // Of anything else these are words of the report itself.
+    if (open && requests.some((words) => sameNeed(words, open))) {
+      protocolAt.add(index);
+      unresolved.push(open);
       return;
     }
     const later = NEXT_WAKE_LINE.exec(line);
@@ -424,6 +447,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     remember,
     needs,
     resolved,
+    unresolved,
     nextWake,
     lookAfter,
     letGo,
@@ -467,27 +491,112 @@ interface NeedSource {
 
 /** What still waits for the person across an agent's reports, newest first.
  *  A request asked again in a later report is one request (its newest
- *  wording, its first date); one settled anywhere is settled. */
+ *  wording, its first date); one settled anywhere is settled. What the agent
+ *  closed itself it may ask anew; that the person did something it may not know. */
 export function openNeeds(history: readonly NeedSource[] | undefined, now: number, limit = OPEN_NEEDS_SHOWN): OpenNeed[] {
   const open: OpenNeed[] = [];
-  const settled: string[] = [];
+  /** When each was last asked. */
+  const asked = new Map<OpenNeed, number>();
+  const settled: Array<{ text: string; until: number }> = [];
   for (const run of history ?? []) {
     if (run.status !== "ok" || !run.needs?.length) continue;
     const at = run.finishedAt ?? run.startedAt;
     run.needs.forEach((need, index) => {
       if (need.done) {
-        settled.push(need.text);
+        settled.push({ text: need.text, until: need.done.by === "agent" ? need.done.at : Infinity });
         return;
       }
       const known = open.find((item) => sameNeed(item.text, need.text));
       // History runs newest first: an older report that asked the same only
       // moves the date back.
-      if (known) known.since = Math.min(known.since, at);
-      else open.push({ ...need, runId: run.runId, index, since: at });
+      if (known) {
+        known.since = Math.min(known.since, at);
+        return;
+      }
+      const item = { ...need, runId: run.runId, index, since: at };
+      open.push(item);
+      asked.set(item, at);
     });
   }
   return open
-    .filter((need) => !settled.some((text) => sameNeed(text, need.text)) && now - need.since <= OPEN_NEED_MAX_AGE_MS)
+    .filter((need) => !settled.some(({ text, until }) => asked.get(need)! <= until && sameNeed(text, need.text)) && now - need.since <= OPEN_NEED_MAX_AGE_MS)
+    .slice(0, limit);
+}
+
+/** A run, as far as it says who spoke in it. */
+interface TalkRun extends NeedSource {
+  signal?: AgentSignal;
+  input?: string;
+  attachments?: readonly unknown[];
+  outside?: string;
+  messages?: ReadonlyArray<{ at: number; shown?: string }>;
+}
+
+/** The run answers the person's own words, not what another chat wrote. */
+export const withPerson = (run: Pick<TalkRun, "input" | "attachments" | "outside">): boolean =>
+  run.outside !== "chat" && Boolean(run.input || run.attachments?.length);
+
+/** When the person last wrote to this run in words of their own. A pressed
+ *  answer (`shown`) is none of them: it names the request it answers. */
+function ownWordsAt(run: TalkRun): number | undefined {
+  if (!withPerson(run)) return undefined;
+  return run.messages?.length ? run.messages.findLast(({ shown }) => shown === undefined)?.at : run.startedAt;
+}
+
+/** What the person may be answering when they write at `at`, newest first: the
+ *  open requests made since they last wrote, whatever else was reported in
+ *  between, and older ones while nothing but their own talk came after them.
+ *  `history` is newest first. */
+export function askedBefore(history: readonly TalkRun[] | undefined, at: number): OpenNeed[] {
+  const past = (history ?? []).filter((run) => run.status === "ok" && (run.finishedAt ?? run.startedAt) <= at);
+  const open = openNeeds(past, at);
+  const asked: OpenNeed[] = [];
+  let spoke = false;
+  let news = false;
+  for (const run of past) {
+    if (spoke && news) break;
+    asked.push(...open.filter(({ runId }) => runId === run.runId));
+    if (ownWordsAt(run) !== undefined) spoke = true;
+    else if (run.signal !== "quiet" && !withPerson(run)) news = true;
+  }
+  return asked;
+}
+
+/** The same for the words `runId` carries: the requests they may answer. A
+ *  to-do is none of them: only who did it, or the agent, calls it done. */
+export function answerable(history: readonly TalkRun[] | undefined, runId: string): OpenNeed[] {
+  const run = history?.find((one) => one.runId === runId);
+  const at = run && ownWordsAt(run);
+  return at === undefined ? [] : askedBefore(history!.filter((one) => one !== run), at).filter(({ kind }) => kind);
+}
+
+/** Of those, the ones its final message says nothing of: neither closed, nor
+ *  kept open, nor asked again. */
+export function unsaidOf(asked: readonly OpenNeed[], text: string | undefined): OpenNeed[] {
+  if (!asked.length) return [];
+  const { resolved, unresolved, needs } = parseAgentReport(text, { requests: asked.map((need) => need.text) });
+  const said = [...resolved.map((one) => one.text), ...unresolved, ...needs.map((need) => need.text)];
+  return asked.filter((need) => !said.some((words) => sameNeed(words, need.text)));
+}
+
+/** An agent, as far as its open requests and the talk about them go. */
+export interface NeedTask {
+  history?: readonly TalkRun[];
+  /** The person's words that wait behind the run at work. */
+  queued?: ReadonlyArray<{ at: number; shown?: string }>;
+  queuedHeld?: boolean;
+}
+
+/** What waits for the person now: the open requests without those they have
+ *  just answered in words of their own. Until the agent has read these the
+ *  next move is its own; then it says whether they settled the request. */
+export function waitingNeeds({ history = [], queued = [], queuedHeld }: NeedTask, now: number, limit = OPEN_NEEDS_SHOWN): OpenNeed[] {
+  const read = [
+    ...history.filter(({ status }) => status === "running").flatMap((run) => answerable(history, run.runId)),
+    ...(queuedHeld ? [] : queued).filter(({ shown }) => shown === undefined).flatMap(({ at }) => askedBefore(history, at).filter(({ kind }) => kind)),
+  ];
+  return openNeeds(history, now, Number.MAX_SAFE_INTEGER)
+    .filter((need) => !read.some(({ runId, index }) => runId === need.runId && index === need.index))
     .slice(0, limit);
 }
 
@@ -605,7 +714,7 @@ export const REPORT_INSTRUCTIONS = [
   "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link becomes the button they press to do it, so give it whenever there is a place for it: the address of the very page, not of the site, or the link of the chat it is about; a chat with work to integrate gets the buttons to review and integrate it). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, open <what> with the action in 3 to 6 words, without numbers, paths or internal names (details go after the dash: <what> alone is listed in the user's morning notification), and never use it for something you can do yourself.",
   "When you only wait for the user's yes or no and will then do the work yourself (a risky upgrade, an irreversible or outward-facing step), write it as \"Needs your OK: <what you will do once they agree> — <why it needs them> — <link>\" instead: the user answers with one tap and you are woken with their answer. They read this line alone above the two buttons, so <what you will do> names the very step a yes starts, as short as the other one. Never use it for something the user has to do themselves.",
   "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
-  "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",
+  "When a request you made earlier no longer waits (the user answered it in any words, did it, put it off, or it stopped mattering), close it with a line \"Resolved: <the same words> — <what was settled, in a few words>\": the request leaves the user's list and shows what you wrote after the dash.",
   "If you start background work and end your turn to wait for it, leave out the Report line until the final message: a message without it while that work runs is not your report.",
   "For anything later runs should know (a preference, a decision, a state to track, the exact address, path or command you had to look for), add a line \"Remember: <note>\". Keep notes short; they are kept for your later runs.",
   "List what you produced that the person may want to open with a line \"Artifact: <project-relative path or http(s) link> — <short title, optional>\".",
@@ -622,4 +731,4 @@ Your run in this conversation is not finished, and the user has not been notifie
 
 /** The same protocol, as a reminder in a continuing session. */
 export const REPORT_REMINDER =
-  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <one short sentence, at most 12 words>\" (in the user's language, as you would text them, not a title, or the question itself when you need them; their phone shows it under your name and it opens your message, so do not repeat it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what, 3 to 6 words> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\"; when they ask you to look after something from now on, add \"Look after: <what>\", and \"Let go: <the same words>\" once they no longer want it.";
+  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <one short sentence, at most 12 words>\" (in the user's language, as you would text them, not a title, or the question itself when you need them; their phone shows it under your name and it opens your message, so do not repeat it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what, 3 to 6 words> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words> — <what was settled>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\"; when they ask you to look after something from now on, add \"Look after: <what>\", and \"Let go: <the same words>\" once they no longer want it.";

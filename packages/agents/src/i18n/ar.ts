@@ -691,6 +691,8 @@ export const ar: AgentsMessages = {
   "agents.need.approveMessageValue": "نعم، تابع: {need}",
   "agents.need.declineMessageValue": "لا، لا تفعل هذا: {need}. أغلق الطلب وابحث عن طريقة أخرى إن وُجدت.",
   "agents.need.declined": "مرفوض",
+  "agents.need.settled": "حُسم",
+  "agents.need.settledValue": "حُسم: {what}",
   "agents.attention.stoppedTitleValue": "توقّف بعد {count} تشغيلات متتالية لم تكتمل",
   "agents.attention.stoppedDetail": "لن يستيقظ وفق جدوله حتى تستأنفه.",
   "agents.attention.budgetDetail": "سيستيقظ من تلقاء نفسه عندما يتوفر متّسع في آخر 24 ساعة.",

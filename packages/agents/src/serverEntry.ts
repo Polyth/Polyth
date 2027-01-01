@@ -55,7 +55,8 @@ import { createAgentBook } from "./book.ts";
 import { createAgentMatters, localeOf } from "./agentMatters.ts";
 import { noticeWords } from "./agentNotice.ts";
 import { lastReportOf } from "./agentHold.ts";
-import { openNeeds, UNFINISHED_RUN_CONTEXT } from "./agentReport.ts";
+import { ANSWER_MAX_OUTPUT_TOKENS, ANSWER_RESPONSE_SCHEMA, ANSWER_SYSTEM_PROMPT, ANSWER_TIMEOUT_MS, answerPrompt, parseSettled } from "./agentAnswer.ts";
+import { answerable, askedBefore, openNeeds, UNFINISHED_RUN_CONTEXT, unsaidOf, type OpenNeed } from "./agentReport.ts";
 import { AGENTS_COMPANION, createAgentsCompanion } from "./companion.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
@@ -65,7 +66,7 @@ import { agentSessionState, deleteLightSession } from "./agentArchive.ts";
 import { CONSOLIDATE_MAX_OUTPUT_TOKENS, CONSOLIDATE_RESPONSE_SCHEMA } from "./agentConsolidate.ts";
 import { recallTool } from "./agentRecallTool.ts";
 import { AGENT_MEMORY_ACTIONS, createAgentMemory, eraseAgents, eraseForAccount, recallKey, type AgentItemAction, type AgentWriteRefusal, type AgentMemory, type AgentMemoryOwner, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
-import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
+import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, requestsContext, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { assessNeed, PULSE_NEED_USE } from "./agentNeed.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -1757,6 +1758,25 @@ export default function registerPackage(
     }
   };
 
+  /** Which of `asked` the person's message settled, when the agent's reply
+   *  says nothing of them: one direct small-model completion, like the topic
+   *  check. Undefined when nobody can tell. Never rejects. */
+  const settledBy = async (task: ScheduleTask, asked: readonly OpenNeed[], message: string, reply: string): Promise<string[] | undefined> => {
+    try {
+      return parseSettled(await askSmallModel(task, {
+        systemPrompt: ANSWER_SYSTEM_PROMPT,
+        prompt: answerPrompt(asked, message, reply),
+        maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
+        timeoutMs: ANSWER_TIMEOUT_MS,
+        responseSchema: ANSWER_RESPONSE_SCHEMA as unknown as JsonObject,
+        purpose: "agent-request-answer",
+      }), asked);
+    } catch (error) {
+      console.warn("[schedule] request answer check failed", error instanceof Error ? error.message : error);
+      return undefined;
+    }
+  };
+
   /** What the agent's previous session leaves the new one. A run goes on
    *  without it when it cannot be had. */
   const handoverFor = async (task: ScheduleTask, sessionId: string, prefer: string | undefined, personal: boolean): Promise<AgentHandover | undefined> => {
@@ -2248,7 +2268,10 @@ export default function registerPackage(
         } : {}),
       });
       if (run.sessionId && !run.light && !signal.aborted) void compactWhenQuiet(task, run).catch(() => {});
-      return settlement;
+      const { status, summary } = settlement;
+      const unsaid = status === "ok" && run.input && summary && !signal.aborted ? unsaidOf(answerable(task.history, run.runId), summary) : [];
+      const settled = unsaid.length ? await settledBy(task, unsaid, run.input!, summary!) : undefined;
+      return settled ? { ...settlement, settled } : settlement;
     },
   };
   const startRun = runner.run;
@@ -2610,6 +2633,7 @@ export default function registerPackage(
   let guideRegistration: Disposable | null = null;
   let openMattersContext: Disposable | null = null;
   let unfinishedContext: Disposable | null = null;
+  let requestsToldContext: Disposable | null = null;
   let timerGuard: Disposable | null = null;
   let purposeRegistration: Disposable | null = null;
   let routes: RouteHandler | null = null;
@@ -2624,6 +2648,20 @@ export default function registerPackage(
   const unfinished = ({ space: { spaceId }, sessionId, projectId }: TurnContextInput): string => {
     const run = matters.conversationTask({ spaceId, sessionId, projectId })?.history?.find((one) => one.sessionId === sessionId);
     return run?.untold !== undefined || run?.background ? UNFINISHED_RUN_CONTEXT : "";
+  };
+  /** Words the person writes straight into the agent's conversation come
+   *  without a wake, which would tell the agent what it still waits for. Its
+   *  requests are its owner's alone to see and to answer. */
+  const requests = ({ space: { spaceId }, sessionId, projectId, userId }: TurnContextInput): string => {
+    const task = userId ? matters.conversationTask({ spaceId, sessionId, projectId }) : null;
+    if (!task || (task.ownerUserId && userId !== task.ownerUserId)) return "";
+    // A chosen session is the person's chat: the agent's runs are not followed there.
+    if (contextModeOf(task) === "existing-session") return "";
+    // A run of its own on the way in, or continued after a cut, was told already.
+    if (task.history?.some((run) => run.status === "running" && !run.outside && (run.sessionId ?? sessionId) === sessionId)) return "";
+    const { history } = withCleanNotes(task);
+    const now = Date.now();
+    return requestsContext(openNeeds(history, now), askedBefore(history, now).filter(({ kind }) => kind), zoneOf(task));
   };
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
   /** A session's turn stopped: offer it to agents as a session event. */
@@ -2797,6 +2835,7 @@ export default function registerPackage(
       purposeRegistration ??= host.services.get(SESSION_PURPOSES)?.register(AGENT_SESSION_PURPOSE, () => "", { holdsOutgoing: true }) ?? null;
       openMattersContext ??= host.services.get(TURN_CONTEXT)?.register(matters.context) ?? null;
       unfinishedContext ??= host.services.get(TURN_CONTEXT)?.register(unfinished) ?? null;
+      requestsToldContext ??= host.services.get(TURN_CONTEXT)?.register(requests) ?? null;
       timerGuard ??= host.services.get(WAIT_CONDITIONS)?.guardTimers?.((timer) => {
         const task = matters.conversationTask(timer.context);
         return task ? clockTimerAnswer(task, timer) : undefined;
@@ -2818,6 +2857,8 @@ export default function registerPackage(
       openMattersContext = null;
       await unfinishedContext?.dispose();
       unfinishedContext = null;
+      await requestsToldContext?.dispose();
+      requestsToldContext = null;
       await timerGuard?.dispose();
       timerGuard = null;
       await guideRegistration?.dispose();

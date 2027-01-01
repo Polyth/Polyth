@@ -10,6 +10,7 @@ import type { SessionEvent } from "@polyth/contracts";
 import {
   createScheduleService, findOutsideTurn, scanLateReport, settleScheduledRun, type ScheduleRunner, type ScheduleTaskInput,
 } from "../src/index.ts";
+import { waitingNeeds } from "../src/agentReport.ts";
 import { agentLive } from "../widgets/agentLive.ts";
 
 const ev = (seq: number, type: string, data: Record<string, unknown> = {}): SessionEvent =>
@@ -122,6 +123,25 @@ function rig(t: { after(fn: () => void): void }, input: Partial<ScheduleTaskInpu
   return { service, agent, session, add, say, end, runs, settled, notified, later };
 }
 
+test("an answer written straight into the chat takes the question off the page, with what the agent made of it", async (t) => {
+  const f = rig(t);
+  await f.service.runNow(f.agent.id);
+  f.end("Two payments are due.\n\nAsks you: Create the January drafts? — Both clients | Only the first | I will do it\nReport: update — Create the January drafts?");
+  await f.settled();
+  const waits = () => waitingNeeds(f.service.get(f.agent.id)!, Date.now()).map(({ text }) => text);
+  assert.deepEqual(waits(), ["Create the January drafts?"]);
+
+  await f.say("t-words", { text: "Remind me about the invoices on Monday" });
+  assert.deepEqual(waits(), [], "the next move is the agent's");
+  f.end("I will.\n\nResolved: Create the January drafts? — both are made, I remind you on Monday\nReport: update — Monday it is");
+  await f.settled();
+  const [answer, asked] = f.runs();
+  assert.equal(answer!.summary, "I will.");
+  assert.equal(asked!.needs![0]!.done?.by, "agent");
+  assert.equal(asked!.needs![0]!.done?.note, "both are made, I remind you on Monday");
+  assert.deepEqual(waits(), []);
+});
+
 test("another chat's message into the session shows as work, its key request waits on the page, and it reports", async (t) => {
   const f = rig(t);
   await f.service.runNow(f.agent.id);
@@ -193,6 +213,34 @@ test("background work that wakes the agent after its run is its own run, and tak
   f.end("CI passed.\n\nReport: update — CI passed");
   await f.settled();
   assert.equal(f.runs()[0]!.headline, "CI passed");
+});
+
+test("what an interim message was taken to settle, the report of the work it waits for has the last word on", async (t) => {
+  for (const [report, waits, note] of [
+    ["It is booked.\n\nResolved: Which day? — Friday at noon\nReport: update — Booked", [], "Friday at noon"],
+    ["No place is free.\n\nNot resolved: Which day?\nReport: update — No place is free", ["Which day?"], undefined],
+    ["Friday is full.\n\nAsks you: Which day? — Monday | Tuesday\nReport: update — Friday is full", ["Which day?"], undefined],
+  ] as const) {
+    const f = rig(t);
+    const waiting = () => waitingNeeds(f.service.get(f.agent.id)!, Date.now()).map(({ text }) => text);
+    await f.service.runNow(f.agent.id);
+    f.end("Asks you: Which day? — Monday | Friday\nReport: update — Which day?");
+    await f.settled();
+
+    f.session.waits = true;
+    await f.say("t-words", { text: "The one after Thursday" });
+    f.end("I am asking them, one moment.");
+    await f.settled();
+    assert.deepEqual(waiting(), [], "the person has answered");
+
+    await f.say("t-wake", { text: "They have replied", hiddenUserMessage: true });
+    f.session.waits = false;
+    f.end(report);
+    await f.settled();
+    assert.deepEqual(waiting(), waits, report);
+    assert.doesNotMatch(f.runs()[0]!.summary!, /resolved/i);
+    assert.equal(f.runs().at(-1)!.needs![0]!.done?.note, note);
+  }
 });
 
 test("a turn already open when the agents start is followed", async (t) => {

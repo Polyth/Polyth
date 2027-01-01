@@ -18,6 +18,7 @@ import {
   spendInLastDay,
   startUnsent,
   unfinishedRun,
+  waitingNeeds,
   unheardRuns,
   UNHEARD_WINDOW_MS,
   WORKING_REMINDER,
@@ -237,10 +238,18 @@ test("a report closes an earlier request with a Resolved line; the line is proto
     "Needs you: Accept the Apple agreement — notarization fails until then — https://developer.apple.com/account",
     "Report: alert — Apple agreement expired",
   ].join("\n"));
-  assert.deepEqual(report.resolved, ["Electron 45 desktop smoke test", "Rotate the deploy key"]);
+  assert.deepEqual(report.resolved, [{ text: "Electron 45 desktop smoke test", note: "you merged #32" }, { text: "Rotate the deploy key" }]);
   assert.equal(report.needs.length, 1);
   assert.equal(report.body, "devel is green.");
   assert.deepEqual(parseAgentReport("```\nResolved: not a line\n```\nReport: quiet").resolved, [], "code is content");
+});
+
+test("'Not resolved' is protocol only for what the agent had asked; of anything else it is the report's own words", () => {
+  const text = "Done.\nNot resolved: Rotate the deploy key\n- Not resolved: the flaky login test\nReport: update — done";
+  const report = parseAgentReport(text, { requests: ["Rotate the deploy key"] });
+  assert.deepEqual(report.unresolved, ["Rotate the deploy key"]);
+  assert.equal(report.body, "Done.\n- Not resolved: the flaky login test");
+  assert.match(parseAgentReport(text).body, /Not resolved: Rotate the deploy key/);
 });
 
 test("the same request asked twice is one request; different requests stay apart", () => {
@@ -311,6 +320,94 @@ test("a request is settled by the person or by the agent's own Resolved line, wh
   const key = svc.runsOf(task.id).flatMap((run) => run.needs ?? []).find((need) => need.text === "Rotate the deploy key")!;
   assert.equal(key.done?.by, "agent");
   assert.deepEqual(openNeeds(svc.runsOf(task.id), 5_000).map((need) => need.text), ["Electron 45 desktop smoke test"]);
+});
+
+const MINUTE = 60_000;
+/** A report that took its run a minute. */
+const told = (runId: string, minute: number, over: Partial<ScheduleRunRecord> = {}): ScheduleRunRecord =>
+  ({ runId, status: "ok", startedAt: minute * MINUTE, finishedAt: (minute + 1) * MINUTE, signal: "update", ...over });
+const askedDrafts = (): ScheduleRunRecord => told("asked", 0, {
+  needs: [{ text: "Create the January drafts?", kind: "question", options: ["Both", "No"] }, { text: "Send the screenshots" }],
+});
+
+test("what the person has just answered in their own words does not wait for them while the agent reads it", () => {
+  const asked = askedDrafts();
+  const words = (over: Partial<ScheduleRunRecord> = {}): ScheduleRunRecord =>
+    ({ runId: "words", status: "running", startedAt: 5 * MINUTE, input: "Remind me on Monday", ...over });
+  const waits = (history: ScheduleRunRecord[], queue: Partial<Pick<ScheduleTask, "queued" | "queuedHeld">> = {}) =>
+    waitingNeeds({ history, ...queue }, 10 * MINUTE).map(({ text }) => text);
+  const all = ["Create the January drafts?", "Send the screenshots"];
+  const left = ["Send the screenshots"];
+  assert.deepEqual(waits([asked]), all);
+  assert.deepEqual(waits([words(), asked]), left, "what only they can do is theirs to call done");
+  assert.deepEqual(waits([words({ outside: "person" }), asked]), left, "written straight into the chat they count as well");
+  assert.deepEqual(waits([words({ outside: "chat" }), asked]), all, "another chat speaks for nobody");
+  assert.deepEqual(waits([words({ status: "failed" }), asked]), all, "the agent never read them to the end");
+  assert.deepEqual(waits([words({ messages: [{ text: "Yes, go ahead: …", shown: "Go ahead", at: 5 * MINUTE }] }), asked]), all, "a pressed answer is about its own request");
+  assert.deepEqual(waits([words({ messages: [{ text: "Remind me", at: 0 }] }), asked]), all, "written before the question was asked");
+
+  assert.deepEqual(waits([words(), told("talk", 2, { input: "How much is it?" }), asked]), left, "they still talk about it");
+  assert.deepEqual(waits([words(), told("check", 2, { signal: "quiet" }), asked]), left, "a check without news is nothing said");
+  assert.deepEqual(waits([words(), told("news", 2), asked]), left, "asked since they last wrote, whatever else was reported meanwhile");
+  assert.deepEqual(waits([words(), told("news", 3), told("talk", 2, { input: "How much is it?" }), asked]), all, "they wrote once without an answer, and the agent has spoken of something else since");
+  assert.deepEqual(waits([words(), told("news", 3), told("pressed", 2, { input: "Yes: …", messages: [{ text: "Yes: …", shown: "Yes", at: 2 * MINUTE }] }), asked]), left, "a pressed answer to something else says nothing of it");
+  const later = told("later", 2, { needs: [{ text: "send them to the client", kind: "decision" }] });
+  assert.deepEqual(waits([words(), later, asked]), left, "asked one after another, one message may answer both");
+
+  const queued = [{ text: "Remind me on Monday", at: 5 * MINUTE }];
+  assert.deepEqual(waits([asked], { queued }), left, "words that wait behind the run at work");
+  assert.deepEqual(waits([asked], { queued, queuedHeld: true }), all, "kept back, they answer nothing yet");
+});
+
+test("whether the person's own words settled a question is for the agent to say, and its silence never makes a yes or no", async (t) => {
+  let clock = 1_000;
+  const runner = deferredRunner();
+  const svc = createScheduleService({ file: tempFile(t), runner: runner.runner, now: () => (clock += 1_000) });
+  const task = svc.create({ projectId: "p", prompt: "x", kind: "every", everyMinutes: 60 });
+  /** It asks twice over, the person writes back, and the run with their words ends so. */
+  const after = async (result: ScheduleRunSettlement) => {
+    await svc.runNow(task.id);
+    await runner.finishNext({ status: "ok", summary: "Asks you: Create the January drafts? — Both | No\nNeeds your OK: send them to the client\nReport: update — January" });
+    await svc.runNow(task.id, { input: "Remind me on Monday" });
+    await runner.finishNext(result);
+    const [answer, asked] = svc.runsOf(task.id);
+    return {
+      summary: answer!.summary,
+      done: asked!.needs!.map(({ done }) => done && { by: done.by, ...(done.note ? { note: done.note } : {}) }),
+      waits: waitingNeeds(svc.get(task.id)!, clock).map(({ text }) => text),
+    };
+  };
+  const drafts = "Create the January drafts?";
+  const send = "send them to the client";
+
+  assert.deepEqual(await after({ status: "ok", summary: `I will.\nResolved: ${drafts} — both are made, Monday it is\nNot resolved: ${send}\nReport: update — Monday` }), {
+    summary: "I will.", done: [{ by: "agent", note: "both are made, Monday it is" }, undefined], waits: [send],
+  });
+  assert.deepEqual(await after({ status: "ok", summary: "I will.\nReport: update — Monday" }), {
+    summary: "I will.", done: [{ by: "agent" }, undefined], waits: [send],
+  }, "answered is what it waited for; asked anew after the agent closed it, it is a new question");
+  assert.deepEqual((await after({ status: "ok", summary: "I will.\nReport: update — Monday", settled: [send] })).waits, [drafts], "a judgement goes before the rule of thumb, both ways");
+  assert.deepEqual((await after({ status: "ok", summary: `How many?\nResolved: ${drafts}\nAsks you: ${drafts} — Both | No\nReport: update — How many?` })).waits, [drafts, send], "asked again in the same breath, it waits");
+  assert.deepEqual((await after({ status: "failed", error: "connection lost" })).waits, [drafts, send]);
+
+  const two = svc.create({ projectId: "p", prompt: "x", kind: "every", everyMinutes: 60 });
+  for (const summary of ["Asks you: Which colour? — Red | Blue\nReport: update — Colour", "Asks you: Which size? — S | M\nReport: update — Size"]) {
+    await svc.runNow(two.id);
+    await runner.finishNext({ status: "ok", summary });
+  }
+  await svc.runNow(two.id, { input: "The smaller one" });
+  await runner.finishNext({ status: "ok", summary: "Noted.\nReport: update — Noted" });
+  assert.deepEqual(waitingNeeds(svc.get(two.id)!, clock).map(({ text }) => text), ["Which colour?"], "nobody can tell which: the one asked last counts as answered, the other waits on");
+});
+
+test("the wake that brings the person's words names what they may answer", () => {
+  const asked = askedDrafts();
+  const open = openNeeds([asked], 10 * MINUTE);
+  const wake = { trigger: "manual" as const, at: 10 * MINUTE, input: "Remind me on Monday" };
+  const prompt = composeAgentPrompt(task([asked]), { ...wake, asked: open.slice(0, 1) }, { continuing: true });
+  assert.match(prompt, /- Create the January drafts\? \(since 1970-01-01; what the user wrote now may answer it\)\n- Send the screenshots \(since 1970-01-01\)\n/);
+  assert.match(prompt, /"Not resolved: <the same words>"/);
+  assert.doesNotMatch(composeAgentPrompt(task([asked]), wake, { continuing: true }), /Not resolved/, "nothing to tell when the words came after something else");
 });
 
 test("each wake tells the agent what it already asked for, so it neither repeats nor forgets to close it", () => {

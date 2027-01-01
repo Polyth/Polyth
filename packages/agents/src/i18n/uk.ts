@@ -691,6 +691,8 @@ export const uk: AgentsMessages = {
   "agents.need.approveMessageValue": "Так, роби: {need}",
   "agents.need.declineMessageValue": "Ні, цього не роби: {need}. Закрий прохання й пошукай інший спосіб, якщо він є.",
   "agents.need.declined": "Відхилено",
+  "agents.need.settled": "Вирішено",
+  "agents.need.settledValue": "Вирішено: {what}",
   "agents.attention.stoppedTitleValue": "Зупинено після {count} незавершених запусків поспіль",
   "agents.attention.stoppedDetail": "Не прокидатиметься за розкладом, доки ви його не відновите.",
   "agents.attention.budgetDetail": "Прокинеться сам, щойно в останніх 24 годинах з’явиться місце.",

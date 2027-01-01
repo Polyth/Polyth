@@ -2,7 +2,7 @@
 // each project, the overview and an agent's page read the same snapshot, so a
 // change shows everywhere at once and only one request is in flight. Polls
 // while anything is mounted — quickly while an agent works — and refreshes
-// soon after an agent's own session reports a stop or a request.
+// soon after an agent's own session reports a start, a stop or a request.
 import { useSyncExternalStore } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { api, type ScheduleLoopErrorDto, type ScheduleTaskDto } from "@polyth/session/web-api";
@@ -20,7 +20,8 @@ const IDLE_POLL_MS = 15_000;
 const BUSY_POLL_MS = 4_000;
 const EVENT_SETTLE_MS = 1_500;
 const WATCHED_EVENTS = new Set([
-  "turn/stopped", "permission/requested", "permission/resolved", "question/asked", "question/answered",
+  // A start: the person may have written straight into the conversation.
+  "turn/started", "turn/stopped", "permission/requested", "permission/resolved", "question/asked", "question/answered",
 ]);
 
 let snapshot: AgentsSnapshot = { agents: null, loopErrors: [], error: "" };
@@ -126,13 +127,15 @@ export async function optimistic(id: string, change: Partial<ScheduleTaskDto>, w
   }
 }
 
-/** Activation wiring: refresh soon after an agent's own session stops or
- *  asks for something. Returns the teardown. */
+/** Activation wiring: refresh soon after an agent's own session starts to
+ *  work, stops or asks for something. Returns the teardown. */
 export function bindAgentsHost(next: WebPackageHost): () => void {
   host = next;
   offEvents?.();
   offEvents = next.sessions.subscribeEvents((event) => {
-    if (!WATCHED_EVENTS.has(event.type) || !listeners.size) return;
+    // Also while only the agent's chat is open: back on its page, a question
+    // answered there must not stand as it was left.
+    if (!WATCHED_EVENTS.has(event.type) || !snapshot.agents) return;
     const session = host?.sessions.get(event.sessionId);
     const ownedByAgent = session?.purpose === AGENT_SESSION_PURPOSE
       || (snapshot.agents ?? []).some((agent) => agent.lastSessionId === event.sessionId

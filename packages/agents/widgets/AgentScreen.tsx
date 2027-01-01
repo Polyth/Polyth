@@ -65,8 +65,6 @@ const CHECKS_KEY = "polyth.agents.checks";
 const readChecks = (): boolean => {
   try { return globalThis.localStorage?.getItem(CHECKS_KEY) === "1"; } catch { return false; }
 };
-/** Longer answers go to the agent as they are, without the question in front. */
-const ANSWER_MAX = 200;
 /** What the server takes as a wish for another wording. */
 const WISH_MAX = 2_000;
 
@@ -317,8 +315,6 @@ export default function AgentScreen({
     if (value === null) next.delete(key); else next.set(key, value);
     return next;
   };
-  const needsRef = useRef(needs);
-  needsRef.current = needs;
   const answeringRef = useRef(answering);
   answeringRef.current = answering;
 
@@ -363,18 +359,14 @@ export default function AgentScreen({
       stream.drop(id);
       return { queued: false };
     }
-    // Own words answer the question asked last, unless they were sent elsewhere.
-    const [asked] = needsRef.current;
-    if (!by && !attachments.length && asked?.kind === "question" && text.length <= ANSWER_MAX && !liveRef.current.waiting.length) {
-      return answer(asked, "said", text, id);
-    }
+    // Whether they answer what it asked is for the agent to tell: it says so in its report.
     return post(text, {
       ...(by ? { continuation: by.to === "fresh" ? "new" as const : "continue" as const } : {}),
       ...(by?.to === "older" ? { sessionId: by.sessionId } : {}),
       ...(attachments.length ? { attachments: [...attachments] } : {}),
       clientId: id,
     });
-  }, [answer, post, rate, stream]);
+  }, [post, rate, stream]);
 
   const changeQueued = useCallback(async (id: string, text: string | null) => {
     const outcome = await changeQueuedMessage(agentRef.current, id, text);
