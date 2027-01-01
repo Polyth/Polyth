@@ -8254,10 +8254,10 @@ export function createSessionService(deps: {
       const requestId = (event.data as { requestId?: unknown }).requestId;
       if (typeof requestId !== "string" || !requestId) continue;
       const [kind, verb] = event.type.split("/");
-      if (kind !== "question" && kind !== "permission" && kind !== "secret") continue;
+      if (kind !== "question" && kind !== "permission" && kind !== "secret" && kind !== "ask") continue;
       const key = `${kind}\0${requestId}`;
-      if (verb === "asked" || verb === "requested") open.set(key, `${kind}/expired`);
-      else if (verb === "answered" || verb === "resolved" || verb === "expired") open.delete(key);
+      if (verb === "asked" || verb === "requested" || verb === "opened") open.set(key, kind === "ask" ? "ask/closed" : `${kind}/expired`);
+      else if (verb === "answered" || verb === "resolved" || verb === "expired" || verb === "closed") open.delete(key);
     }
     for (const [key, type] of open) {
       closing.push({ type, data: { requestId: key.slice(key.indexOf("\0") + 1), reason: "forked" }, ignorable: true });
@@ -14285,6 +14285,7 @@ export function createSessionService(deps: {
       ...(input.purpose ? { purpose: input.purpose } : {}),
       ...(input.folderId ? { folderId: input.folderId } : {}),
       ...(origin ? { origin } : {}),
+      ...(input.openedBy && !input.parentId ? { openedBy: input.openedBy } : {}),
       ...(startAutoAccept
         ? { autoAcceptSetting: startAutoAccept, ...autoAcceptFlags(startAutoAccept === "on" ? "routine" : startAutoAccept) }
         : inheritedAutoAccept !== "off" ? autoAcceptFlags(inheritedAutoAccept) : {}),

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -20,6 +20,7 @@ import type {
 } from "@polyth/contracts";
 import {
   createServerServiceRegistry,
+  SERVER_DELEGATION_GATE,
   serverServiceKey,
   type ServerPackageHost,
 } from "@polyth/plugins";
@@ -132,8 +133,14 @@ const canonicalEvent = (
   v: 1,
 });
 
-function registeredRouteHarness(seed: SessionEvent[], harnesses?: HarnessRegistry) {
-  const root = mkdtempSync(join(tmpdir(), "polyth-workflow-registered-"));
+function registeredRouteHarness(
+  seed: SessionEvent[],
+  harnesses?: HarnessRegistry,
+  /** The storage another host left behind, as after a restart. */
+  root = mkdtempSync(join(tmpdir(), "polyth-workflow-registered-")),
+  /** Spaces that have projects but cannot be opened. */
+  lostSpaces: readonly string[] = [],
+) {
   const events = new Map<string, SessionEvent[]>([["parent", [...seed]]]);
   const childInputs: UserTurnInput[] = [];
   const sent: Array<{ sessionId: string; input: UserTurnInput }> = [];
@@ -193,10 +200,14 @@ function registeredRouteHarness(seed: SessionEvent[], harnesses?: HarnessRegistr
     services.provide(serverServiceKey<HarnessRegistry>("harnesses"), harnesses);
   const host = {
     pluginId: "workflow",
+    projects: { list: async () => [...lostSpaces.map((spaceId) => ({ ...project, id: spaceId, spaceId })), project] },
     storageDir: root,
     services,
     spaceStorage: () => storage,
-    systemSpaceContext: (spaceId: string) => ({ ...space(spaceId), userId: "system:test" }),
+    systemSpaceContext: (spaceId: string) => {
+      if (lostSpaces.includes(spaceId)) throw new Error("unknown space");
+      return { ...space(spaceId), userId: "system:test" };
+    },
     forSpace: () => scoped,
     events: {
       append: async (sessionId: string, type: string, data: JsonObject) => {
@@ -210,7 +221,7 @@ function registeredRouteHarness(seed: SessionEvent[], harnesses?: HarnessRegistr
     },
   } as unknown as ServerPackageHost;
   const registered = registerPackage(host);
-  return { route: registered.routes!, childInputs, childCreates: () => childCreates, appended, registered, services, sent };
+  return { route: registered.routes!, childInputs, childCreates: () => childCreates, appended, registered, services, sent, root, file: join(storage.packageDir("workflow"), "workflows.json") };
 }
 
 test("built-in workflows run directly and copies preserve origin metadata", async () => {
@@ -483,6 +494,31 @@ test("registered routes fence an unavailable pinned harness before child admissi
   assert.equal(failedNode()?.retryable, true);
 });
 
+test("a unit refused for the limit of the whole work opens no chat and runs once there is room", async () => {
+  const { route, childCreates, appended, services } = registeredRouteHarness([]);
+  const asked: string[] = [];
+  let spent = true;
+  services.provide(SERVER_DELEGATION_GATE, {
+    async refusal(id) { asked.push(id); return spent ? { reason: "The limit is spent.", advice: "Agents only." } : undefined; },
+  });
+  const create = request(space("space-a"), "/api/workflows", "POST", {
+    projectId: "project", name: "Limited", nodes: [{ id: "a", role: "A", prompt: "Do A" }], edges: [],
+  });
+  await route(create.request);
+  const run = request(space("space-a"), `/api/workflows/${(create.response.body as WorkflowDto).id}/run`, "POST", { sessionId: "parent", input: "go" });
+  await route(run.request);
+  const node = () => appended.filter((event) => event.type === "workflow/node-progress")
+    .map((event) => (event.data as { node?: { needsFix?: boolean; error?: string; status?: string } }).node).at(-1);
+  const until = async (done: () => unknown) => { for (let i = 0; i < 400 && !done(); i++) await new Promise<void>((resolve) => setTimeout(resolve, 1)); };
+  await until(() => node()?.needsFix);
+  assert.deepEqual([node()?.needsFix, node()?.error, childCreates(), asked], [true, "The limit is spent.", 0, ["parent"]]);
+  spent = false;
+  const again = request(space("space-a"), `/api/workflow-runs/${(run.response.body as WorkflowRunDto).id}/retry`, "POST", { nodeId: "a", clientOperationId: "again" });
+  await route(again.request);
+  await until(() => childCreates());
+  assert.equal(childCreates(), 1);
+});
+
 test("workflow launch rejects malformed attachment collections at the route boundary", async () => {
   const service = serviceIn(async () => ({ output: "ok" }));
   const { route } = routeHarness(service);
@@ -598,6 +634,30 @@ test("routes keep a unit's routing role, record a settled run's outcome for its 
   }]);
   const foreignSummary = request(space("space-b"), "/api/workflow-outcomes?projectId=project", "GET");
   await assert.rejects(Promise.resolve(route(foreignSummary.request)), /not found/);
+});
+
+test("after the server starts, a run that waits for its person goes on waiting and one cut short is settled", async () => {
+  const harness = registeredRouteHarness([]);
+  await harness.registered.onEnable?.();
+  await harness.registered.afterStart?.();
+  const nodes = [{ id: "build", role: "Builder", prompt: "Build" }, { id: "review", role: "Reviewer", prompt: "Review", kind: "review" }];
+  const run = (id: string, build: object, review: object) => ({
+    id, workflowId: "w", parentSessionId: "parent", status: "running", startedAt: 1, input: "Task", layers: [["build"], ["review"]],
+    definition: { id: "w", projectId: "project", name: "Two units", nodes, edges: [{ id: "e", source: "build", target: "review" }], createdAt: 1, updatedAt: 1 },
+    options: { maxParallel: 2, nodeTimeoutMs: 1_000, autoApprove: false, reviewRounds: 0 },
+    nodes: [{ id: "build", role: "Builder", ...build }, { id: "review", role: "Reviewer", ...review }],
+  });
+  writeFileSync(harness.file, JSON.stringify({ v: 1, workflows: [], runs: [
+    run("waits", { status: "done", output: "Built" }, { status: "done", verdict: "changes-requested", output: "No", round: 1, needsDecision: { items: [], canAnotherRound: false } }),
+    run("cut", { status: "running" }, { status: "queued" }),
+  ] }));
+  // Another Space that cannot be opened comes first and keeps nobody waiting.
+  const restarted = registeredRouteHarness([], undefined, harness.root, ["space-lost"]);
+  await restarted.registered.onEnable?.();
+  assert.equal(JSON.parse(readFileSync(harness.file, "utf8")).runs.every((entry: { status: string }) => entry.status === "running"), true, "the start itself waits for none of it");
+  await restarted.registered.afterStart?.();
+  const stored = JSON.parse(readFileSync(harness.file, "utf8")).runs as Array<{ id: string; status: string }>;
+  assert.deepEqual(stored.map((entry) => [entry.id, entry.status]).sort(), [["cut", "stopped"], ["waits", "running"]]);
 });
 
 test("the package registers its skill and tools, and a run an agent starts wakes the parent chat when it settles", async () => {

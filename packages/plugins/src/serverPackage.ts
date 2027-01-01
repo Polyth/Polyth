@@ -936,6 +936,7 @@ export interface ServerSessionWatchDto {
   events: ServerSessionWatchReason[];
   delivery: ServerSessionWatchDelivery;
   once: boolean;
+  each?: boolean;
   createdAt: number;
 }
 
@@ -946,6 +947,11 @@ export interface ServerSessionWatchCreateInput {
   delivery?: ServerSessionWatchDelivery;
   /** One-shot is the safe default for agent orchestration. */
   once?: boolean;
+  /** Wake the target at once when this chat ends. By default a target at rest
+   *  that waits for several chats is woken once for all: when the last one
+   *  still at work has ended, or 15 minutes after the first. A failure, a stop
+   *  or a pause always wakes it at once, with the results so far. */
+  each?: boolean;
 }
 
 export interface ServerSessionWatchService {
@@ -1324,6 +1330,22 @@ export interface ServerDelegationRoute {
 
 export const SERVER_DELEGATION_POLICY =
   serverServiceKey<ServerDelegationPolicyService>("delegation.policy");
+
+/** Whether delegated work may start right now. Provided by an optional package.
+ *  The host asks before an agent opens a chat or writes to another one, and
+ *  before a workflow starts a unit, so nothing exists yet when the answer is
+ *  no. The person's own actions are never asked about. */
+export interface ServerDelegationGate {
+  /** `sessionId` is the chat that hands work out. `to` is the chat it writes
+   *  to: the gate tells a new task from a report to a chat it works for and
+   *  from words to one that is at work already. The caller has admitted both.
+   *  Undefined means go on; otherwise why not, in a sentence a person may see
+   *  too, and what its agent is to do instead. */
+  refusal(sessionId: string, to?: string): Promise<{ reason: string; advice: string } | undefined>;
+}
+
+export const SERVER_DELEGATION_GATE =
+  serverServiceKey<ServerDelegationGate>("delegation.gate");
 
 export type ServerSessionTitleMode = "fallback" | "always";
 

@@ -1,0 +1,161 @@
+/* The page of a big work: on the chat's own column, one thread from who is at
+   it now down to the words it began with. Nothing has a frame but what waits
+   for the person. */
+.work {
+  --work-line: color-mix(in srgb, var(--text) 16%, transparent);
+  --work-start: max(calc(var(--gutter) + var(--page-lane-inline-start, 0px)), calc((100% - var(--chat-measure)) / 2));
+  --work-end: max(calc(var(--gutter) + var(--page-lane-inline-end, 0px)), calc((100% - var(--chat-measure)) / 2));
+  /* A line that is read, if the second one: a step under the body. */
+  --work-small: max(12px, calc(var(--font-body) * .9));
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  color: var(--text);
+  font-size: var(--font-body);
+  line-height: 1.4;
+}
+.work :where(h1, h2, h3, p, ol, ul) { margin: 0; padding: 0; font: inherit; list-style: none; }
+.work h1:focus { outline: 0; box-shadow: none; }
+/* Words in another script than the page's keep to the page's side. */
+.work :is(h1, strong, small)[dir] { text-align: -webkit-match-parent; text-align: match-parent; }
+
+/* ---- the head: whose work it is, and the chat's own signs ------------------- */
+.work-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-block-size: 64px;
+  padding-inline: calc(var(--space-5) + var(--page-lane-inline-start, 0px)) calc(var(--space-3) + var(--page-lane-inline-end, 0px));
+}
+/* A page under the page: the way back stands over its column. */
+.work-head[data-under] { padding-inline-start: var(--work-start); }
+.work-head > .session-back { align-self: center; min-block-size: var(--control-h-sm); }
+.work-who { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
+.work-who > div { min-inline-size: 0; }
+.work-who h1 { overflow: hidden; font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.work-who p { color: var(--muted); font-size: var(--work-small); }
+/* Where the chat has its sign (`.session-corner`), and the chat beside it. */
+.work-signs { display: flex; flex: none; gap: var(--space-1); margin-inline-start: auto; }
+.work-signs > .work-here { background: var(--surface-overlay-strong); color: var(--text); }
+/* Among a phone's island of signs the one that is open lies on a plate. */
+.work[data-phone] .work-here { position: relative; z-index: 0; color: var(--text); }
+.work[data-phone] .work-here::before { content: ""; position: absolute; inset: var(--space-1) 3px; z-index: -1; border-radius: var(--radius-control); background: var(--surface-overlay-strong); }
+
+/* The sign in the chat says by a dot, off the mark's corner, that something
+   there waits. */
+.work-sign[data-waits] { position: relative; }
+.work-sign[data-waits]::before { content: ""; position: absolute; inset-block-start: calc(50% - 15.5px); inset-inline-end: calc(50% - 15.5px); inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--accent); }
+
+/* ---- what is read ------------------------------------------------------------- */
+.work-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 28px;
+  box-sizing: border-box;
+  min-block-size: 0;
+  padding-block: var(--space-3) 56px;
+  padding-inline: var(--work-start) calc(var(--work-end) - var(--page-lane-inline-end, 0px));
+  /* The scrollbar keeps clear of the floating launcher strip, as the chat's. */
+  border-inline-end: var(--page-lane-inline-end, 0px) solid transparent;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+}
+.work-scroll > * { flex: none; }
+.work[data-phone] .work-scroll {
+  gap: var(--space-5);
+  padding-block:
+    calc(var(--safe-top, 0px) + var(--conversation-chrome-inset) + max(var(--tap), var(--mobile-island-height)) + var(--space-4))
+    calc(var(--safe-bottom, 0px) + 40px);
+  padding-inline: max(var(--conversation-inset), var(--safe-left, 0px)) max(var(--conversation-inset), var(--safe-right, 0px));
+}
+.work-wait { display: grid; place-items: center; min-block-size: 50%; }
+
+/* ---- what waits for the person: the page's only surface ------------------------ */
+.work-asks { display: grid; gap: 2px; padding: var(--space-3) var(--space-4) 14px; border-radius: var(--radius-surface); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.work-asks > h2 { color: var(--amber); font-weight: 600; line-height: 1.5; }
+.work-asks > h2 > span { margin-inline-start: var(--space-1); color: var(--muted); font-weight: 450; font-variant-numeric: tabular-nums; }
+.work-asks > ul { display: grid; gap: var(--space-2); }
+.work-asks li > button { display: grid; gap: 2px; inline-size: calc(100% + 2 * var(--space-2)); min-block-size: var(--hit-min); margin: 0 calc(var(--space-2) * -1); padding: 2px var(--space-2); border: 0; text-align: start; }
+.work-asks strong { font-size: var(--font-heading); font-weight: 600; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.work-asks small { color: var(--text-dim); font-size: var(--work-small); }
+.work-asks-limit { display: grid; gap: 2px; }
+.work-asks-limit > div { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+
+/* ---- the thread ------------------------------------------------------------------ */
+.work-thread { display: flex; flex-direction: column; }
+.work-mark { display: grid; place-items: center; inline-size: 24px; block-size: 24px; color: var(--text-dim); }
+/* Now: how many are at it, for how long, and what it has cost. */
+.work-now { --row: max(var(--control-h-sm), var(--hit-min)); position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-rows: minmax(var(--row), auto); align-items: center; column-gap: var(--space-3); margin-block-end: var(--space-2); }
+.work-now > h2 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); min-inline-size: 0; font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; line-height: 1.3; }
+.work-now > h2 > span { color: var(--muted); font-size: var(--font-body); font-weight: 450; letter-spacing: 0; }
+.work-sum { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: max(var(--control-h-sm), var(--hit-min)); margin-inline-end: calc(var(--space-1) * -1); padding: 0 0 0 var(--space-2); border: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.work-sum:dir(rtl) { padding: 0 var(--space-2) 0 0; }
+.work-sum > b { color: var(--text); font-weight: 600; }
+.work-sum > .ui-icon:dir(rtl) { scale: -1 1; }
+.work-gauge { display: flex; grid-column: 2 / -1; block-size: 2px; margin-block-start: var(--space-2); border-radius: 1px; overflow: hidden; background: color-mix(in srgb, var(--text) 11%, transparent); }
+.work-gauge > i { flex: none; background: color-mix(in srgb, var(--text) 62%, transparent); }
+.work-gauge[data-spent] > i { background: var(--amber); }
+.work-gauge[data-parts] { block-size: 4px; margin: 0; border-radius: 2px; }
+.work-gauge[data-parts] > i { box-sizing: border-box; padding-inline-end: 1.5px; background-clip: content-box; }
+
+.work-thread h3 { position: relative; padding: 18px 0 var(--space-1) 36px; color: var(--muted); font-weight: 600; }
+.work-thread h3:dir(rtl) { padding-inline: 36px 0; }
+.work-thread h3 > span { margin-inline-start: var(--space-1); font-weight: 450; }
+.work-row, .work-said { position: relative; }
+.work-row > button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-3); box-sizing: border-box; inline-size: calc(100% + 2 * var(--space-2)); min-block-size: var(--hit-min); margin: 0 calc(var(--space-2) * -1); padding: var(--space-2); border: 0; text-align: start; }
+.work-row .work-mark { margin-block-start: -2px; }
+.work-row:is([data-state="merged"], [data-state="done"], [data-state="stopped"], [data-state="dropped"]) .work-mark { color: var(--muted); }
+.work-row:is([data-state="apart"], [data-state="held"]) .work-mark { color: var(--text); }
+.work-row[data-state="asks"] .work-mark { color: var(--amber); }
+.work-row[data-state="failed"] .work-mark { color: var(--danger); }
+.work-words { display: grid; gap: 1px; min-inline-size: 0; }
+.work-words > strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; overflow-wrap: anywhere; }
+.work-row:is([data-state="merged"], [data-state="done"], [data-state="stopped"], [data-state="dropped"]) strong { font-weight: 450; }
+.work-words > small { color: var(--muted); font-size: var(--work-small); line-height: 1.45; overflow-wrap: anywhere; }
+.work-row[data-state="asks"] small { color: var(--amber); }
+.work-row[data-state="failed"] small { color: var(--danger); }
+.work-when { color: var(--muted); font-size: var(--work-small); line-height: calc(var(--font-body) * 1.4); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The person's own words keep the chat's bubble and its side. */
+.work-said { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-3); padding-block: var(--space-2); padding-inline-start: 36px; }
+.work-said > button { display: grid; justify-self: end; gap: 6px; max-inline-size: 30rem; min-block-size: var(--hit-min); padding: var(--space-2) var(--space-3); border: 1px solid var(--bubble-user-line); border-radius: var(--radius-card); background: var(--bubble-user-bg); font-size: var(--font-response); line-height: 1.45; text-align: start; }
+.work-said > button > span { display: grid; min-inline-size: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.work-said small { color: var(--muted); font-size: var(--work-small); }
+.work-said > .work-when { line-height: calc(var(--space-4) + var(--font-response) * 1.45); }
+/* The line from one mark to the next: it lets go of each mark. */
+.work-now::after, .work-thread h3::before, .work-row::before, .work-said::before { content: ""; position: absolute; inset-inline-start: 11.5px; inset-block: 0; inline-size: 1px; background: var(--work-line); pointer-events: none; }
+.work-now::after { inset-block: calc(var(--row) / 2 + 14px) calc(var(--space-2) * -1); }
+.work-row::before { background: linear-gradient(var(--work-line) 6px, transparent 6px 30px, var(--work-line) 30px); }
+.work-thread > section:last-child .work-row:last-child::before { background: linear-gradient(var(--work-line) 6px, transparent 6px); }
+.work-thread > section:last-child .work-said:last-child::before { background: linear-gradient(var(--work-line), transparent); }
+.work-more { align-self: start; margin-block-start: var(--space-2); margin-inline-start: 26px; }
+
+/* ---- what it cost ------------------------------------------------------------------ */
+.work-total { display: grid; gap: 10px; }
+.work-total > h1 { font-size: calc(var(--font-heading) * 1.12); font-weight: 650; letter-spacing: -.015em; line-height: 1.25; }
+.work-total > p { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-block-size: 24px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.work-total b { margin-inline-end: var(--space-1); color: var(--text); font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; }
+.work-limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-block-size: max(36px, var(--hit-min)); }
+.work-limit > small { grid-column: 1 / -1; color: var(--muted); font-size: var(--work-small); line-height: 1.45; text-wrap: pretty; }
+.work-limit > small[data-wrong] { color: var(--danger); }
+.work-limit > output { font-variant-numeric: tabular-nums; }
+.work-field { display: flex; align-items: center; gap: 6px; box-sizing: border-box; inline-size: 7rem; min-block-size: max(36px, var(--hit-min)); padding-inline: var(--space-3); border-radius: var(--radius-control); background: var(--input-bg); box-shadow: inset 0 0 0 1px var(--borderless-edge); font-variant-numeric: tabular-nums; }
+.work-field > span { color: var(--muted); }
+.work-field[data-empty] > span { display: none; }
+.work-field > .ui-input { flex: 1; min-inline-size: 0; padding: 0; text-align: end; }
+.work-field:focus-within { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.work-field[data-wrong] { box-shadow: inset 0 0 0 1px var(--danger); }
+.work-shares { display: grid; gap: var(--space-1); }
+.work-shares > h2 { color: var(--muted); font-weight: 600; }
+.work-shares > p { color: var(--muted); font-size: var(--work-small); line-height: 1.45; }
+.work-shares li > button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); box-sizing: border-box; inline-size: calc(100% + 2 * var(--space-2)); min-block-size: max(36px, var(--hit-min)); margin: 0 calc(var(--space-2) * -1); padding: 6px var(--space-2); border: 0; text-align: start; }
+.work-shares li > button > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-shares li > button > :last-child { font-variant-numeric: tabular-nums; }
+
+@media (hover: hover) {
+  .work :is(.work-asks li, .work-row, .work-shares li) > button:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
+  .work-sum:hover:where(:not(:disabled)) { background: transparent; color: var(--text); }
+  .work-said > button:hover:where(:not(:disabled)) { border-color: var(--bubble-user-line); background: color-mix(in srgb, var(--text) 5%, var(--bubble-user-bg)); }
+}

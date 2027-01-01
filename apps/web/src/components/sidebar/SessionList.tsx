@@ -8,7 +8,7 @@ import {
 import type { SessionProjection, WorkspaceLabel } from "@polyth/contracts";
 import { api, errorChangesOf, errorCodeOf, type Worktree } from "@polyth/session/web-api";
 import {
-  getState, openArchivedSessions, openSessionMove, openSessionSharing, overlaySessionProjection, setSidebarOpen, setUiError, startFreshSession, useStore,
+  getState, openArchivedSessions, openSessionMove, openSessionSharing, overlaySessionProjection, setSidebarOpen, setUiError, startFreshSession, useCurrentSessionId, useStore,
 } from "../../store.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
@@ -959,9 +959,7 @@ export default function SessionList({
   const sessionsRaw = useStore((st) => st.sessions);
   const pendingSends = useStore((st) => st.pendingSends);
   const activeSessionId = useStore((st) => st.activeSessionId);
-  // While a package page (an agent) owns the canvas, no chat row is current.
-  const pageOpen = useStore((st) => st.activePage !== null);
-  const currentSessionId = pageOpen ? null : activeSessionId;
+  const currentSessionId = useCurrentSessionId();
   const sessions = useMemo(
     () => sessionsRaw.map((session) => overlaySessionProjection(session, pendingSends) ?? session),
     // The overlay derives attention from cached events only for the open session.

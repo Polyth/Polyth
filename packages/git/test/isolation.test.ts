@@ -2279,6 +2279,12 @@ test("discard returns the session to the origin checkout", async () => {
   assert.equal(existsSync(isoPath), false);
   assert.equal(existsSync(join(featureWt, "gone.txt")), false);
   assert.equal(runGit(root, "rev-parse", "--abbrev-ref", "HEAD"), "main");
+  const notice = () => sessions.events.filter((event) => event.type === "isolation/discarded").at(-1)?.data;
+  assert.deepEqual(notice(), { targetBranch: "feature", changes: true });
+  // A checkout that held nothing says so: nobody's work was dropped.
+  const clean = await isolation.createIsolatedSession({ projectId: "p1", targetBranch: "feature" });
+  await isolation.discard(clean.id);
+  assert.deepEqual(notice(), { targetBranch: "feature", changes: false });
 });
 
 test("return leaves an unchanged isolation and refuses one holding work", async () => {

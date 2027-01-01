@@ -150,9 +150,10 @@ export interface WorkflowDeps {
   /** Called once a run is admitted. A parent created only to host the run has
    * no user turn of its own; its owner names it from the task. */
   onRunStarted?: (run: WorkflowRunDto, launchedBy?: string) => void;
-  /** Runs that were still marked running when the last process stopped. They
-   *  are fenced as stopped here, so their parent's background activity is
-   *  stale and must be dropped instead of showing a phantom working chat. */
+  /** Runs that had a unit in flight when the last process stopped. They are
+   *  fenced as stopped here, so their parent's background activity is stale
+   *  and must be dropped instead of showing a phantom working chat. A run that
+   *  only waited for a person is not among them: it waits on. */
   onInterruptedRunsRecovered?: (runs: readonly WorkflowRunDto[]) => void;
   space?: SpaceContext;
   /** The context a run acts in, from the person who started it (undefined
@@ -160,7 +161,7 @@ export interface WorkflowDeps {
   spaceFor?: (launchedBy: string | undefined) => SpaceContext;
   judgment?: JudgmentService | (() => JudgmentService | undefined);
   /** How long a run holds a review gate for a person's decision before it
-   * moves on (default 24 h). */
+   * moves on (default 7 days). */
   decisionTimeoutMs?: number;
   /** The review loop reached an outcome worth telling the person: every
    * review approved, or a gate waits for their decision. Delivery only. */
@@ -269,6 +270,8 @@ interface ActiveRun {
   terminalEventAccepted?: boolean;
   /** Whoever stops the run already knows: no wake for its settlement. */
   quiet?: boolean;
+  /** Continued after a restart, and its agent has not been told so yet. */
+  continued?: boolean;
 }
 interface State {
   v: 1;
@@ -295,8 +298,9 @@ interface PendingOperation {
 const MAX_CONTEXT = 12_000;
 const DEFAULT_MAX_PARALLEL = 4;
 const DEFAULT_NODE_TIMEOUT_MS = 30 * 60_000;
-/** A held review gate waits this long for a person, then the run moves on. */
-const DEFAULT_DECISION_TIMEOUT_MS = 24 * 60 * 60_000;
+/** A held review gate waits this long for a person, then the run moves on.
+ *  Long enough for someone who is away for a weekend. */
+const DEFAULT_DECISION_TIMEOUT_MS = 7 * 24 * 60 * 60_000;
 /** A person may grant at most this many rounds beyond the limit per gate. */
 const MAX_EXTRA_ROUNDS = 2;
 const MAX_DECISION_NOTE = 2_000;
@@ -796,6 +800,15 @@ function contextOf(
   };
 }
 
+/** Whether a run the last process left behind can go on: it waited for a
+ *  person, and no unit was in flight, so nothing about it is uncertain. A unit
+ *  held for a fix in a rework round is the exception: what its review asked
+ *  for was only in memory. */
+const waitsOnlyForPerson = (run: WorkflowRunDto): boolean =>
+  !!run.definition && !!run.options && !!run.parentSessionId
+  && run.nodes.some((node) => node.needsDecision || node.needsFix)
+  && run.nodes.every((node) => node.status !== "running" && !(node.needsFix && (node.round ?? 1) > 1));
+
 export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
   const now = deps.now ?? Date.now;
   const state = load(deps.file, deps.legacyFile, deps.ownsLegacyProject);
@@ -807,24 +820,33 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
   // concurrently fork separate nodes from the same history.
   const retryLocks = new Map<string, string>();
   const interrupted: WorkflowRunDto[] = [];
+  /** Runs this process continues where the last one waited for a person. */
+  const waiting: WorkflowRunDto[] = [];
+  const fence = (run: WorkflowRunDto): void => {
+    run.status = "stopped";
+    run.interrupted = true;
+    run.finishedAt = now();
+    for (const node of run.nodes) {
+      // A unit held for a fix never started: it keeps its error and can be
+      // retried in a new run, as when nobody fixed it in time.
+      const neverStarted = node.needsFix === true;
+      delete node.needsFix;
+      delete node.needsDecision;
+      if (node.status === "done" || neverStarted) continue;
+      node.status = "stopped";
+      node.retryable = false;
+      node.error =
+        "interrupted while child runtime release was unconfirmed";
+    }
+  };
   for (const raw of state.runs ?? []) {
     const run = clone(raw);
     if (run.status === "running") {
-      run.status = "stopped";
-      run.interrupted = true;
-      run.finishedAt = now();
-      for (const node of run.nodes) {
-        // A fix only exists inside the process that held the unit.
-        delete node.needsFix;
-        delete node.needsDecision;
-        if (node.status !== "done") {
-          node.status = "stopped";
-          node.retryable = false;
-          node.error =
-            "interrupted while child runtime release was unconfirmed";
-        }
+      if (waitsOnlyForPerson(run)) waiting.push(run);
+      else {
+        fence(run);
+        interrupted.push(run);
       }
-      interrupted.push(run);
     }
     records.set(run.id, run);
   }
@@ -844,6 +866,16 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
   /** In-place fixes already applied, per client operation, so a lost
    * response repeats nothing. Process-local like the holds themselves. */
   const fixOperations = new Map<string, { runId: string; fingerprint: string }>();
+  /** Continued runs on their way back to the holds they stood at: an answer
+   * that comes first waits for this. */
+  const returning = new Map<string, { done: Promise<void>; arrived: () => void }>();
+  const arrived = (run: WorkflowRunDto): void => {
+    const back = returning.get(run.id);
+    if (!back || (active.has(run.id) && run.nodes.some((node) => (node.needsDecision && !decisionHolds.has(`${run.id}:${node.id}`))
+      || (node.needsFix && !holds.has(`${run.id}:${node.id}`))))) return;
+    returning.delete(run.id);
+    back.arrived();
+  };
   // Synchronous reservation closes the same-process lost-response race before
   // the first awaited context/event operation. The durable operation row is
   // written with the run snapshot before execution begins.
@@ -882,8 +914,8 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       nodes: workflow.nodes.map((node) => saved[node.id] ? routed(node, saved[node.id]!) : node),
     };
   };
-  if ((state.runs ?? []).some((run) => run.status === "running")) save();
   if (interrupted.length > 0) {
+    save();
     try {
       deps.onInterruptedRunsRecovered?.(interrupted);
     } catch (cause) {
@@ -1013,7 +1045,6 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
   }
   interface DecisionChoice {
     action: "accept" | "another-round";
-    note?: string;
   }
   /** Wait for a person to settle a review gate: their choice, or null once
    * the run stops (`timedOut` false) or the deadline passes (`timedOut`). */
@@ -1038,9 +1069,8 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       if (signal.aborted) return done(null);
       signal.addEventListener("abort", stopped, { once: true });
       decisionHolds.set(key, done);
+      arrived(owner.run);
     });
-  /** Wait for a person to fix a held unit: their route, or null once the run
-   * stops or the unit's own deadline passes without one. */
   /** Tell the parent chat's agent about a run it started with `wake`. */
   const attention = (owner: ActiveRun, kind: WorkflowRunAttention["kind"], detail: string): void => {
     if (!owner.run.wake || owner.quiet) return;
@@ -1057,6 +1087,14 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       // Delivery only: a lost wake never changes the run.
     }
   };
+  /** What a wake about a hold starts with, once, when the run was continued. */
+  const afterRestart = (owner: ActiveRun): string => {
+    if (!owner.continued) return "";
+    delete owner.continued;
+    return "still waits after a server restart: ";
+  };
+  /** Wait for a person to fix a held unit: their route, or null once the run
+   * stops or the unit's own deadline passes without one. */
   const holdForFix = (owner: ActiveRun, nodeId: string, timeoutMs: number) =>
     new Promise<WorkflowNodeRoute | null>((resolve) => {
       const key = `${owner.run.id}:${nodeId}`;
@@ -1074,6 +1112,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       if (signal.aborted) return done(null);
       signal.addEventListener("abort", stopped, { once: true });
       holds.set(key, done);
+      arrived(owner.run);
     });
   const executeNode = async (
     owner: ActiveRun,
@@ -1178,6 +1217,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
             findings: undefined,
             needsDecision: undefined,
             decision: undefined,
+            decisionNote: undefined,
             disputes: undefined,
             error: undefined,
             finishedAt: undefined,
@@ -1263,7 +1303,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       const stopped =
         owner.controller.signal.aborted ||
         (cause as { name?: string })?.name === "AbortError";
-      const failure = (cause as { workflow?: { retryable?: unknown; phase?: unknown; fixable?: unknown } })?.workflow;
+      const failure = (cause as { workflow?: { retryable?: unknown; phase?: unknown; fixable?: unknown; anyModel?: unknown } })?.workflow;
       const retryable = !stopped && failure?.retryable === true;
       // Proven never to have started (a refused model, an unavailable
       // harness): the run waits for a person to fix the unit instead of
@@ -1272,7 +1312,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       // A unit with a routing role that was refused before it started moves
       // to the role's next model, then to its own route, before the run asks
       // a person. Nothing ran, so nothing is repeated.
-      if (waitsForFix && node.routingRole && launchedBy && deps.routeFor && tried.length < MAX_ROLE_ROUTES) {
+      if (waitsForFix && !failure.anyModel && node.routingRole && launchedBy && deps.routeFor && tried.length < MAX_ROLE_ROUTES) {
         const refused = [...tried, routeKey(unit)];
         const another = await deps
           .routeFor(node.routingRole, { launchedBy, projectId: owner.workflow.projectId, exclude: refused })
@@ -1306,19 +1346,29 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
               ...(waitsForFix ? { needsFix: true } : {}),
             }
       );
-      if (!waitsForFix) return;
-      attention(owner, "needs-fix", `unit ${node.id} (${node.role}) could not start: ${clip((cause instanceof Error ? cause.message : String(cause)).replace(/\s+/g, " "), 240)}. The run waits: "retry" it (nodeId; another harnessId/model if the route is the problem) or "stop".`);
-      const route = await holdForFix(owner, node.id, opts.nodeTimeoutMs);
-      if (!route) {
-        // No fix: the unit stays failed and the settled run can still fork it.
-        await patchNode(owner, node.id, { needsFix: undefined }).catch(() => undefined);
-        return;
-      }
-      const current = owner.workflow.nodes.find((entry) => entry.id === node.id) ?? node;
-      await executeNode(owner, current, opts, layerOrder, rework, {
-        fresh: Object.keys(route).length > 0,
-      });
+      if (waitsForFix) await untilFixed(owner, node, opts, layerOrder, rework);
     }
+  };
+  /** Hold a unit that could not start until a person fixes it, then run it. */
+  const untilFixed = async (
+    owner: ActiveRun,
+    node: WorkflowNodeDto,
+    opts: Required<WorkflowRunOptionsDto>,
+    layerOrder: Map<string, number>,
+    rework?: Rework
+  ): Promise<void> => {
+    const reason = owner.run.nodes.find((entry) => entry.id === node.id)?.error ?? "";
+    attention(owner, "needs-fix", `${afterRestart(owner)}unit ${node.id} (${node.role}) could not start: ${clip(reason.replace(/\s+/g, " "), 240)}. The run waits: "retry" it (nodeId; another harnessId/model if the route is the problem) or "stop".`);
+    const route = await holdForFix(owner, node.id, opts.nodeTimeoutMs);
+    if (!route) {
+      // No fix: the unit stays failed and the settled run can still fork it.
+      await patchNode(owner, node.id, { needsFix: undefined }).catch(() => undefined);
+      return;
+    }
+    const current = owner.workflow.nodes.find((entry) => entry.id === node.id) ?? node;
+    await executeNode(owner, current, opts, layerOrder, rework, {
+      fresh: Object.keys(route).length > 0,
+    });
   };
   /** After a stage settles, every review in it that requested changes sends
    * its findings back to the executors directly before it. Those executors
@@ -1343,13 +1393,14 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
         : undefined;
     };
     if (opts.reviewRounds < 1) return;
-    /** Rounds a person granted beyond the limit, and their notes, per gate. */
-    const extras = new Map<string, number>();
-    const notes = new Map<string, string>();
-    const allowed = (id: string) => opts.reviewRounds + (extras.get(id) ?? 0);
     const layerGates = () => graph.nodes.filter((node) => node.kind === "review"
       && layerOrder.get(node.id) === layerIndex
       && rowOf(node.id)?.status === "done");
+    /** Rounds a person granted beyond the limit, per gate. A run continued
+     * after a restart reads what was granted from its rows. */
+    const extras = new Map<string, number>(layerGates().map((gate) =>
+      [gate.id, Math.max(0, (rowOf(gate.id)?.roundLimit ?? 0) - 1 - opts.reviewRounds)]));
+    const allowed = (id: string) => opts.reviewRounds + (extras.get(id) ?? 0);
     // Gates still asking for changes that have someone to send them to and no
     // final decision. A gate the person accepted or let time out is settled.
     const pending = () => layerGates().filter((node) => {
@@ -1360,10 +1411,12 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
     });
     const announceLimit = async () => {
       for (const gate of layerGates())
-        await patchNode(owner, gate.id, { roundLimit: allowed(gate.id) + 1 });
+        if (rowOf(gate.id)?.roundLimit !== allowed(gate.id) + 1)
+          await patchNode(owner, gate.id, { roundLimit: allowed(gate.id) + 1 });
     };
     await announceLimit();
-    for (let round = 2; ; round++) {
+    const spent = Math.max(1, ...layerGates().map((gate) => rowOf(gate.id)?.round ?? 1));
+    for (let round = spent + 1; ; round++) {
       if (owner.controller.signal.aborted) return;
       let gates = pending().filter((gate) => round - 1 <= allowed(gate.id));
       const stalled = pending().filter((gate) => !gates.includes(gate));
@@ -1374,10 +1427,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
           arbitrate(owner, gate, graph, (extras.get(gate.id) ?? 0) < MAX_EXTRA_ROUNDS)));
         if (owner.controller.signal.aborted) return;
         stalled.forEach((gate, index) => {
-          const choice = choices[index];
-          if (choice?.action !== "another-round") return;
-          extras.set(gate.id, (extras.get(gate.id) ?? 0) + 1);
-          if (choice.note) notes.set(gate.id, choice.note);
+          if (choices[index]?.action === "another-round") extras.set(gate.id, (extras.get(gate.id) ?? 0) + 1);
         });
         await announceLimit();
         gates = pending().filter((gate) => round - 1 <= allowed(gate.id));
@@ -1395,7 +1445,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       }
       const guidanceFor = (id: string): string | undefined => {
         const text = gates.filter((gate) => reworkTargets(graph, gate.id).includes(id))
-          .map((gate) => notes.get(gate.id)).filter((note): note is string => !!note).join("\n\n");
+          .map((gate) => rowOf(gate.id)?.decisionNote).filter((note): note is string => !!note).join("\n\n");
         return text || undefined;
       };
       for (const layer of [...plan.keys()].sort((a, b) => a - b)) {
@@ -1418,7 +1468,6 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
           });
         });
       }
-      for (const gate of gates) notes.delete(gate.id);
     }
   };
   /** Hold one gate whose rounds are spent for the person's decision, putting
@@ -1433,26 +1482,32 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
   ): Promise<DecisionChoice | null> => {
     const row = owner.run.nodes.find((entry) => entry.id === gate.id);
     if (!row) return null;
-    const disputes = reworkTargets(graph, gate.id)
-      .flatMap((id) => owner.run.nodes.find((entry) => entry.id === id)?.disputes ?? []);
-    const items = (row.findings ?? []).filter((finding) => finding.severity === "blocker")
-      .map((finding) => {
-        const reply = matchDispute(finding, disputes)?.reason;
-        return { finding, ...(reply ? { reply } : {}) };
-      });
-    await patchNode(owner, gate.id, { needsDecision: { items, canAnotherRound } });
-    try {
-      deps.onReviewSettled?.({
-        runId: owner.run.id,
-        parentSessionId: owner.parentSessionId,
-        outcome: "needs-decision",
-        rounds: row.round ?? 1,
-      });
-    } catch {
-      // Delivery only: a lost notification never changes the run.
+    // A run continued after a restart has asked the person already: the
+    // question still stands in their chat.
+    if (!row.needsDecision) {
+      const disputes = reworkTargets(graph, gate.id)
+        .flatMap((id) => owner.run.nodes.find((entry) => entry.id === id)?.disputes ?? []);
+      const items = (row.findings ?? []).filter((finding) => finding.severity === "blocker")
+        .map((finding) => {
+          const reply = matchDispute(finding, disputes)?.reason;
+          return { finding, ...(reply ? { reply } : {}) };
+        });
+      await patchNode(owner, gate.id, { needsDecision: { items, canAnotherRound } });
+      try {
+        deps.onReviewSettled?.({
+          runId: owner.run.id,
+          parentSessionId: owner.parentSessionId,
+          outcome: "needs-decision",
+          rounds: row.round ?? 1,
+        });
+      } catch {
+        // Delivery only: a lost notification never changes the run.
+      }
     }
-    attention(owner, "needs-decision", `review unit ${gate.id} (${gate.role}) still requests changes after ${row.round ?? 1} round${(row.round ?? 1) === 1 ? "" : "s"}. The run waits: read the blockers with "status", then "decide" (accept${canAnotherRound ? " or another-round with a note" : ""}) or "stop".`);
-    const held = await holdForDecision(owner, gate.id, deps.decisionTimeoutMs ?? DEFAULT_DECISION_TIMEOUT_MS);
+    attention(owner, "needs-decision", `${afterRestart(owner)}review unit ${gate.id} (${gate.role}) still requests changes after ${row.round ?? 1} round${(row.round ?? 1) === 1 ? "" : "s"}. The run waits: read the blockers with "status", then "decide" (accept${canAnotherRound ? " or another-round with a note" : ""}) or "stop".`);
+    // Counted from the end of the review, so a restart does not start it anew.
+    const deadline = (row.finishedAt ?? now()) + (deps.decisionTimeoutMs ?? DEFAULT_DECISION_TIMEOUT_MS);
+    const held = await holdForDecision(owner, gate.id, Math.max(0, deadline - now()));
     if (owner.controller.signal.aborted) return null;
     if (held.choice) return held.choice;
     if (held.timedOut)
@@ -1476,7 +1531,10 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
         owner.controller.signal,
         async (id) => {
           const node = owner.workflow.nodes.find((n) => n.id === id);
-          if (node) await executeNode(owner, node, opts, order);
+          if (!node) return;
+          // Held when the server stopped, as only a continued run has it here.
+          if (owner.run.nodes.find((n) => n.id === id)?.needsFix) await untilFixed(owner, node, opts, order);
+          else await executeNode(owner, node, opts, order);
         }
       );
       await reviewLoop(owner, opts, order, layerIndex);
@@ -1623,13 +1681,14 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       })),
     };
   };
-  const begin = (run: WorkflowRunDto, workflow: WorkflowDto) => {
+  const begin = (run: WorkflowRunDto, workflow: WorkflowDto, continued = false) => {
     const owner: ActiveRun = {
       parentSessionId: run.parentSessionId!,
       workflow,
       run,
       controller: new AbortController(),
       done: Promise.resolve(),
+      ...(continued ? { continued } : {}),
     };
     active.set(run.id, owner);
     owner.done = execute(owner, run.options!)
@@ -1673,6 +1732,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       })
       .finally(() => {
         active.delete(run.id);
+        arrived(run);
         for (const node of run.nodes) {
           published.delete(`${run.id}:${node.id}`);
           progressAt.delete(`${run.id}:${node.id}`);
@@ -1680,6 +1740,22 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       });
     return owner.done;
   };
+  for (const run of waiting) {
+    // The chat's log already holds these rows, so their next change is a delta.
+    for (const node of run.nodes) published.set(`${run.id}:${node.id}`, clone(node));
+    let arrive = () => {};
+    const done = new Promise<void>((resolve) => { arrive = resolve; });
+    returning.set(run.id, { done, arrived: arrive });
+    void begin(run, run.definition!, true)
+      .then(() => {
+        // Its chat took no terminal event (it may be gone): a run nobody can
+        // continue must not stay marked as running.
+        if (run.status !== "running") return;
+        fence(run);
+        save();
+      })
+      .catch((cause) => console.warn("[workflow] a run continued after a restart failed", cause));
+  }
 
   return {
     list(projectId) {
@@ -2036,6 +2112,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       const launcher = launchers.get(id);
       if (requestedBy && launcher && requestedBy !== launcher)
         throw error("only the person who started this run can decide its review", "conflict");
+      await returning.get(id)?.done;
       const decision = input.action === "accept" ? "accepted" : "another-round";
       const release = decisionHolds.get(`${id}:${nodeId}`);
       const owner = active.get(id);
@@ -2046,16 +2123,21 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
       }
       if (input.action === "another-round" && !row.needsDecision.canAnotherRound)
         throw error("no more extra rounds are available; accept the work or stop the run", "conflict");
+      // What was granted is saved with the decision: the stage may hold another
+      // gate for long after it, and a restart must not ask about this one again.
+      const granted = input.action === "another-round"
+        ? { roundLimit: (row.roundLimit ?? row.round ?? 1) + 1, decisionNote: note }
+        : {};
       // Claim the hold first: a second request must not decide twice.
       decisionHolds.delete(`${id}:${nodeId}`);
       try {
-        await patchNode(owner, nodeId, { needsDecision: undefined, decision });
+        await patchNode(owner, nodeId, { needsDecision: undefined, decision, ...granted });
       } catch (cause) {
         decisionHolds.set(`${id}:${nodeId}`, release);
         throw cause;
       }
       if (input.clientOperationId) decisionOperations.set(input.clientOperationId, { runId: id, fingerprint });
-      release({ action: input.action, ...(note ? { note } : {}) });
+      release({ action: input.action });
       return clone(owner.run);
     },
     async retry(id, nodeId, clientOperationId, rawReplacement, requestedBy, retryOptions) {
@@ -2072,6 +2154,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
           throw error("clientOperationId was already used for a different retry", "conflict");
         return clone(records.get(appliedFix.runId)!);
       }
+      await returning.get(id)?.done;
       const owner = active.get(id);
       const release = holds.get(`${id}:${nodeId}`);
       if (owner && owner.run.status === "running" && release) {
@@ -2221,6 +2304,7 @@ export function createWorkflowService(deps: WorkflowDeps): WorkflowService {
             Object.assign(targetRow, clone(prior));
           else targetRow.attempt = prior.attempt ?? 0;
           delete targetRow.needsFix;
+          delete targetRow.needsDecision;
         }
         records.set(run.id, run);
         if (launchedBy) launchers.set(run.id, launchedBy);

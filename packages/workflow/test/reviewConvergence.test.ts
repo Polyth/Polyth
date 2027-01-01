@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonObject, WorkflowRunDto } from "@polyth/contracts";
@@ -27,7 +27,13 @@ after(() => {
 const BLOCKER = "- [blocker] src/cache.ts:12 — the cache key ignores the tenant; key it by tenant id";
 const DISPUTE = "Disputed: cache key tenant — the key is already tenant-scoped upstream";
 
-function setup(reports: Record<string, string[] | ((round: number) => string)>, decisionTimeoutMs?: number) {
+function setup(
+  reports: Record<string, string[] | ((round: number) => string)>,
+  decisionTimeoutMs?: number,
+  /** The file another service left behind, as after a restart. */
+  restarted?: string,
+  gates = ["review"],
+) {
   const events: Array<{ type: string; data: JsonObject }> = [];
   const settled: WorkflowReviewSettled[] = [];
   const calls: Array<{ id: string; round: number; prompt: string }> = [];
@@ -39,23 +45,26 @@ function setup(reports: Record<string, string[] | ((round: number) => string)>, 
     return { sessionId: `s-${context.node.id}`, output };
   };
   let clock = 1_000;
+  const file = restarted ?? join(tempDir(join(tmpdir(), "polyth-workflow-convergence-")), "workflows.json");
+  const wakes: string[] = [];
   const service = createWorkflowService({
-    file: join(tempDir(join(tmpdir(), "polyth-workflow-convergence-")), "workflows.json"),
+    file,
     append: async (_sessionId, type, data) => { events.push({ type, data }); },
     runNode,
     now: () => clock++,
     onReviewSettled: (event) => settled.push(event),
+    onRunAttention: (event) => wakes.push(event.text),
     ...(decisionTimeoutMs !== undefined ? { decisionTimeoutMs } : {}),
   });
   const workflow = service.create({
     projectId: "p", name: "Build + Review",
     nodes: [
       { id: "builder", role: "Builder", prompt: "Build", kind: "worker" },
-      { id: "review", role: "Reviewer", prompt: "Review", kind: "review" },
+      ...gates.map((id) => ({ id, role: id === "review" ? "Reviewer" : id, prompt: "Review", kind: "review" as const })),
     ],
-    edges: [{ id: "e", source: "builder", target: "review" }],
+    edges: gates.map((id) => ({ id: `e-${id}`, source: "builder", target: id })),
   });
-  return { service, workflow, events, settled, calls };
+  return { service, workflow, events, settled, calls, wakes, file };
 }
 
 async function settle(service: WorkflowService, id: string): Promise<WorkflowRunDto> {
@@ -180,6 +189,97 @@ test("a held review moves on at its deadline and records that nobody decided", a
   assert.equal(reviewOf(run).needsDecision, undefined);
   assert.equal(reviewOf(run).verdict, "changes-requested");
   assert.match(String(h.events.at(-1)?.data.text), /still requested changes after the allowed rework rounds; the result below is not approved/);
+});
+
+test("a review held for a person waits on after a restart, asks nobody twice and continues on accept", async () => {
+  const reports = { review: () => `${BLOCKER}\n\nVerdict: changes requested`, builder: () => DISPUTE };
+  const before = setup(reports);
+  const started = await before.service.start(before.workflow.id, "parent", "Task", { reviewRounds: 1 }, undefined, "alice");
+  const parked = await held(before.service, started.id);
+
+  const after = setup(reports, undefined, before.file);
+  // The answer may be the very request that starts the service again.
+  await assert.rejects(after.service.decide(started.id, { nodeId: "review", action: "accept" }, "bob"), /only the person who started/);
+  const standing = after.service.getRun(started.id)!;
+  assert.equal(standing.status, "running");
+  assert.deepEqual(reviewOf(standing).needsDecision, reviewOf(parked).needsDecision);
+  const accepted = await after.service.decide(started.id, { nodeId: "review", action: "accept" }, "alice");
+  assert.equal(reviewOf(accepted).decision, "accepted");
+  const run = await settle(after.service, started.id);
+  assert.equal(run.status, "done");
+  assert.equal(run.interrupted, undefined);
+  assert.deepEqual(after.calls, [], "no unit runs again");
+  assert.deepEqual(after.settled, [], "the person was asked before the restart");
+  assert.equal(after.events.filter((event) => event.type === "workflow/node-progress").length, 1, "only the decision is news to the chat");
+  assert.equal(after.events.filter((event) => event.type === "workflow/run-completed").length, 1);
+});
+
+test("rounds granted before a restart stay counted, and the next one takes the person's note", async () => {
+  const reports = { review: () => `${BLOCKER}\n\nVerdict: changes requested` };
+  const before = setup(reports);
+  const started = await before.service.start(before.workflow.id, "parent", "Task", { reviewRounds: 1 }, { wake: true });
+  await held(before.service, started.id, 2);
+  await before.service.decide(started.id, { nodeId: "review", action: "another-round" });
+  await held(before.service, started.id, 3);
+  assert.equal(before.wakes.length, 2);
+
+  const after = setup(reports, undefined, before.file);
+  await after.service.decide(started.id, { nodeId: "review", action: "another-round", note: "Key it by tenant." });
+  const last = await held(after.service, started.id, 4);
+  assert.deepEqual(ids(after.calls), ["builder@4", "review@4"]);
+  assert.match(after.calls[0]!.prompt, /Key it by tenant\./);
+  assert.equal(reviewOf(last).needsDecision?.canAnotherRound, false, "two extra rounds at most, over both processes");
+  assert.match(after.wakes[0]!, /\(run [^)]+\): still waits after a server restart: review unit review/);
+  assert.doesNotMatch(after.wakes[1]!, /restart/);
+  await after.service.decide(started.id, { nodeId: "review", action: "accept" });
+  assert.equal((await settle(after.service, started.id)).status, "done");
+});
+
+test("a round granted while another review of the stage still waits outlives a restart with its note", async () => {
+  const blocked = () => `${BLOCKER}\n\nVerdict: changes requested`;
+  const gates = ["review", "audit"];
+  const reports = { review: blocked, audit: (round: number) => round < 3 ? blocked() : "Verdict: approved" };
+  const before = setup(reports, undefined, undefined, gates);
+  const started = await before.service.start(before.workflow.id, "parent", "Task", { reviewRounds: 1 }, { wake: true });
+  const waiting = (service: WorkflowService) => service.getRun(started.id)!.nodes.filter((node) => node.needsDecision).map((node) => node.id);
+  for (let attempt = 0; attempt < 400 && waiting(before.service).length < 2; attempt++) await new Promise<void>((resolve) => setTimeout(resolve, 1));
+  assert.deepEqual(waiting(before.service), gates);
+  await before.service.decide(started.id, { nodeId: "review", action: "another-round", note: "Key it by tenant." });
+
+  const after = setup(reports, undefined, before.file, gates);
+  // The one still open can be answered as soon as the run is back.
+  await after.service.decide(started.id, { nodeId: "audit", action: "accept" });
+  const asked = await held(after.service, started.id, 3);
+  assert.deepEqual(ids(after.calls).sort(), ["audit@3", "builder@3", "review@3"], "the granted round runs, and nobody is asked for it again");
+  assert.match(after.calls[0]!.prompt, /Key it by tenant\./);
+  assert.equal(after.settled.length, 1, "the next question is the one after the granted round");
+  assert.equal(reviewOf(asked).decisionNote, undefined, "a note is for one round");
+  assert.equal(reviewOf(asked).needsDecision?.canAnotherRound, true);
+  await after.service.decide(started.id, { nodeId: "review", action: "another-round" });
+  await held(after.service, started.id, 4);
+  assert.doesNotMatch(after.calls.find((call) => call.id === "builder" && call.round === 4)!.prompt, /Key it by tenant\./);
+  await after.service.decide(started.id, { nodeId: "review", action: "accept" });
+  assert.equal((await settle(after.service, started.id)).status, "done");
+});
+
+test("a run continued after a restart can be stopped, and a unit in flight still fences the run", async () => {
+  const reports = { review: () => `${BLOCKER}\n\nVerdict: changes requested` };
+  const before = setup(reports);
+  const started = await before.service.start(before.workflow.id, "parent", "Task", { reviewRounds: 1 });
+  await held(before.service, started.id);
+  const state = JSON.parse(readFileSync(before.file, "utf8")) as { runs: WorkflowRunDto[] };
+
+  const after = setup(reports, undefined, before.file);
+  const stopped = await after.service.stop(started.id);
+  assert.equal(stopped.status, "stopped");
+  assert.equal(reviewOf(stopped).decision, undefined);
+
+  state.runs[0]!.nodes.find((node) => node.id === "builder")!.status = "running";
+  writeFileSync(before.file, JSON.stringify(state));
+  const fenced = setup(reports, undefined, before.file).service.getRun(started.id)!;
+  assert.equal(fenced.status, "stopped");
+  assert.equal(fenced.interrupted, true);
+  assert.equal(reviewOf(fenced).needsDecision, undefined);
 });
 
 test("stopping a held run releases the hold without a decision", async () => {

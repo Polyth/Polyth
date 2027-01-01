@@ -142,18 +142,20 @@ export const turnCancelled = (): Error => Object.assign(
 );
 
 /** The source projection without what a fork never inherits. The source's
- *  draft, pin, acting person and automation origin are someone else's, and
+ *  draft, pin, acting person, automation origin and opener are someone else's, and
  *  everything tied to the source's running work stays with the source: a
  *  scheduled resend, a retry chain, a pause, a harness move, background
  *  work, a released execution or a suggested next prompt. A child that
  *  inherited them would look busy, show a countdown or resend on its own
- *  the moment it opened. */
+ *  the moment it opened. What the source spent, the source spent: a fork
+ *  counts its own from nothing. */
 export function forkableProjection(proj: SessionProjection) {
   const {
-    draft: _draft, draftUpdatedAt: _draftUpdatedAt, draftAttachments: _draftAttachments, pinned: _pinned, actor: _actor, origin: _origin, delegated: _delegated,
+    draft: _draft, draftUpdatedAt: _draftUpdatedAt, draftAttachments: _draftAttachments, pinned: _pinned, actor: _actor, origin: _origin, openedBy: _openedBy, delegated: _delegated,
     harnessTransition: _harnessTransition, runtimeControl: _runtimeControl,
     resume: _resume, releasedExecution: _releasedExecution, paused: _paused,
     autoRetry: _autoRetry, backgroundWork: _backgroundWork, promptSuggestion: _promptSuggestion,
+    tokenTotals: _tokenTotals, costTotal: _costTotal,
     // The source's move receipt is its own: a fork was never moved, so
     // carrying `projectMove` would publish a false move and let the
     // startup reconciler act on a receipt that does not belong to the child.

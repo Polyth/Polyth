@@ -3610,6 +3610,10 @@ export async function boot(opts: BootOptions = {}) {
     toolActivity: { sample: sampleRuntimeActivity },
     notify: {
       attention: (sessionId, kind, requestId, questions) => {
+        // A chat that asks a person holds nobody else's result back.
+        void sessionWatches.kick(sessionId).catch((error) => {
+          console.error("[polyth] session watch kick failed", error);
+        });
         if (turnNotificationClaims.attention({ sessionId, kind, ...(requestId ? { requestId } : {}), ...(questions ? { questions } : {}) })) return;
         pushNotifier.attention(sessionId, kind, requestId, questions);
       },
@@ -3620,7 +3624,10 @@ export async function boot(opts: BootOptions = {}) {
       },
       permissionWaiting: (sessionId, requestId) => permissionWaiting.publish(sessionId, requestId),
       toolQuiet: (notice) => toolQuiet.publish(notice),
-      turnStarted: publishTurnStarted,
+      turnStarted(sessionId, turnId) {
+        publishTurnStarted(sessionId, turnId);
+        void sessionWatches.turnStarted(sessionId);
+      },
       turnStopped(sessionId, reason) {
         pushNotifier.turnStopped(sessionId, reason);
         publishTurnStopped(sessionId, reason);

@@ -264,8 +264,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
   const activePackageTab = shownTabs.find((tab) => tab.id === activeTab);
   const iconLabel = [...shownTabs.map((tab) => tab.label()), tr("messageActions.promptNavigation")].join(", ");
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  // A rail floating over the chat's edge would otherwise lie on the icon and take
-  // its clicks. The drag area ends where that chrome starts, and is measured for
+  // A rail floating over the chat's edge, or a sign in its corner, would otherwise
+  // lie on the icon and take its clicks. The area ends where that starts, measured for
   // the same reason as the prompt rail: the chrome changes with the window.
   const [chromeInset, setChromeInset] = useState(0);
   useLayoutEffect(() => {
@@ -273,7 +273,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
     const viewport = area?.parentElement;
     if (!area || !viewport) return;
     const shell = area.closest(".app-shell") ?? area.ownerDocument;
-    const obstacles = Array.from(shell.querySelectorAll<HTMLElement>(".railbar, .sidebar"));
+    const obstacles = Array.from(shell.querySelectorAll<HTMLElement>(".railbar, .sidebar, .session-corner"));
     const measure = () => {
       const side = getComputedStyle(area).direction === "rtl" ? "left" : "right";
       const inset = promptRailInset(
@@ -400,7 +400,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const box = next.index >= 0 ? boxes[next.index] : null;
       if (box?.width !== undefined && box.left !== undefined && box.right !== undefined && areaBox) {
         const width = promptDockWidth(box.width, column);
-        const end = rtl ? box.left - areaBox.left : areaBox.right - box.right;
+        // Never past the area's own end: a narrow chat has a sign or a rail there.
+        const end = Math.max(0, rtl ? box.left - areaBox.left : areaBox.right - box.right);
         setDock((current) => (current && Math.abs(current.width - width) < 0.5 && Math.abs(current.end - end) < 0.5 ? current : { width, end }));
       }
       // One scroll write, then the bubbles glide there (timelineLift.ts): the
@@ -420,7 +421,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       if (frame !== 0) cancelAnimationFrame(frame);
       clearTimeout(rest);
     };
-  }, [movable, scrollerRef, sectionIds, sessionId]);
+  }, [movable, scrollerRef, sectionIds, sessionId, chromeInset]);
   // Keyboard focus keeps it out, so focus is never dropped from under someone;
   // a tap's focus does not, or the island would linger over a returned prompt.
   const noteFocus = (event: FocusEvent<HTMLElement>) => {

@@ -52,6 +52,7 @@ import { uk as p_tunnel } from "@polyth/tunnel/i18n/uk";
 import { uk as p_usage } from "@polyth/usage/i18n/uk";
 import { uk as p_visual_review } from "@polyth/visual-review/i18n/uk";
 import { uk as p_walkthrough } from "@polyth/walkthrough/i18n/uk";
+import { uk as p_work_progress } from "@polyth/work-progress/i18n/uk";
 import { uk as p_workflow } from "@polyth/workflow/i18n/uk";
 
 const parts: Array<Record<string, string>> = [app,
@@ -104,6 +105,7 @@ const parts: Array<Record<string, string>> = [app,
   p_usage,
   p_visual_review,
   p_walkthrough,
+  p_work_progress,
   p_workflow,
 ];
 

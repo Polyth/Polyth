@@ -38,8 +38,14 @@
 .agent-task > span { display: grid; gap: 1px; min-inline-size: 0; }
 .agent-task strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--font-input); font-weight: 450; line-height: 1.35; overflow-wrap: anywhere; }
 .agent-task small { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.agent-task small[data-tone="asks"] { color: var(--amber); }
+.agent-task small[data-tone="failed"] { color: var(--danger); }
 .agent-task:active:where(:not(:disabled)) { background: var(--surface-overlay-strong); }
 @media (hover: hover) { .agent-task:hover:where(:not(:disabled)):where(:not(:active)) { background: var(--surface-overlay-hover); } }
+
+/* What a review proposed, in its own chat. */
+.agent-changes { margin-block: var(--space-2); }
+.agent-changes-over { color: var(--muted); font-size: var(--font-body); }
 
 /* ---- the one field, at the page's lower edge ------------------------------------ */
 .agent-tasks-add { position: sticky; inset-block-end: 0; z-index: 2; display: grid; gap: var(--space-2); margin-block-start: auto; padding-block: var(--space-4) max(var(--space-4), var(--safe-bottom, 0px)); background: linear-gradient(transparent, var(--standing-surface) var(--space-4)); }
@@ -86,6 +92,8 @@
 .agent-card-said[data-long] > .agent-card-words { flex: 0 1 auto; margin-block-start: calc(var(--space-2) * -1); padding-block: var(--space-2) var(--space-4); scroll-padding-block: var(--space-2) var(--space-4); font-size: var(--font-input); font-weight: 450; letter-spacing: 0; line-height: 1.45; mask: linear-gradient(transparent, #000 var(--space-2) calc(100% - var(--space-4)), transparent); }
 .agent-card-why { color: var(--text-dim); font-size: max(16px, var(--font-response)); line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
 .agent-card-facts { max-block-size: 12em; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); background: var(--surface-overlay-hover); color: var(--text-dim); font-family: var(--mono, ui-monospace, monospace); font-size: var(--font-meta); line-height: 1.5; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Words to be read, not figures. */
+.agent-card-facts[data-words] { max-block-size: none; font-family: inherit; font-size: var(--font-response); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-card-note { color: var(--muted); font-size: var(--font-body); }
 .agent-card-from { display: inline-flex; align-items: center; justify-self: start; gap: 2px; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--font-body); }
 .agent-card-from > .ui-icon:dir(rtl), .agent-card-turn > svg:dir(rtl) { scale: -1 1; }

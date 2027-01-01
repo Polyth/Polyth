@@ -6,7 +6,7 @@ import type { ScheduleTaskDto } from "@polyth/session/web-api";
 import type { PageBackProps, WebPackageHost } from "@polyth/web-sdk";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { SessionBackButton, type SessionBackPresentation } from "../../../apps/web/src/components/ui/index.ts";
-import { AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
+import { AGENT_REVIEW_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
 import { AgentMark } from "./AgentGlyph.tsx";
 import { agentSessionIds } from "./agentLive.ts";
 import { agentName, openAgent } from "./agentActions.ts";
@@ -44,14 +44,15 @@ function BackToAgent({ host, sessionId, presentation }: {
   presentation: SessionBackPresentation;
 }) {
   const { agents } = useAgents();
-  const agent = agents?.find((candidate) => agentSessionIds(candidate).has(sessionId));
+  const openedFor = host.sessions.get(sessionId)?.origin?.id;
+  const agent = agents?.find((candidate) => agentSessionIds(candidate).has(sessionId) || candidate.id === openedFor);
   if (!agent) return null;
   const working = agent.history?.some((run) => run.status === "running" && run.sessionId === sessionId) ?? false;
   return <AgentBackButton agent={agent} working={working} presentation={presentation} onBack={() => { openAgent(host, agent); }} />;
 }
 
-/** Mounted for every open chat; only an agent's own session reads the agents
- *  list (and so starts its polling). */
+/** Mounted for every open chat; only an agent's own session and a review of
+ *  its work read the agents list (and so start its polling). */
 export default function AgentSessionChip({ host, sessionId, presentation = "bar" }: {
   host: WebPackageHost;
   sessionId: string;
@@ -62,6 +63,6 @@ export default function AgentSessionChip({ host, sessionId, presentation = "bar"
     () => host.sessions.get(sessionId)?.purpose,
     () => undefined,
   );
-  if (purpose !== AGENT_SESSION_PURPOSE) return null;
+  if (purpose !== AGENT_SESSION_PURPOSE && purpose !== AGENT_REVIEW_PURPOSE) return null;
   return <BackToAgent host={host} sessionId={sessionId} presentation={presentation} />;
 }

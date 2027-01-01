@@ -9,12 +9,14 @@ export const capital = (text: string): string => text.charAt(0).toLocaleUpperCas
 
 export const isToday = (at: number): boolean => new Date(at).toDateString() === new Date().toDateString();
 
+/** How many days ago it was: 0 for any hour of today. */
+const daysAgo = (at: number, now: number): number =>
+  Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / (24 * 60 * 60_000));
+
 /** "Today", "Yesterday", or "Mon, 12 Oct". */
 export function dayLabel(at: number, now = Date.now()): string {
   const locale = getLocale();
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  const days = Math.round((today.getTime() - at) / (24 * 60 * 60_000));
+  const days = daysAgo(at, now);
   if (days === 0 || days === 1) {
     return capital(new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-days, "day"));
   }
@@ -25,9 +27,7 @@ export function dayLabel(at: number, now = Date.now()): string {
  *  the stream. */
 export function dayHeading(at: number, now = Date.now()): string {
   const locale = getLocale();
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  const days = Math.round((today.getTime() - at) / (24 * 60 * 60_000));
+  const days = daysAgo(at, now);
   const date = new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long" });
   if (days === 0) return dayLabel(at, now);
   if (days === 1) return `${dayLabel(at, now)}, ${date}`;

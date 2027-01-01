@@ -105,7 +105,7 @@ const clean = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001
 const line = (text: string | undefined, limit = LINE_LIMIT): string | undefined =>
   clean(text ?? "").replace(/\s+/g, " ").trim().slice(0, limit) || undefined;
 
-const wordsIn = (language: string | undefined): AgentsWords => {
+export const wordsIn = (language: string | undefined): AgentsWords => {
   const own = language && Object.hasOwn(agentsLocales, language) ? agentsLocales[language as keyof typeof agentsLocales] : undefined;
   return (key, values) => (own?.[key] ?? en[key]).replace(/\{(\w+)\}/g, (all, name: string) => String(values?.[name] ?? all));
 };

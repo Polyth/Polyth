@@ -72,15 +72,17 @@ Name heuristics are a hint, not truth: `pro`/`opus`/`max`/`ultra` usually cost m
 One child per write set; never two writers on the same boundary. Give the child facts, not the repository. Packet length did not predict whether a child needed a follow-up; these fields did:
 
 ```
-Goal:      <one sentence, and the observable result that means done>
+Goal:      <one sentence, and the observable result that means done; an outcome, not steps>
+Bound by:  <the person's own words that limit this work, quoted>
 State:     <branch/HEAD, dirty files it must not touch>
 Facts:     <path:line — what you already located; the child does not search for these again>
 Read:      <exact files, line ranges, and doc sections by heading; own skill: repo-relative SKILL.md>
 Writes:    <exact allowed paths, or "read-only">
 Must not:  <invariants, contracts, security rules>
+Decides:   <what the worker settles itself / what it brings back instead: scope, a shared contract, money, anything hard to undo>
 Verify:    <one exact command per touched package, memory-capped, under 10 minutes>
 Stop:      <when to stop: the question answered / the check green / N tool calls spent; blocked or missing a permission → report, do not explore or wait>
-Report:    <at most 40 lines of `path:line — fact`, changed paths, command outcome, unresolved risk; longer material in .scratch/<task>/<name>.md, return its path>
+Report:    <at most 40 lines of `path:line — fact`, changed paths, command outcome, unresolved risk; longer material in .scratch/<task>/<name>.md, return its path; last line `Result:` in the person's language, which you name here>
 Isolation: shared | isolated
 ```
 
@@ -95,12 +97,13 @@ Over half of every worker's shell calls were search and file reads, at any model
 
 When parallel children share a contract (a DTO, a route, a document format), write and commit it yourself before spawning them.
 
-Pass `watchCaller: true` so you are woken when the child's turn ends. Children return compact evidence and `polyth_peer` observations; never copy transcripts between sessions.
+Pass `watchCaller: true` so you are woken when the child's turn ends. Children you wait for together wake you once: start them together, end your turn, and pass `wakeEach: true` only for one whose result you act on before the others are done. Children return compact evidence and `polyth_peer` observations; never copy transcripts between sessions.
 
 ## 5. Drive event-driven, then integrate
 
 - Wait on the `watchCaller` wake or `session.watch` (`events: ["completed","error","aborted"]`). Never poll `session.get` in a loop.
 - After the first spawn of a fan-out, check that child once with `session.debug` (working, no recent errors) before spawning the rest: a returned session id does not prove the worker started.
+- Several children wake you once, when the last one still at work has ended or 15 minutes after the first. One that fails, is stopped or paused wakes you at once, with the results so far; the wake names who still works. Read all reported children in one step and decide with all of them in hand.
 - A wake means a turn ended, not that the task is done. Read the child's last message; if it is not the report, re-arm with `session.watch` and do not merge, because merging removes a worktree its background checks may still use.
 - A wake that comes while you work joins your running turn (`[polyth] This arrived while you were working`); it is not sent again. Reading a finished child's newest messages, merging, discarding or archiving it, or sending it more work withdraws a wake still queued about it (`notice` in the result says so); do not end the turn waiting for that wake.
 - Message a child with `session.send`; `delivery` picks how it lands on a busy chat: `queue` (default, after its current turn), `interrupt` (stop that turn, run this next) or `steer` (join the running turn). Read bounded state with `session.messages`/`session.debug`; exchange findings with `polyth_peer`.
@@ -113,7 +116,7 @@ Pass `watchCaller: true` so you are woken when the child's turn ends. Children r
 
 ## 6. Check the result, cheapest check first
 
-A worker's "all green" covers only the checks it chose. Run the gates in this order and stop at the first that fails:
+A worker's "all green" covers only the checks it chose, and the author of a change never approves it. Run the gates in this order and stop at the first that fails:
 
 1. **Deterministic guards, run by the parent.** `git diff --stat` stays inside the write set; no weakened assertions (`git diff -- '*.test.*'` for loosened patterns, deleted cases, `skip`); the full test directory of every touched package, plus the host suite for UI work; for added CSS, every `var(--x)` has a definition. For a mechanical sweep, state the guard in the packet (for example "every removed line contains the label").
 2. **Diff review by the parent** for T1: every hunk, against the packet's `Must not`.

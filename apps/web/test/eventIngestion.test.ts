@@ -625,6 +625,26 @@ test("applyEvents updates the open session's attention and waiting status on per
   assert.deepEqual(current?.attention, { questions: 0, permissions: 0, unread: 0 });
 });
 
+test("a question a package asks marks the chat as waiting without holding its turn", (t) => {
+  const sessionId = "session-package-ask";
+  activateSession(sessionId);
+  t.after(() => activateSession(null));
+  const projection = { id: sessionId, projectId: "proj-1", title: "Work", status: "idle" as const, createdAt: 1000, updatedAt: 1000 };
+  upsertSession(projection);
+  const read = () => getState().sessions.find((s) => s.id === sessionId);
+
+  applyEvents([mk(sessionId, 1, "ask/opened", { requestId: "limit-1", source: "some-package" })]);
+  assert.deepEqual(read()?.attention, { questions: 1, permissions: 0, unread: 0 });
+  // The composer still sends: no turn waits for this answer.
+  assert.equal(read()?.status, "idle");
+  assert.equal(overlaySessionProjection({ ...projection, attention: { questions: 0, permissions: 0, unread: 0 } }, [])?.attention?.questions, 1);
+
+  applyEvents([mk(sessionId, 2, "ask/closed", { requestId: "another" })]);
+  assert.equal(read()?.attention?.questions, 1);
+  applyEvents([mk(sessionId, 3, "ask/closed", { requestId: "limit-1" })]);
+  assert.equal(read()?.attention?.questions, 0);
+});
+
 test("upsertSession preserves known attention and autoAccept when incoming projection omits them", () => {
   const sessionId = "session-preserve-attention";
   upsertSession({

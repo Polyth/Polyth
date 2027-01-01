@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
   AgentCapabilityContributionRegistry,
@@ -20,6 +21,7 @@ import {
   publishBackgroundWork,
   publishRecoveredBackgroundWork,
   serverServiceKey,
+  SERVER_DELEGATION_GATE,
   SERVER_DELEGATION_POLICY,
   SESSION_ATTENTION_SERVICE,
   type ServerPackage,
@@ -612,6 +614,9 @@ export function workflowRoutes(
   };
 }
 
+const workflowsFile = (host: ServerPackageHost, space: SpaceContext): string =>
+  join(host.spaceStorage(space).packageDir(host.pluginId), "workflows.json");
+
 export default function registerPackage(
   host: ServerPackageHost
 ): ServerPackage {
@@ -698,10 +703,7 @@ export default function registerPackage(
       );
       const scopedFor = (launchedBy: string | undefined) =>
         host.forSpace(contextFor(spaceId, launchedBy));
-      const file = join(
-        host.spaceStorage(space).packageDir(host.pluginId),
-        "workflows.json"
-      );
+      const file = workflowsFile(host, space);
       const service = createWorkflowService({
         file,
         space: system,
@@ -890,6 +892,13 @@ export default function registerPackage(
               workflow: { retryable: true, phase: "pre-admission", fixable: false },
             });
           }
+          // No other model would start it either; the run waits for the person.
+          const refused = await host.services.get(SERVER_DELEGATION_GATE)?.refusal(context.parentSessionId);
+          if (refused) {
+            throw Object.assign(new Error(refused.reason), {
+              code: "refused", workflow: { retryable: true, phase: "pre-admission", anyModel: true },
+            });
+          }
           const scoped = host.forSpace(person);
           // Resolve an explicit harness before creating a child. A failure at
           // this read-only boundary proves that this node has not executed.
@@ -961,6 +970,21 @@ export default function registerPackage(
           registry.register("workflow", tools.run),
           registry.register("workflow", tools.manage),
         ];
+      }
+    },
+    afterStart: async () => {
+      // A run that waited for its person when the server stopped goes on
+      // waiting now, and one that was cut short is settled now, not when
+      // someone next opens workflows.
+      const spaceIds = new Set((await host.projects.list()).flatMap((project) => project.spaceId ? [project.spaceId] : []));
+      for (const spaceId of spaceIds) {
+        // One Space that cannot be opened keeps none of the others waiting.
+        try {
+          const space = host.systemSpaceContext(spaceId);
+          if (existsSync(workflowsFile(host, space))) await serviceFor(space);
+        } catch (cause) {
+          console.warn("[workflow] runs of a Space were not continued", cause);
+        }
       }
     },
     onDisable: async () => {

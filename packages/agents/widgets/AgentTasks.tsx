@@ -6,13 +6,15 @@ import { useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, typ
 import type { AgentEventSourceDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { AddIcon, AlwaysIcon, BackIcon, ChevronRightIcon, Icon, IconButton, PlayIcon, SendIcon, StopIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { AddIcon, AlwaysIcon, BackIcon, ChatIcon, ChevronDownIcon, ChevronRightIcon, Icon, IconButton, PlayIcon, SendIcon, StopIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { motionIsReduced } from "../../../apps/web/src/motionPresence.ts";
+import { useStore } from "../../../apps/web/src/store.ts";
 import { DUTY_LIMIT, DUTY_TEXT_LIMIT } from "../src/agentDuties.ts";
 import { addDuty, pauseAgent, runTask, setAsideForNextWake, stopAgent } from "./agentActions.ts";
 import { AskTitle, useAsks } from "./AgentAsks.tsx";
 import { agentGlyph } from "./AgentGlyph.tsx";
 import { agentState } from "./agentModel.ts";
+import { openedRows, useOpenedChats, type OpenedRow } from "./agentOpened.ts";
 import { useAgentPage } from "./agentPage.tsx";
 import AgentPlan from "./AgentPlan.tsx";
 import { planTask } from "./agentPlan.ts";
@@ -33,17 +35,47 @@ function Stack({ count, title, onOpen }: { count: number; title: ReactNode; onOp
   );
 }
 
-function Task({ sign, text, note, title, onOpen }: { sign: ReactNode; text: string; note?: string | false; title?: string; onOpen(): void }) {
+function Task({ sign, text, note, tone, title, onOpen }: {
+  sign: ReactNode; text: string; note?: string | false; tone?: OpenedRow["tone"]; title?: string; onOpen(): void;
+}) {
   return (
     <li>
       <button type="button" className="agent-task" title={title} onClick={onOpen}>
         {sign}
-        <span><strong dir="auto">{text}</strong>{note && <small>{note}</small>}</span>
+        <span><strong dir="auto">{text}</strong>{note && <small data-tone={tone}>{note}</small>}</span>
       </button>
     </li>
   );
 }
 const ONCE = <i className="agent-task-once" aria-hidden="true" />;
+
+/** Of what is over, only the newest stays in sight. */
+const RECENT = 3;
+
+/** The chats it handed work to. They are the project's own, so a press leads to the chat itself. */
+function Opened({ agent }: { agent: ScheduleTaskDto }) {
+  const { openSession } = useAgentPage();
+  const chats = useOpenedChats(agent.id);
+  const projects = useStore((state) => state.projectRegistry.projects);
+  const [earlier, setEarlier] = useState(false);
+  const rows = openedRows(chats, (chat) => (chat.projectId === agent.projectId ? "" : projects.find(({ id }) => id === chat.projectId)?.name ?? ""));
+  if (!rows.length) return null;
+  const open = rows.filter((row) => !row.settled).length;
+  const shown = earlier ? rows : rows.slice(0, open + RECENT);
+  return (
+    <section>
+      <h2>{tr("agents.opened.title")}</h2>
+      <ul data-tasks="opened">
+        {shown.map((row) => (
+          <Task key={row.id} sign={<Icon icon={ChatIcon} size="md" />} text={row.title} note={row.note} {...(row.tone ? { tone: row.tone } : {})} onOpen={() => openSession(row.id)} />
+        ))}
+        {shown.length < rows.length && (
+          <Task key="earlier" sign={<Icon icon={ChevronDownIcon} size="md" />} text={tr("agents.opened.earlierValue", { count: rows.length - shown.length })} onOpen={() => setEarlier(true)} />
+        )}
+      </ul>
+    </section>
+  );
+}
 
 function AddTask({ agent, nextTime, onAdded }: { agent: ScheduleTaskDto; nextTime: string; onAdded(to: AddTo): void }) {
   const [text, setText] = useState("");
@@ -214,6 +246,7 @@ export default function AgentTasks({ agent, host, sources, blocked, settingsDirt
           </ul>
         </section>
       )}
+      <Opened key={agent.id} agent={agent} />
       {!blocked && <AddTask agent={agent} nextTime={nextTime} onAdded={added} />}
     </div>
   );

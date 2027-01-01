@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { api, type ScheduleLoopErrorDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import { normalizeScheduleList } from "./scheduleData.ts";
-import { AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
+import { AGENT_REVIEW_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
 
 interface AgentsSnapshot {
   /** null until the first answer. */
@@ -137,7 +137,7 @@ export function bindAgentsHost(next: WebPackageHost): () => void {
     // answered there must not stand as it was left.
     if (!WATCHED_EVENTS.has(event.type) || !snapshot.agents) return;
     const session = host?.sessions.get(event.sessionId);
-    const ownedByAgent = session?.purpose === AGENT_SESSION_PURPOSE
+    const ownedByAgent = session?.purpose === AGENT_SESSION_PURPOSE || session?.purpose === AGENT_REVIEW_PURPOSE
       || (snapshot.agents ?? []).some((agent) => agent.lastSessionId === event.sessionId
         || agent.history?.some((run) => run.sessionId === event.sessionId));
     if (ownedByAgent) refreshSoon();

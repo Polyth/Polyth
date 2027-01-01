@@ -952,12 +952,46 @@ export interface AgentFieldsDto {
   /** The person writes to it in one plain field, without the choice of model
    *  and harness. Absent = the composer of every chat. */
   simpleComposer?: boolean;
+  /** Once a week a chat of its own looks at the agent's work and proposes changes. Absent = weekly. */
+  review?: "weekly" | "off";
   warmPings?: number[];
   heartbeat?: AgentHeartbeatDto;
   /** Durable notes the agent keeps; the person may edit them. */
   notebook?: string;
   /** Which finished runs notify the person. Absent = alerts only. */
   notify?: AgentNotifyPolicyDto;
+}
+/** A change a review proposes, as the agent's settings would make it. `was` is
+ *  what it was proposed against: an agent changed since is asked nothing. */
+export type AgentChangeDto =
+  | { kind: "beat"; everyMinutes: number; was: number }
+  | { kind: "beat-off"; was: number }
+  | { kind: "light" }
+  /** `was` is absent for an agent that had no schedule. */
+  | { kind: "cron"; expression: string; timeZone: string; was?: ScheduleCadenceDto }
+  /** `find` stands in the charter once; `put` takes its place. */
+  | { kind: "replace"; find: string; put: string }
+  | { kind: "add"; text: string }
+  | { kind: "duty-add"; text: string }
+  | { kind: "duty-drop"; text: string }
+  | { kind: "notify"; to: AgentNotifyPolicyDto; was: AgentNotifyPolicyDto }
+  | { kind: "runs"; limit: number; was?: number }
+  | { kind: "pause" };
+export interface AgentProposalDto {
+  id: string;
+  at: number;
+  /** The chat of the review it comes from. */
+  sessionId: string;
+  change: AgentChangeDto;
+  /** Why, in the reviewer's words. */
+  why: string;
+}
+export interface AgentReviewDto {
+  at: number;
+  sessionId: string;
+  state: "running" | "done" | "failed";
+  /** How many changes it proposed, once it is done. */
+  proposed?: number;
 }
 export interface AgentContextDto {
   mode: "rolling" | "session" | "fresh";
@@ -1106,6 +1140,10 @@ export interface ScheduleTaskDto extends AgentFieldsDto {
   nextWake?: AgentWakeNoteDto[];
   /** Owner view only: what it looks after all the time, oldest first. */
   duties?: AgentDutyDto[];
+  /** Owner view only: its newest review. */
+  lastReview?: AgentReviewDto;
+  /** Owner view only: changes a review proposed that wait for an answer, newest first. */
+  proposals?: AgentProposalDto[];
 }
 export interface ScheduleLoopErrorDto {
   path: string;
@@ -1337,6 +1375,7 @@ export const api = {
     for (const key of ["projectId", "worktreePath", "revision", "query", "limit", "archived", "attentionOnly", "pinned", "fromTime", "toTime", "repositoryId", "folderId"] as const) {
       if (input[key] !== undefined) query.set(key, String(input[key]));
     }
+    if (input.openedBy) query.set("openedBy", `${input.openedBy.source}:${input.openedBy.id}`);
     if (input.cursor) { query.set("cursorId", input.cursor.id); query.set("cursorTime", String(input.cursor.updatedAt)); }
     return jfetch<import("@polyth/contracts").SessionSummaryPage>(`/api/sessions/summaries?${query}`, {
       signal,
@@ -2324,6 +2363,12 @@ export const api = {
       `/api/schedule/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/needs/${index}`,
       json("POST", { done, ...(done && answer ? { answer } : {}) }),
     ),
+  /** Review the agent's week now. */
+  scheduleReview: (id: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/review`, { method: "POST" }),
+  /** Accept or decline a proposed change; `null` takes a "no" back. */
+  scheduleProposal: (id: string, proposalId: string, accepted: boolean | null) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}`, json("POST", { accepted })),
   scheduleFeedback: (id: string, runId: string, verdict: "up" | "down" | null, note?: string) =>
     jfetch<ScheduleTaskDto>(
       `/api/schedule/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/feedback`,

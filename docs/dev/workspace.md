@@ -142,7 +142,8 @@ variant of discard for a single-repository isolation: under the session lock it
 refuses (409, rejected) when the managed checkout has any commit ahead of the
 target or any uncommitted change, otherwise it runs the discard path and
 records `isolation/discarded` with `returned: true`, which the timeline shows as
-a return rather than a discard. A checkout that vanished (its directory is gone
+a return rather than a discard. A discard says in `changes` whether unmerged
+work went with the checkout. A checkout that vanished (its directory is gone
 and managed inspection proves `missing`, not `unowned` or a Git error) has
 nothing left to lose, so `/return` accepts it too: the session rebinds to its
 origin, and a managed branch that still holds commits of its own stays in the

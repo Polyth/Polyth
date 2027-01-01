@@ -20,7 +20,9 @@ import { bindAgentsHost } from "./agentsStore.ts";
 import { registerAgentPlaces } from "./agentGuidePlaces.ts";
 import { agentProjectStatusSource } from "./agentProjectStatus.ts";
 import { AGENTS_PAGE_ID, openAgentIntent, openAgentNotice, openAgentsHome } from "./agentActions.ts";
-import { AGENT_MATTER_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
+import { AGENT_MATTER_PURPOSE, AGENT_REVIEW_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
+import { REVIEW_BLOCK } from "../src/agentReview.ts";
+import { AgentChangesBlock } from "./AgentChangesBlock.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 export default defineWebPackage((host) => () => {
@@ -133,8 +135,9 @@ export default defineWebPackage((host) => () => {
         })
         : null,
     }),
+    ...(host.markdown ? [host.markdown.registerFence({ languages: [REVIEW_BLOCK], component: (props) => createElement(AgentChangesBlock, { ...props, host }) })] : []),
     // An agent's own sessions are read from its page, not the session list.
-    ...(host.sessions.claimListing ? [host.sessions.claimListing(AGENT_SESSION_PURPOSE), host.sessions.claimListing(AGENT_MATTER_PURPOSE)] : []),
+    ...(host.sessions.claimListing ? [AGENT_SESSION_PURPOSE, AGENT_MATTER_PURPOSE, AGENT_REVIEW_PURPOSE].map((purpose) => host.sessions.claimListing!(purpose)) : []),
     // ...and their work still shows on the project's icon, in agents' terms.
     ...(host.sessions.contributeProjectStatus ? [host.sessions.contributeProjectStatus(agentProjectStatusSource)] : []),
     bindAgentsHost(host),

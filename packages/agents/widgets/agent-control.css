@@ -86,6 +86,7 @@
 .agent-fold-actions > .ui-btn--ghost:first-child { margin-inline-start: calc(var(--control-pad-x-sm) * -1); }
 .agent-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center; gap: var(--space-1) var(--space-3); min-block-size: max(var(--control-h-sm), var(--hit-min)); }
 .agent-line-label { font-size: var(--font-label); }
+.agent-line > .ui-btn--ghost { margin-inline-end: calc(var(--control-pad-x-sm) * -1); }
 .agent-line > .agent-field-hint { grid-column: 1 / -1; }
 .agent-line > :is(.picker-select, .planner-project-picker) { max-inline-size: 14rem; }
 /* The value is the control: no box around what stands beside its name. */

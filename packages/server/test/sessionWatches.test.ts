@@ -37,7 +37,7 @@ const projection = (id: string): SessionProjection => ({
   updatedAt: 1,
 });
 
-function harness(options: { nextTurnWithinMs?: number } = {}) {
+function harness(options: { nextTurnWithinMs?: number; togetherWithinMs?: number; retryAfterMs?: number; now?: () => number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-session-watch-"));
   const dbPath = join(dir, "sessions.db");
   const store = createStore(dbPath);
@@ -667,6 +667,286 @@ test("a delegated child's wake tells its delegator how isolated work comes back"
   await h.store.close();
 });
 
+/** Helpers at work for one chat at rest, and their ends. */
+async function helpers(
+  t: TestContext,
+  ids: string[],
+  options: { togetherWithinMs?: number; retryAfterMs?: number; now?: () => number; create?: Record<string, { each?: boolean; once?: boolean }> } = {},
+) {
+  const { create, ...rest } = options;
+  const h = harness(rest);
+  t.after(async () => {
+    await h.coordinator.close();
+    await h.store.close();
+  });
+  const status = (id: string, value: SessionProjection["status"], more: Partial<SessionProjection> = {}) =>
+    h.store.upsertProjection({ ...projection(id), ...(id === "delegator" ? {} : { parentId: "delegator" }), status: value, ...more });
+  await status("delegator", "idle");
+  for (const id of ids) {
+    await status(id, "working");
+    await h.coordinator.create(space, { sourceSessionId: id, targetSessionId: "delegator", ...create?.[id] });
+  }
+  const end = async (id: string, reason = "completed", more: Partial<SessionProjection> = {}): Promise<void> => {
+    await status(id, reason === "error" ? "failed" : "idle", more);
+    await h.store.append(id, "turn/stopped", { reason, turnId: `turn-${id}` });
+    await h.coordinator.kick(id);
+  };
+  const texts = () => h.sends.map((send) => send.input.text);
+  // Watches armed in the same millisecond have no order of their own.
+  const told = () => texts().map((text) => text.split("\n").filter((line) => line.startsWith("Session: ")).map((line) => line.slice(9)).sort());
+  const wakes = async (count: number): Promise<void> => {
+    for (let attempt = 0; attempt < 200 && h.sends.length < count; attempt++) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  return { ...h, status, end, texts, told, wakes };
+}
+
+test("a chat at rest that waits for several helpers is woken once, when the last one ends", async (t) => {
+  const h = await helpers(t, ["a", "b", "c"]);
+  await h.end("a");
+  await h.end("b");
+  assert.deepEqual(h.told(), [], "c still works");
+  assert.equal((await h.coordinator.list(space)).length, 3, "the held ends keep their watches, so a restart loses none");
+  await h.end("c");
+  assert.deepEqual(h.told(), [["a", "b", "c"]]);
+  assert.match(h.texts()[0]!, /^3 watched Polyth sessions have ended or stopped\. You are woken once for all of them\.\n/);
+  assert.equal(h.texts()[0]!.match(/Result: completed successfully/g)?.length, 3);
+  assert.match(h.texts()[0]!, /agent\.merge/, "isolated work still has to be brought back");
+  assert.doesNotMatch(h.texts()[0]!, /Still running/);
+  assert.equal((await h.coordinator.list(space)).length, 0);
+  await h.coordinator.recover();
+  assert.equal(h.sends.length, 1);
+});
+
+test("a helper that fails wakes the chat at once, with the results so far and who still works", async (t) => {
+  const h = await helpers(t, ["a", "b", "c"]);
+  await h.end("a");
+  await h.end("b", "error");
+  assert.deepEqual(h.told(), [["a", "b"]]);
+  assert.match(h.texts()[0]!, /Session: b\nProject: project-watch\nResult: failed\n/);
+  assert.match(h.texts()[0]!, /\nStill running, each wakes you when it ends: c$/);
+  await h.end("c");
+  assert.deepEqual(h.told(), [["a", "b"], ["c"]]);
+  assert.match(h.texts()[1]!, /^A watched Polyth session has terminated\.\nSession: c\n/, "one end reads as before");
+});
+
+test("results wait for the others for a bounded time only", async (t) => {
+  const h = await helpers(t, ["a", "b"], { togetherWithinMs: 40 });
+  await h.end("a");
+  assert.deepEqual(h.told(), []);
+  await h.wakes(1);
+  assert.deepEqual(h.told(), [["a"]]);
+  assert.match(h.texts()[0]!, /Still running, each wakes you when it ends: b$/);
+});
+
+test("a clock set back does not stretch the wait", async (t) => {
+  let back = 0;
+  const h = await helpers(t, ["a", "b", "c"], { togetherWithinMs: 60, now: () => Date.now() - back });
+  await h.end("a");
+  back = 40 * 86_400_000;
+  await h.end("b");
+  assert.deepEqual(h.told(), []);
+  await h.wakes(1);
+  assert.deepEqual(h.told(), [["a", "b"]]);
+});
+
+test("a wake that could not be sent goes again by itself, and the chat's own turn takes it too", async (t) => {
+  const h = await helpers(t, ["a", "b"], { retryAfterMs: 20 });
+  const send = h.sessions.send;
+  let refuse = 1;
+  h.sessions.send = async (...args) => {
+    if (refuse-- > 0) throw new Error("admission is closed");
+    return send(...args);
+  };
+  await h.end("a");
+  await h.end("b");
+  assert.deepEqual(h.told(), []);
+  assert.equal((await h.coordinator.list(space)).length, 2);
+  await h.wakes(1);
+  assert.deepEqual(h.told(), [["a", "b"]]);
+
+  const other = await helpers(t, ["a"]);
+  const through = other.sessions.send;
+  other.sessions.send = async () => { throw new Error("admission is closed"); };
+  await other.end("a");
+  other.sessions.send = through;
+  await other.coordinator.turnStarted("delegator");
+  assert.deepEqual(other.told(), [["a"]]);
+});
+
+test("an end the chat was told of in other words counts as told", async (t) => {
+  const h = await helpers(t, ["a"]);
+  h.sessions.send = async () => { throw Object.assign(new Error("already bound"), { code: "client-operation-conflict" }); };
+  await h.end("a");
+  assert.equal((await h.coordinator.list(space)).length, 0);
+});
+
+test("the bound counts from the first end, also over a restart", async (t) => {
+  let later = 0;
+  const h = await helpers(t, ["a", "b"], { now: () => Date.now() + later });
+  await h.end("a");
+  const restarted = createSessionWatchCoordinator({
+    store: h.store, sessions: () => h.sessions, broadcast: { event() {} }, now: () => Date.now() + later,
+  });
+  t.after(() => restarted.close());
+  later = 14 * 60_000;
+  await restarted.recover();
+  assert.deepEqual(h.told(), []);
+  later = 15 * 60_000 + 1_000;
+  await restarted.recover();
+  assert.deepEqual(h.told(), [["a"]]);
+});
+
+test("a chat that works is told of each end at once, and its own turn takes what was held", async (t) => {
+  const h = await helpers(t, ["a", "b", "c"]);
+  await h.end("a");
+  await h.coordinator.turnStarted("delegator");
+  assert.deepEqual(h.told(), [], "its status does not say yet that it works");
+  await h.status("delegator", "working");
+  await h.coordinator.turnStarted("delegator");
+  assert.deepEqual(h.told(), [["a"]]);
+  await h.end("b");
+  assert.deepEqual(h.told(), [["a"], ["b"]]);
+  assert.doesNotMatch(h.texts()[1]!, /Still running/);
+});
+
+test("a helper that asks a person holds nobody's result back", async (t) => {
+  const h = await helpers(t, ["a", "b"]);
+  await h.end("a");
+  await h.status("b", "waiting");
+  await h.coordinator.kick("b");
+  assert.deepEqual(h.told(), [["a"]]);
+  assert.match(h.texts()[0]!, /\nWaiting for a person's answer: b$/);
+});
+
+test("a helper with something armed to continue it is not done", async (t) => {
+  const h = await helpers(t, ["a", "b"]);
+  const waits = [{ id: "wait-1", kind: "file", label: "file /tmp/build.done", since: 1 }];
+  await h.end("a", "completed", { waits });
+  await h.end("b");
+  assert.deepEqual(h.told(), [], "a goes on by itself");
+  await h.store.append("a", "user/message", { text: "the file is there", hiddenUserMessage: true });
+  await h.status("a", "working");
+  await h.end("a");
+  assert.deepEqual(h.told(), [["a", "b"]]);
+  assert.match(h.texts()[0]!, /Session: a\nProject: project-watch\nResult: completed successfully\nTerminal event seq: 3\n/,
+    "only its last end is told");
+});
+
+test("a helper told of before it is done keeps its watch and wakes the chat again at its real end", async (t) => {
+  const h = await helpers(t, ["a", "b"]);
+  await h.end("a", "completed", { waits: [{ id: "wait-1", kind: "file", label: "file /tmp/build.done", since: 1 }] });
+  await h.end("b", "error");
+  assert.deepEqual(h.told(), [["a", "b"]]);
+  assert.match(h.texts()[0]!, /Session: a\nProject: project-watch\nResult: the turn ended normally\nSomething it armed will continue it\./);
+  assert.match(h.texts()[0]!, /\nStill running, each wakes you when it ends: a$/);
+  assert.deepEqual((await h.coordinator.list(space)).map((watch) => watch.sourceSessionId), ["a"]);
+  await h.end("a");
+  assert.deepEqual(h.told(), [["a", "b"], ["a"]]);
+  assert.match(h.texts()[1]!, /\nResult: completed successfully\n/);
+  assert.equal((await h.coordinator.list(space)).length, 0);
+
+  // So does one that is told to a chat at work, which hears of each end at once.
+  const busy = await helpers(t, ["a"]);
+  await busy.status("delegator", "working");
+  await busy.end("a", "completed", { waits: [{ id: "wait-1", kind: "file", label: "file /tmp/build.done", since: 1 }] });
+  assert.match(busy.texts()[0]!, /^A watched Polyth session ended its turn, and something it armed will continue it\.\nSession: a\n/);
+  await busy.end("a");
+  assert.match(busy.texts()[1]!, /\nResult: completed successfully\n/);
+});
+
+test("a failure does not wait behind an earlier result of the same helper", async (t) => {
+  const h = await helpers(t, ["a", "b"], { create: { a: { once: false } } });
+  await h.end("a");
+  assert.deepEqual(h.told(), []);
+  await h.end("a", "error");
+  assert.deepEqual(h.told(), [["a"], ["a"]]);
+  assert.match(h.texts()[0]!, /\nResult: completed successfully\n/);
+  assert.match(h.texts()[1]!, /\nResult: failed\n/);
+});
+
+test("a wake that goes again keeps its promise, although what was to continue the helper is gone", async (t) => {
+  const h = await helpers(t, ["a"]);
+  await h.status("delegator", "working");
+  const send = h.sessions.send;
+  h.sessions.send = async (...args) => {
+    await send(...args);
+    throw new Error("response lost after admission");
+  };
+  await h.end("a", "completed", { waits: [{ id: "wait-1", kind: "file", label: "file /tmp/build.done", since: 1 }] });
+  h.sessions.send = send;
+  // A person took the wait back, and no turn came of it.
+  await h.status("a", "idle");
+  await h.coordinator.turnStarted("delegator");
+  assert.equal(h.texts().length, 2);
+  assert.equal(h.texts()[1], h.texts()[0]);
+  assert.match(h.texts()[1]!, /the watch on a stays armed and wakes you at its next end\.$/);
+  assert.deepEqual((await h.coordinator.list(space)).map((watch) => watch.sourceSessionId), ["a"]);
+  await h.end("a");
+  assert.match(h.texts()[2]!, /\nResult: completed successfully\n/);
+  assert.equal((await h.coordinator.list(space)).length, 0);
+});
+
+test("a helper watched for each of its ends wakes the chat at once and takes held results along", async (t) => {
+  const h = await helpers(t, ["a", "b", "c"], { create: { b: { each: true } } });
+  await h.end("a");
+  assert.deepEqual(h.told(), []);
+  await h.end("b");
+  assert.deepEqual(h.told(), [["a", "b"]]);
+  const [watch] = await h.coordinator.list(space, { sourceSessionId: "c" });
+  const again = await h.coordinator.create(space, { sourceSessionId: "c", targetSessionId: "delegator", each: true });
+  assert.equal(again.id, watch!.id);
+  assert.equal(again.each, true, "armed again, a watch takes the newer wish");
+});
+
+test("results stop waiting for a helper nobody watches any more", async (t) => {
+  const h = await helpers(t, ["a", "b"]);
+  await h.end("a");
+  const [watch] = await h.coordinator.list(space, { sourceSessionId: "b" });
+  await h.coordinator.remove(space, watch!.id, "delegator");
+  assert.deepEqual(h.told(), [["a"]]);
+});
+
+test("a shared wake whose answer was lost goes again word for word, and a later end apart from it", async (t) => {
+  const h = await helpers(t, ["a", "b", "c", "d"]);
+  const send = h.sessions.send;
+  h.sessions.send = async (...args) => {
+    await send(...args);
+    throw new Error("response lost after admission");
+  };
+  await h.end("a");
+  await h.end("b", "error");
+  h.sessions.send = send;
+  assert.deepEqual(h.told(), [["a", "b"]]);
+  assert.equal((await h.coordinator.list(space)).length, 4);
+  // c ends before the retry: what it says must not change the wake under way.
+  await h.end("c");
+  assert.deepEqual(h.told(), [["a", "b"], ["a", "b"], ["c"]]);
+  assert.equal(h.texts()[1], h.texts()[0]);
+  assert.match(h.texts()[1]!, /Still running, each wakes you when it ends: (c, d|d, c)$/);
+  assert.equal(h.sends[1]!.input.clientOperationId, h.sends[0]!.input.clientOperationId);
+  assert.notEqual(h.sends[2]!.input.clientOperationId, h.sends[0]!.input.clientOperationId);
+});
+
+test("a sessions database gains the watch columns without a numbered step", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-session-watch-columns-"));
+  const dbPath = join(dir, "sessions.db");
+  await createStore(dbPath).close();
+  const older = new DatabaseSync(dbPath);
+  const version = () => (older.prepare("SELECT value FROM schema_meta WHERE key = 'version'").get() as { value: string }).value;
+  const before = version();
+  older.exec("ALTER TABLE session_watches DROP COLUMN each_end");
+  older.exec("ALTER TABLE session_watches DROP COLUMN pending_text");
+  older.exec(`INSERT INTO session_watches (id, space_id, source_session_id, target_session_id, events, delivery, once_watch, cursor_seq, created_at)
+    VALUES ('old', 'space-watch', 'source', 'target', '["completed"]', 'wake', 1, 0, 1)`);
+  const store = createStore(dbPath);
+  assert.equal(version(), before);
+  older.close();
+  const watch = await store.sessionWatch("old");
+  assert.equal(watch?.each, undefined);
+  assert.equal(watch?.pendingText, undefined);
+  await store.close();
+});
+
 test("a pause wakes the watcher as paused and keeps even a one-shot watch armed", async () => {
   const h = harness();
   await seed(h.store, "source", "target", "completions-only");
@@ -841,14 +1121,14 @@ test("a completed child that still has background work says so in the wake, froz
   await coordinator.create(space, { sourceSessionId: "busy", targetSessionId: "target", once: false });
   await coordinator.create(space, { sourceSessionId: "quiet", targetSessionId: "target", once: false });
 
+  await store.append("quiet", "turn/stopped", { reason: "completed" });
+  await coordinator.kick("quiet");
+  assert.doesNotMatch(sends[0]!.input.text, /Background work/);
   // The producer freezes the note into the terminal fact (see sessions.ts).
   await store.append("busy", "turn/stopped", {
     reason: "completed",
     background: { count: 2, names: ["npm run build", "workflow"] },
   });
-  await store.append("quiet", "turn/stopped", { reason: "completed" });
-  await coordinator.kick("quiet");
-  assert.doesNotMatch(sends[0]!.input.text, /Background work/);
   await coordinator.kick("busy");
   assert.match(sends[1]!.input.text, /Background work: idle, but 2 background tasks still running: npm run build, workflow/);
 
@@ -1097,6 +1377,7 @@ function busyTargetHarness(loseFirstResponse = false) {
     broadcast: { event() {} },
   });
   const occupy = async (sessionId: string): Promise<void> => {
+    await h.store.upsertProjection({ ...projection(sessionId), status: "working" });
     const operation = await h.store.prepareOperation({
       sessionId,
       mutationKind: "turn-submit",
@@ -1523,6 +1804,76 @@ test("a pause is not the end: an archive after it is still told", async (t) => {
   await h.settled();
   assert.match(h.sends.at(-1)!.input.text, ARCHIVED);
   assert.equal(await h.armed("source"), 0);
+});
+
+test("an archive does not wait behind an earlier result, and a result put away still waits for the others", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "again", "done", "b", "target", "other");
+  await h.working("b");
+  const ends = async (id: string) => {
+    await h.patch(id, { status: "idle" });
+    await h.store.append(id, "turn/stopped", { reason: "completed", turnId: `turn-${id}` });
+    for (const target of ["target", "other"]) await h.kickTarget(target);
+  };
+  await h.watch("again", "target", { once: false });
+  await h.watch("b", "target");
+  await ends("again");
+  assert.deepEqual(h.sends, []);
+  // It works again, and a person archives it in the middle of that turn.
+  await h.working("again");
+  await h.real.archive("again");
+  await h.settled();
+  assert.deepEqual(h.sends.map(({ input }) => ARCHIVED.test(input.text)), [false, true]);
+
+  await h.watch("done", "other");
+  await h.watch("b", "other");
+  await ends("done");
+  await h.real.archive("done");
+  await h.settled();
+  assert.equal(h.sends.length, 2, "its work was done before it was put away");
+  await ends("b");
+  const last = h.sends.filter(({ sessionId }) => sessionId === "other").map(({ input }) => input.text);
+  assert.equal(last.length, 1);
+  assert.match(last[0]!, /^2 watched Polyth sessions have ended/);
+  assert.doesNotMatch(last[0]!, /archived/);
+});
+
+test("a helper archived in the middle of work it was given after its end is told of as archived", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "a", "b", "target");
+  await h.working("b");
+  await h.watch("a", "target");
+  await h.watch("b", "target");
+  await h.store.append("a", "turn/stopped", { reason: "completed", turnId: "t1" });
+  await h.kickTarget("target");
+  assert.deepEqual(h.sends, [], "it waits for b");
+  await h.store.append("a", "user/message", { text: "One more thing" });
+  await h.working("a");
+  await h.real.archive("a");
+  await h.settled();
+  assert.deepEqual(h.sends.map(({ input }) => ARCHIVED.test(input.text)), [true]);
+  assert.equal(await h.armed("a"), 0);
+});
+
+test("a helper archived while something was to continue it is told of at once and once, as archived", async (t) => {
+  for (const besides of [false, true]) {
+    const h = archiveRig(t);
+    await seed(h.store, "a", "b", "target");
+    await h.working("b");
+    await h.watch("a", "target");
+    if (besides) await h.watch("b", "target");
+    await h.patch("a", { waits: [{ id: "wait-1", kind: "file", label: "file /tmp/build.done", since: 1 }] });
+    await h.store.append("a", "turn/stopped", { reason: "completed", turnId: "t1" });
+    await h.kickTarget("target");
+    assert.deepEqual(h.sends, [], "its end is still to come");
+    await h.real.archive("a");
+    await h.settled();
+    assert.equal(h.sends.length, 1);
+    assert.match(h.sends[0]!.input.text, ARCHIVED);
+    assert.doesNotMatch(h.sends[0]!.input.text, /will continue it|stays armed|ends: a/);
+    assert.equal(/Still running, each wakes you when it ends: b$/.test(h.sends[0]!.input.text), besides);
+    assert.equal(await h.armed("a"), 0);
+  }
 });
 
 test("neither the chat that archived it, nor a cleanup, nor a parent going with it wakes anyone", async (t) => {

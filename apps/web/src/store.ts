@@ -1236,6 +1236,13 @@ export function autoAcceptAnswers(permission: PendingPermission, flags: AutoAcce
 const openPermissionCount = (model: RenderModel, flags: AutoAcceptFlags | null | undefined): number =>
   model.permissions.filter((p) => p.status === "pending" && !autoAcceptAnswers(p, flags)).length;
 
+/** Questions that need a person: `asked` by the runtime, whose turn waits for
+ *  the answer, and all of them with the ones a package asks beside the turn. */
+const openQuestionCounts = (model: RenderModel): { asked: number; all: number } => {
+  const asked = model.questions.filter((q) => q.status === "pending").length;
+  return { asked, all: asked + (model.asks?.length ?? 0) };
+};
+
 /** Whether a session's cached events may overrule its projection's attention
  *  counts. The socket streams events for the active session alone; any other
  *  session's window stopped when the subscription moved on, or is a bounded
@@ -2512,7 +2519,7 @@ export function overlaySessionProjection(
   if (cachedEvents && cachedEvents.length > 0 && eventsGovernAttention(session)) {
     const model = activeModelCache.get(session.id, cachedEvents);
     const openPermissions = openPermissionCount(model, session);
-    const openQuestions = model.questions.filter((q) => q.status === "pending").length;
+    const openQuestions = openQuestionCounts(model).all;
     if (attention === undefined || attention.permissions !== openPermissions || attention.questions !== openQuestions) {
       attention = {
         questions: openQuestions,
@@ -2649,6 +2656,15 @@ export function openPage(pageId: string, resource: string | null = null, options
 export function useOpenPage(): ActivePage | null {
   useSyncExternalStore(subscribePages, pagesVersion);
   return useStore((s) => s.activePage !== null && getPage(s.activePage.pageId) ? s.activePage : null);
+}
+
+/** The chat whose row is current in the lists: the open chat, or the one the
+ *  open page is about. No chat while any other page owns the canvas. */
+export function useCurrentSessionId(): string | null {
+  useSyncExternalStore(subscribePages, pagesVersion);
+  return useStore((s) => s.activePage === null
+    ? s.activeSessionId
+    : getPage(s.activePage.pageId)?.chat?.(s.activePage.resource) ?? null);
 }
 
 /** Note where a link opened a chat from; null when it was opened otherwise. */
@@ -3073,7 +3089,7 @@ export function applyEvents(
       }
       const model = eventsGovernAttention(cur) ? activeModelCache.get(sessionId, merged) : undefined;
       const openPermissions = model ? openPermissionCount(model, cur) : 0;
-      const openQuestions = model ? model.questions.filter((q) => q.status === "pending").length : 0;
+      const { asked, all: openQuestions } = model ? openQuestionCounts(model) : { asked: 0, all: 0 };
       const needsAttentionUpdate = model !== undefined && (
         cur.attention === undefined
         || cur.attention.permissions !== openPermissions
@@ -3093,7 +3109,7 @@ export function applyEvents(
                 unread: prev.attention?.unread ?? 0,
                 ...(prev.attention?.goalStatus ? { goalStatus: prev.attention.goalStatus } : {}),
               },
-              ...(openPermissions > 0 || openQuestions > 0 ? { status: "waiting" } : {}),
+              ...(openPermissions > 0 || asked > 0 ? { status: "waiting" } : {}),
             } : {}),
           };
         }

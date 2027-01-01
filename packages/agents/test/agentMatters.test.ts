@@ -79,7 +79,7 @@ test("a matter goes on the route, with the origin and the profile of the run tha
   const { call, created, sent, matters, tasks } = rig();
   await call("start", "run-chat", task);
   assert.deepEqual(created, [{
-    projectId: "p", title: "Лист майстерні", purpose: "agents.matter", origin: { source: "agents", wake: "schedule", label: "Склад" },
+    projectId: "p", title: "Лист майстерні", purpose: "agents.matter", origin: { source: "agents", wake: "schedule", label: "Склад", id: "agent-a" },
     model: { providerID: "x", modelID: "backup" }, harness: { mode: "pinned", harnessId: "h2" },
   }]);
   assert.equal("parentId" in created[0]!, false);

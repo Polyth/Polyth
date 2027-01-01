@@ -10,7 +10,7 @@ import { ACCOUNT_CONNECTORS_SOURCE_ID, type ContextSourceRef } from "@polyth/plu
 /** Read by a worker in place of the sections `workerLeavesOut` drops. */
 export const delegatedWorkerSection = `## Delegated work
 
-Another agent gave you this task and reads your answer; a person may open this chat. Do the task in the packet and finish with a short report: what you did, evidence (commands and results), files, your commit when isolated, what remains. Use your question tool only when you are blocked on the person; otherwise put the question in the report. No harness-native subagents; delegate through Polyth only when the packet asks for it. If a person writes in this chat, answer them normally.`;
+An agent gave you this task and reads your answer; a person may look in. End with a short report: what is true now, proof (commands, results), what you did not check, files, commit when isolated. Last line: \`Result:\` and one sentence for the person, in the language the packet names. What the packet does not leave to you (scope, shared contracts, money, anything hard to undo) is a question in the report, not a guess. Use your question tool only when blocked on the person. No harness-native subagents; delegate via Polyth only if asked. If a person writes, answer them normally.`;
 
 /** The section a worker reads; `connectors` names what its harness would have
  *  loaded from the person's account and does not here. */

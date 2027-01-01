@@ -160,6 +160,18 @@ test("a daily time reads as every day, whichever way it was written, and a writt
   assert.match(recurrenceSummary({ kind: "cron", expression: "*/5 9-17 * * *", timeZone: "UTC" }), /^Custom schedule/);
 });
 
+test("several hours of a day are named, or told by their step when there are many", () => {
+  const says = (expression: string) => recurrenceSummary({ kind: "cron", expression, timeZone: "UTC" });
+  assert.equal(says("0 * * * *"), "Every hour");
+  assert.equal(says("30 * * * *"), "Every hour · :30");
+  assert.equal(says("0 8,14,20 * * *"), "Every day · 08:00, 14:00, 20:00");
+  assert.equal(says("0 */6 * * *"), "Every day · 00:00, 06:00, 12:00, 18:00");
+  assert.equal(says("0 8-22/2 * * *"), "Every day · 08:00–22:00, every 2 h");
+  assert.equal(says("15 8,20 * * 1-5"), "Every week · Mon, Tue, Wed, Thu, Fri · 08:15, 20:15");
+  for (const other of ["0 9 1,15 * *", "0 9 * 6 *", "0 8-7 * * *", "0 8/0 * * *", "0 9,x * * *"]) assert.match(says(other), /^Custom schedule/, other);
+  assert.equal(recurrenceSummary({ kind: "cron", expression: "0 8,20 * * *", timeZone: "UTC" }, { inline: true }), "every day · 08:00, 20:00");
+});
+
 test("switching Weekly or Monthly back to Once keeps the chosen clock", () => {
   const weekly = { mode: "weekly" as const, days: [2], hour: 7, minute: 45, timeZone: "UTC" };
   for (const from of [weekly, { mode: "monthly" as const, dayOfMonth: 9, hour: 7, minute: 45, timeZone: "UTC" }]) {
@@ -265,6 +277,12 @@ function fakeServer(initial: ScheduleTaskDto[] = [], draft?: unknown) {
     if (url.includes("/permission")) {
       writes.push({ url, body });
       return response({ ok: true });
+    }
+    if (url.endsWith("/review")) {
+      writes.push({ url, body });
+      const index = tasks.findIndex((task) => url.includes(`/${task.id}/`));
+      tasks[index] = { ...tasks[index]!, lastReview: { at: Date.now(), sessionId: "one-more", state: "running" } };
+      return response(tasks[index]);
     }
     if (url === "/api/schedule" || url.startsWith("/api/schedule?")) return response({ tasks, loopErrors: [] });
     throw new Error(`Unexpected request: ${url}`);
@@ -999,7 +1017,7 @@ test("settings are folded rows, one open at a time; fine-tuning opens on demand 
   await openRow(view.container, "notify");
   assert.deepEqual(open(), ["notify"], "one opens, the other closes");
   await openRow(view.container, "limits");
-  assert.deepEqual(rows(), ["look", "charter", "when", "model", "allowed", "notify", "wakes", "memory", "failures", "limits", "file"]);
+  assert.deepEqual(rows(), ["look", "charter", "when", "model", "allowed", "notify", "wakes", "memory", "failures", "limits", "review", "file"]);
   assert.equal(localStorage.getItem("polyth.agents.advancedSettings"), "1");
   await view.unmount();
 });
@@ -1011,12 +1029,13 @@ async function settingsOf(project: string, extra: Partial<ScheduleTaskDto> = {})
   activateProject(project);
   const id = `agent-${project}`;
   const server = fakeServer([{ ...taskFor(project, "Watch the prices."), id, title: "Price watcher", runs: 1, ...extra }]);
-  const view = await mounted(agentsPage(id).element);
+  const page = agentsPage(id);
+  const view = await mounted(page.element);
   await act(async () => { await delay(30); });
   await openAgentPart(view.container, "Settings");
   const patches = () => server.writes.filter((write) => write.url === `/api/schedule/${id}`).map((write) => write.body);
   const saved = () => view.container.querySelector(".agent-saved")?.textContent ?? "";
-  return { view, patches, saved };
+  return { view, patches, saved, sessions: page.sessions, writes: server.writes };
 }
 
 test("a choice in the settings is saved at once, alone, and can be taken back", async (t) => {
@@ -1030,6 +1049,39 @@ test("a choice in the settings is saved at once, alone, and can be taken back", 
   assert.equal(patches().length, 2);
   assert.notEqual(patches()[1]!.notify, "off");
   assert.equal(view.container.querySelector<HTMLInputElement>('[data-part="notify"] input[value="off"]')!.checked, false);
+});
+
+test("the weekly review is on until it is switched off; its row leads to the last one and begins one more", async (t) => {
+  const ran = { runId: "r1", startedAt: Date.now() - 3_600_000, status: "ok" as const };
+  const { view, patches, sessions, writes } = await settingsOf("ag-review", {
+    history: [ran], lastReview: { at: Date.now(), sessionId: "the-review", state: "done", proposed: 2 },
+  });
+  t.after(() => view.unmount());
+  const review = await openRow(view.container, "review");
+  assert.equal(review.querySelector(".agent-fold-value")!.textContent, "standard");
+  const last = buttonNamed(review, /suggestions: 2$/)!;
+  await act(async () => { last.click(); await delay(10); });
+  assert.deepEqual(sessions, ["the-review"]);
+  await act(async () => { review.querySelector<HTMLElement>('[role="switch"]')!.click(); await delay(40); });
+  assert.deepEqual(patches(), [{ review: "off" }]);
+  assert.equal(view.container.querySelector('[data-part="review"] .agent-fold-value')!.textContent, "off");
+  await act(async () => { buttonNamed(view.container.querySelector('[data-part="review"]')!, "Review now")!.click(); await delay(40); });
+  assert.ok(writes.some(({ url }) => url.endsWith("/review")), "by hand it runs even when the weekly one is off");
+  assert.match(view.container.querySelector('[data-part="review"]')!.textContent!, /In progress/);
+  assert.equal(buttonNamed(view.container.querySelector('[data-part="review"]')!, "Review now")!.disabled, true);
+});
+
+test("an agent that has not worked this week has nothing to review, and one of the repository is not reviewed", async () => {
+  const idle = await settingsOf("ag-idle", { history: [{ runId: "r1", startedAt: Date.now() - 9 * 86_400_000, status: "ok" }] });
+  const row = await openRow(idle.view.container, "review");
+  assert.equal(buttonNamed(row, "Review now")!.disabled, true);
+  assert.match(row.textContent!, /has not worked in the last week/);
+  await idle.view.unmount();
+
+  const kept = await settingsOf("ag-file", { source: "loop-file" } as Partial<ScheduleTaskDto>);
+  await openRow(kept.view.container, "file");
+  assert.equal(kept.view.container.querySelector('[data-part="review"]'), null);
+  await kept.view.unmount();
 });
 
 test("a name is saved when the field is left, instructions only when confirmed, full access only when agreed to", async (t) => {

@@ -902,6 +902,13 @@ function ChatSessionSurface() {
       {/* Always the first child: the layer's index must not shift, or React
           would remount the timeline-wrap under it. `idle` is display:none. */}
       <SessionLoadingLayer key="session-load" state={load.leaving ? "leaving" : "idle"} />
+      {/* A phone has it among its header's actions. Here from the start, even
+          empty: the pinned message watches its size (PromptBookmark.tsx). */}
+      {shellMode !== "phone" && <div className="session-corner-lane">
+        <div className="session-corner">
+          <SlotHost slot="session.header.corner" context={{ sessionId, presentation: "corner" }} />
+        </div>
+      </div>}
       <div className="timeline-wrap">
         {session?.historyImport && session.historyImport.state !== "complete" && (
           <div className="session-import-status ui-meta" role="status">

@@ -51,6 +51,7 @@ import type { TunnelMessageKey } from "@polyth/tunnel/i18n";
 import type { UsageMessageKey } from "@polyth/usage/i18n";
 import type { VisualReviewMessageKey } from "@polyth/visual-review/i18n";
 import type { WalkthroughMessageKey } from "@polyth/walkthrough/i18n";
+import type { WorkProgressMessageKey } from "@polyth/work-progress/i18n";
 import type { WorkflowMessageKey } from "@polyth/workflow/i18n";
 
 import { en as p_agents } from "@polyth/agents/i18n/en";
@@ -102,6 +103,7 @@ import { en as p_tunnel } from "@polyth/tunnel/i18n/en";
 import { en as p_usage } from "@polyth/usage/i18n/en";
 import { en as p_visual_review } from "@polyth/visual-review/i18n/en";
 import { en as p_walkthrough } from "@polyth/walkthrough/i18n/en";
+import { en as p_work_progress } from "@polyth/work-progress/i18n/en";
 import { en as p_workflow } from "@polyth/workflow/i18n/en";
 
 export type PackageMessageKey =
@@ -154,6 +156,7 @@ export type PackageMessageKey =
   | UsageMessageKey
   | VisualReviewMessageKey
   | WalkthroughMessageKey
+  | WorkProgressMessageKey
   | WorkflowMessageKey;
 
 export const packageEnCatalogs: Readonly<Record<string, Record<string, string>>> = {
@@ -206,5 +209,6 @@ export const packageEnCatalogs: Readonly<Record<string, Record<string, string>>>
   "usage": p_usage,
   "visual-review": p_visual_review,
   "walkthrough": p_walkthrough,
+  "work-progress": p_work_progress,
   "workflow": p_workflow,
 };

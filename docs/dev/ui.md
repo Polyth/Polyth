@@ -3428,7 +3428,13 @@ host.slots.register({
   unit) goes Back to its parent chat when that chat is in the person's list;
   any other chat mounts `session.header.back` (context: `sessionId`,
   `presentation` `bar`|`island`), where the package that owns the session
-  renders the same `SessionBackButton` or nothing; `Header.tsx` also mounts `app.header.center`;
+  renders the same `SessionBackButton` or nothing; `session.header.corner`
+  (context: `sessionId`, `presentation` `corner`|`island`) is one sign at the
+  chat's top inline-end corner, the way to a package page about that chat: over
+  the transcript on a wide shell (`.session-corner`, clear of the launcher strip;
+  the pinned message leaves it room; where the chat's column runs under it, it
+  floats on a plate), among the actions of the phone's header;
+  `Header.tsx` also mounts `app.header.center`;
   `StatusBar.tsx` mounts `app.statusbar.leading/trailing` while the opt-in
   status bar is on (§4.10); `App.tsx` mounts `app.layers` once over the whole
   shell for package-owned floating layers (voice mode, Git's move-to-checkout
@@ -6974,7 +6980,11 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
   keeps a pinned one.
 - While a page is open the shell header shows no chat title or session
   status, the phone header renders no chat floats, and the navigators mark no
-  chat row current.
+  chat row current. A page that shows one chat in another way names it with
+  `PageDefinition.chat(resource)`: that chat's row stays current
+  (`useCurrentSessionId`). On a phone such a page stands under the chat's own
+  islands, its menu included, with the page's signs among them
+  (`components/mobile/ChatPageHeader.tsx`).
 - A chat the page opens passes
   `host.conversation.openSession(id, { back: true })`, and its header leads Back
   to the page with the resource it showed. `PageDefinition.back`
@@ -7005,6 +7015,47 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
   `packages/agents/widgets/styles.css`), so the column stays centred like a
   chat's until the lane would cut it.
 
+#### The page of a big work
+
+`packages/work-progress` (removable) shows what a chat hands out as one page:
+who is at it, what came of it, what it cost. The branch sign in the corner of the
+main chat opens it once the chat has a helper; a dot on the sign says that
+something in the chat waits for the person. A helper's own chat has no sign: its
+header leads to its parent. The page keeps the chat's column and both signs in
+the chat's place, so going between the two moves only what is read. Back, the
+browser's too, leads from the spending to the thread, then to the chat.
+
+Nothing on it is asked of a model; the server reads the chats
+(`GET /api/sessions/:id/work`, `src/work.ts`, pure). From the top:
+
+1. **Waiting for you**: questions and approvals of the main chat and of its
+   helpers, and the limit's own question. A press opens the chat that asks.
+2. **How it goes**: how many are at work out of all, for how long, and the sum,
+   which opens the spending. Once nobody is at it: how many did what they were
+   asked for, and how long it took.
+3. **The thread**, from now back to the words the work began with. Who is at work
+   first, then what ended but is not merged yet, then the rest under its day. A
+   row says what the helper does now or what came of it, by the `Result:` line of
+   its last report ([orchestration](../agents/orchestration.md)). The person's own
+   messages and answers stand among them in the chat's bubble. 60 entries come at
+   first, and whoever still needs something is always among them.
+4. **Spending and limit**: the sum, every chat's share, chats whose price is not
+   known (counted apart, never as free), and one limit in whole dollars for the
+   main chat and everyone it opened. There is none until the person sets one.
+
+**A spent limit** lets those at work finish and starts nobody new
+(`SERVER_DELEGATION_GATE`: a new chat by an agent, a workflow's next unit and an
+agent's message to any chat at rest are refused with the reason in words; a report
+to a chat it works for and words to one at work go through). Once the
+last one has ended and something was refused, Polyth asks: a card above the
+composer and a line on the page, *Wrap up* or *Add N $*. Either answer goes to the
+chat as the person's own message. The question counts as attention, so the chat is
+found by it, and holds neither the turn nor the composer. What those at work still
+spend is over the limit. The limit works on a local-trusted server only.
+
+The page reads again 0.7 s after a chat of the work changes, and every 15 s while
+somebody is at work. It remembers its place when a helper's chat leads back to it.
+
 #### Behind an agent's three dots
 
 One page holds everything that can be done with an agent
@@ -7020,7 +7071,8 @@ conversation, on a wide screen beside it. From the top:
    row stays under the finger.
 3. **Its other pages**: memory, files, and on a phone history with its search.
 4. **Fine-tuning**, folded; whether it is open is remembered in the browser. Its
-   rows say only what differs from a new agent, else that they are standard.
+   rows say only what differs from a new agent, else that they are standard. One
+   of them is [the weekly review](#the-weekly-review-of-an-agent).
 5. Duplicate and delete.
 
 Settings save themselves (`agentSettingsStore.ts`):
@@ -7060,7 +7112,16 @@ It is one list of what the agent does and one field for all of it. From the top:
 3. **Always**: what the agent looks after at every wake (`ScheduleTask.duties`,
    rules in `packages/agents/src/agentDuties.ts`), things with no date and no
    end, kept out of the charter.
-4. **Add a task**, at the page's lower edge. Only the open field asks when: at
+4. **Handed over** (`widgets/agentOpened.ts`): the chats the agent opened, in
+   whichever project they stand. An agent's own conversation has no helpers, so
+   each of these is a chat of the project's own; `SessionProjection.openedBy`
+   is what ties it to the agent. First what needs the person (it asks, it
+   failed, or its changes still wait in its own copy of the project), then what
+   goes on, then what is over, with the day and the branch it was merged into.
+   The three newest finished ones stay in sight, the rest are one press away. A
+   press on a row opens the chat. Chats opened before the field existed are not
+   listed, and an archived chat leaves the list.
+5. **Add a task**, at the page's lower edge. Only the open field asks when: at
    the next wake, always, or now.
 
 A row is one sign and its words. A press opens the task on a card
@@ -7077,6 +7138,10 @@ person only names it, and a list that was emptied is said to be empty once. The
 agent changes the list itself with `Look after:` and `Let go:` lines, only in a
 run that carries the person's words, and `polyth_agents` sets it as `duties`.
 The list wakes nobody.
+
+The agent hears of the chats it opened as well (`src/agentOpened.ts`): a new
+conversation is told of all that are not settled, a going one only of those that
+moved since its last run, eight lines at most. A light check is not told.
 
 The schedule is a page under the hour (`AgentPlan.tsx`), and each Back leads from
 it to the tasks. It holds the schedule's own fields, the next seven days, and one
@@ -7108,7 +7173,9 @@ the agent works the header speaks of the work and leads nowhere.
 The planner has the same requests as cards, one at a time (`AgentAsks.tsx` in the
 frame of `AgentCards.tsx`; their order and places in `widgets/agentTasks.ts`,
 DOM-free, `packages/agents/test/agentTasks.test.ts`): what a run stands still for,
-then what stopped the newest one, then what the reports asked. A swipe, the arrow
+then what stopped the newest one, then what the reports asked, then what
+[the weekly review](#the-weekly-review-of-an-agent) proposes. That last one
+stands only here, it is nothing the agent said. A swipe, the arrow
 keys or the signs lead to the next card, whose edge shows that there is one. An
 answer goes out the way it does in the conversation, the card says it was given,
 and the next one that waits comes by itself; one that did not go out stays on its
@@ -7185,6 +7252,65 @@ count, and, on the newest run of an agent that will wake again, when it
 starts from what this run left. Only the row's mark is red; the words stay
 in the page's ink. A report reached after a continuation or after the
 person redirected the run says so beside its time.
+
+#### The weekly review of an agent
+
+Once a week Polyth counts what an agent's week came to
+(`packages/agents/src/agentReview.ts`, pure). That asks no model, and an ordinary
+week ends there. Only a reason starts a review:
+
+| Reason | The week it stands for |
+| --- | --- |
+| `idle` | 14 or more wakes of its own, at least 70% of them found nothing, and those took a million tokens or more and at least half of the week's |
+| `failures` | 3 or more runs failed; one the person stopped does not count |
+| `spend` | 2 million tokens or more, and at least twice the week before, which had 5 runs or more |
+| `disliked` | the person marked a report as bad |
+
+A reason a review already spoke of rests for four weeks unless it got worse by
+half; a bad mark always counts.
+
+A review (`agentReviews.ts`) is one turn on the agent's own model in a chat of
+its own (`purpose: "agents.review"`, kept out of the lists; its header leads back
+to the agent). It is told the week in figures, the headlines of its runs, the
+charter and what the person declined before; words of a run are data there.
+While it runs it may only read: whatever it asks for is refused at once. Later the
+person may talk on in that chat, and is asked as in any other.
+
+Its answer holds at most three changes in an `agent-changes` block. Each is one of
+a fixed set: the schedule, the heartbeat, a part of the charter or a line more, a
+duty, notifications, runs a day, a pause. Permissions, approvals, the model,
+webhooks and the project are not in it, and what does not fit the agent as it is
+now is dropped.
+
+- **The card.** The title is the question, under it what there is now and why to
+  change it. Words of the charter are shown whole, the old and the new. Accept
+  saves the change as the settings would. Decline is kept and told to every later
+  review. It can be taken back only on the card, so a declined last card stays
+  until it is put away. A change that the agent has outgrown leaves by itself, an
+  unanswered one after 30 days: a schedule proposed against another one, also one
+  in another time zone, is never saved over what the person set since. The hours
+  of a proposed schedule are always in the agent's own time zone, because the card
+  names none.
+- **The chat.** The block is drawn as rows that lead to those cards
+  (`AgentChangesBlock.tsx`), and as one line when none of them waits: answered,
+  out of date, or dropped as not fitting. In any other chat it stays a plain block.
+- **The setting** is the row "Work review" under Fine-tuning: the weekly switch,
+  on by default (`ScheduleTask.review`, `"off"` or absent), the last review with
+  what came of it, and Review now, which needs no reason. `polyth_agents` has no
+  field for it: an agent does not switch off its own review.
+- **When.** The first look comes within a week, at a moment that follows from the
+  agent's id, so they do not come together; reviews begin between 9:00 and 20:00
+  of the agent's time zone, one a minute, not while it is paused, and a day later
+  when its daily limit is spent. One that failed is tried again the next day, and
+  after a second failure the next week; one that never got its question or was cut
+  before it had answered counts as failed. One longer than 30 minutes is stopped.
+  One that a provider's limit holds is still under way: it goes on by itself
+  within a day, or is given up. Deleting the agent stops a review at work.
+- **The notice.** One for a review that proposes something, none for the rest; it
+  opens the planner. An agent whose notifications are off sends none.
+
+A message scheduled into a chosen chat and an agent kept in a repository file are
+not reviewed.
 
 #### The composer on an agent's page
 

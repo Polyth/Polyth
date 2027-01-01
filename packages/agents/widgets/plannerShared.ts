@@ -23,6 +23,42 @@ export function dailyClock(expression: string): { hour: number; minute: number }
   return minute <= 59 && hour <= 23 ? { hour, minute } : null;
 }
 
+/** The numbers a cron field names: a star, `8`, `8-20`, either of them with a step (`8-20/3`), and lists of these. */
+function within(field: string, from: number, to: number): number[] | null {
+  const found = new Set<number>();
+  for (const part of field.split(",")) {
+    const [, all, low, high, step] = /^(?:(\*)|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/.exec(part) ?? [];
+    const start = all ? from : Number(low);
+    const end = all || (high === undefined && step !== undefined) ? to : Number(high ?? low);
+    const by = Number(step ?? 1);
+    if (!(start >= from && end <= to && start <= end && by > 0)) return null;
+    for (let at = start; at <= end; at += by) found.add(at);
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+/** Several hours of a day, every day or on some weekdays: `0 8,14,20 * * *`. */
+function hoursOf(expression: string): { hours: number[]; minute: number; days: number[] } | null {
+  const [minute = "", hour = "", dayOfMonth, month, weekday = ""] = expression.trim().split(/\s+/);
+  if (!/^\d{1,2}$/.test(minute) || dayOfMonth !== "*" || month !== "*") return null;
+  const hours = within(hour, 0, 23);
+  const days = within(weekday, 0, 7);
+  return hours && days ? { hours, minute: Number(minute), days: [...new Set(days.map((day) => day % 7))] } : null;
+}
+
+/** More of them than this are told by the first, the last and the step. */
+const HOURS_NAMED = 6;
+
+function hoursSummary({ hours, minute, days }: NonNullable<ReturnType<typeof hoursOf>>, locale: string): string {
+  const clock = (hour: number): string => formatClock(hour, minute, locale);
+  const some = days.length < 7 ? formatWeekdays(days, locale) : "";
+  if (hours.length === 24) return [tr("scheduleview.everyHour"), some, minute ? `:${String(minute).padStart(2, "0")}` : ""].filter(Boolean).join(" · ");
+  const step = hours[1]! - hours[0]!;
+  const steady = hours.length > HOURS_NAMED && hours.every((hour, index) => hour === hours[0]! + index * step);
+  const time = steady ? `${clock(hours[0]!)}–${clock(hours.at(-1)!)}, ${tr("agents.everyHoursValue", { count: step })}` : hours.map(clock).join(", ");
+  return some ? tr("scheduleview.weeklyOnValueAtValue", { days: some, time }) : tr("scheduleview.everyDayAtValue", { time });
+}
+
 export function recurrenceSummary(
   cadence: ScheduleCadenceDto | PlannerCadence | null | undefined,
   options: {
@@ -89,6 +125,8 @@ export function recurrenceSummary(
       time,
     });
   }
+  const hours = hoursOf(view.expression);
+  if (hours) return hoursSummary(hours, locale);
   if (view.description) return tr("scheduleview.customScheduleValue", { description: view.description });
   return tr("scheduleview.customSchedule");
 }

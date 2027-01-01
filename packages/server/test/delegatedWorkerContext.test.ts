@@ -183,8 +183,11 @@ test("a fork, a nested session.create chat and an automation start like a person
     assert.deepEqual(got.sections, PERSON_TEXT, chat);
     assert.deepEqual(got.capabilities, sorted(PERSON_CAPABILITIES), chat);
   }
+  assert.equal("openedBy" in forkableProjection({ id: "w", openedBy: { sessionId: "p" } } as SessionProjection), false, "a fork is the person's own");
   assert.equal("delegated" in forkableProjection({ id: "w", parentId: "p", delegated: true } as SessionProjection), false,
     "a fork of a worker is a chat of its own");
+  const spent = forkableProjection({ id: "w", costTotal: 200, tokenTotals: { input: 9, output: 9 } } as SessionProjection);
+  assert.equal("costTotal" in spent || "tokenTotals" in spent, false, "a fork has spent nothing yet");
 });
 
 test("a restart and a harness switch keep the worker's shorter start", async () => {
@@ -309,7 +312,7 @@ test("a worker keeps every tool as the profile gives it, and a lazy one runs und
 
 test("the worker section is short and says who reads, how to finish and who to ask", () => {
   assert.ok(delegatedWorkerSection.length <= 600, `${delegatedWorkerSection.length} characters`);
-  for (const part of [/agent/, /person/, /packet/, /report/, /question tool/, /native subagents/, /answer them normally/]) {
+  for (const part of [/agent/, /person/, /packet/, /report/, /`Result:` and one sentence for the person, in the language the packet names/, /question tool/, /native subagents/, /answer them normally/]) {
     assert.match(delegatedWorkerSection, part);
   }
 });

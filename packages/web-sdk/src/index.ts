@@ -639,6 +639,10 @@ export interface PageDefinition {
    * of many things and can name it: the host's `SessionBackButton` with the
    * agent's name and mark. Without it the host draws Back to `title`. */
   back?: (props: PageBackProps) => ReactNode;
+  /** The chat this page is about, for a page that shows one chat in another
+   * way: its row stays current in the lists while the page is open. Any other
+   * page leaves every chat row at rest. */
+  chat?: (resource: string | null) => string | null;
 }
 
 /** A ready-made kind of project the creation wizard offers. The server side

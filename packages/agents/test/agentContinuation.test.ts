@@ -952,7 +952,11 @@ test("a step keeps its id and the time it began while its words grow", async () 
 
 // ---- the runner and routes -----------------------------------------------------
 
-interface SessionState { status?: string; fraction?: number; usedTokens?: number; compactedAt?: number; spaceId?: string }
+interface SessionState {
+  status?: string; fraction?: number; usedTokens?: number; compactedAt?: number; spaceId?: string;
+  /** When a provider's limit that holds it is over. */
+  resumeAt?: number;
+}
 
 test("send now leaves a run that is still being admitted alone: its events are delivered", async (t) => {
   let admit!: () => void;
@@ -1086,6 +1090,7 @@ async function host(
           id, projectId: "prj", spaceId: state.spaceId ?? "spc", status: state.status ?? "idle",
           createdAt: made.get(id) ?? 1, updatedAt: 1,
           ...(purposes.has(id) ? { purpose: purposes.get(id) } : {}),
+          ...(state.resumeAt ? { resume: { resumeAt: state.resumeAt, scope: "provider", attempt: 1, userMessageSeq: 1 } } : {}),
           contextWindow: {
             source: "native", updatedAt: 1, fraction: state.fraction ?? 0.2,
             ...(state.usedTokens !== undefined ? { usedTokens: state.usedTokens } : {}),
@@ -1206,8 +1211,8 @@ test("a fresh agent's report can be answered in its own conversation", async (t)
   await say(agent.id);
   const report = agents.runsOf(agent.id)[0]!;
   assert.equal(report.sessionId, "ses1");
-  assert.deepEqual(origins.get("ses1"), { source: "agents", wake: "manual", label: "Reviewer" },
-    "lists can tell the agent's own session from a person's chat");
+  assert.deepEqual(origins.get("ses1"), { source: "agents", id: agent.id, wake: "manual", label: "Reviewer" },
+    "lists can tell the agent's own session from a person's chat, and which agent it is");
   assert.equal(report.key, rollingKeyOf(agents.get(agent.id)!));
   assert.equal(report.fresh, undefined, "a run nobody wrote to has nothing to explain");
   assert.deepEqual(await followUp(agent.id), { sessionId: "ses1", at: report.finishedAt, until: report.finishedAt! + FOLLOW_UP_WINDOW_MS });
@@ -2580,16 +2585,19 @@ test("a closed account stops its agents, what they were doing and what they had 
   hold.on = true;
   assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Watch the prices" })).status, 201);
   assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Ask the hotel" })).status, 201);
-  const [atWork, atRest] = sent.map(({ sessionId }) => sessionId);
+  assert.equal((await call(`/api/agent-standing/matters?agent=${waiting.id}`, "POST", { text: "Compare the flats" })).status, 201);
+  const [atWork, atRest, held] = sent.map(({ sessionId }) => sessionId);
   states.set(atWork!, { status: "working" });
   states.set(atRest!, { status: "idle" });
+  // A provider's limit stopped it; it would go on by itself.
+  states.set(held!, { status: "failed", resumeAt: Date.now() + 3_600_000 });
   await agents.runNow(working.id, { input: "Find a train" });
-  await until(() => sent.length === 3);
+  await until(() => sent.length === 4);
   await agents.runNow(working.id, { input: "And the return?" }); // waits for the run
 
   await accounts.close("u");
   await until(() => agents.runsOf(working.id)[0]!.status !== "running");
-  assert.deepEqual(aborted.toSorted(), [atWork, sent[2]!.sessionId].toSorted());
+  assert.deepEqual(aborted.toSorted(), [atWork, held, sent[3]!.sessionId].toSorted());
   assert.equal(agents.runsOf(working.id)[0]!.stopped, true);
   assert.deepEqual([working, waiting, someoneElses].map(({ id }) => agents.get(id)!.enabled), [false, false, true]);
 
@@ -2597,7 +2605,7 @@ test("a closed account stops its agents, what they were doing and what they had 
   for (const task of agents.list()) if (task.nextRunAt !== null) task.nextRunAt = Date.now();
   assert.equal(await agents.tick(), 1);
   await settled(someoneElses.id);
-  assert.equal(sent.length, 4, "only the other person's agent woke");
+  assert.equal(sent.length, 5, "only the other person's agent woke");
   assert.equal(agents.runsOf(someoneElses.id)[0]!.status, "ok");
 });
 

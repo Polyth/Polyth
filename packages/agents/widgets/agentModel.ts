@@ -131,6 +131,8 @@ export interface AgentDraftState {
   heartbeatChecklist: string;
   /** Which finished runs notify the person. */
   notify: AgentNotifyPolicyDto;
+  /** A chat of its own looks at the agent's work once a week. */
+  review: boolean;
 }
 
 export const AGENT_COLORS: readonly AgentColorDto[] = ["neutral", "blue", "green", "amber", "purple", "red"];
@@ -177,6 +179,7 @@ export function emptyDraft(projectId: string): AgentDraftState {
     heartbeatTimeZone: localTimeZone(),
     heartbeatChecklist: "",
     notify: "alerts",
+    review: true,
   };
 }
 
@@ -220,6 +223,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     conversations: task.conversations === "auto" ? "auto" : "manual",
     ...heartbeatFields(task.heartbeat, task.beatModel),
     notify: task.notify ?? "alerts",
+    review: task.review !== "off",
   };
 }
 
@@ -396,6 +400,7 @@ export const SETTING_PARTS = {
   approvals: { keys: ["approvals"], fields: ["approvalAction", "approvalMinutes"] },
   permissions: { keys: ["permissions"], fields: ["permissions"] },
   notify: { keys: ["notify"], fields: ["notify"] },
+  review: { keys: ["review"], fields: ["review"] },
 } satisfies Record<string, SettingPart>;
 export type SettingPartId = keyof typeof SETTING_PARTS;
 const PART_IDS = Object.keys(SETTING_PARTS) as SettingPartId[];
@@ -488,6 +493,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     heartbeat: heartbeat ?? null,
     beatModel: beatModelOf(draft) ?? null,
     notify: draft.notify,
+    review: draft.review ? "weekly" : "off",
     enabled,
   };
 }

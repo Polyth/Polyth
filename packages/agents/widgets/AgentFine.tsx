@@ -5,13 +5,16 @@ import { type AgentEventLogEntryDto, type AgentEventSourceDto, type AgentEventTr
 import { useStore } from "../../../apps/web/src/store.ts";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  Button, confirmAlert, Menu, Notice, PlusIcon, Select, Switch, Textarea, TextInput, type MenuEntry,
+  Button, ChevronRightIcon, confirmAlert, Menu, Notice, PlusIcon, Select, Switch, Textarea, TextInput, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { composeAgentPrompt } from "../src/agentPrompt.ts";
 import { beatsPerDay, CHECKLIST_LIMIT, clockOf, HEARTBEAT_STEPS } from "../src/agentHeartbeat.ts";
+import { WEEK_MS } from "../src/agentReview.ts";
 import { viewToCadence } from "../src/cadenceView.ts";
 import AgentFileEditor from "./AgentFileEditor.tsx";
 import { AgentChoice, AgentLine } from "./AgentFold.tsx";
+import { reviewAgent } from "./agentActions.ts";
+import { dayLabel } from "./agentDates.ts";
 import EventTriggerRow from "./EventTriggerRow.tsx";
 import {
   charterTokens, emptyDraft, heartbeatOf, heartbeatRests, newEventTrigger, parseBudget, type AgentDraftState, type ContextMode,
@@ -69,6 +72,7 @@ export const fineValues = {
     return joined((["runsPerDay", "tokensPerDay", "costPerDay"] as const)
       .map((key) => budget[key] !== undefined && `${tr(`agents.${key}`)}: ${budget[key]!.toLocaleString(getLocale())}`));
   },
+  review: (draft: AgentDraftState): string => (draft.review ? "" : tr("agents.review.off")),
 };
 
 // ---- the panels ----------------------------------------------------------------
@@ -462,6 +466,42 @@ export function LimitsPanel({ draft, onChange }: PanelProps) {
       ))}
       {invalid.size > 0 && <p className="agent-field-error" role="alert">{tr("agents.blockerBudget")}</p>}
       <p className="agent-field-hint">{tr("agents.budgetNote")}</p>
+    </>
+  );
+}
+
+/** The weekly look at its work: on or off, what the last one came to, and one more now. */
+export function ReviewPanel({ draft, onChange, task, onOpen }: PanelProps & {
+  task: ScheduleTaskDto | null;
+  onOpen?: ((sessionId: string) => void) | undefined;
+}) {
+  const [asked, setAsked] = useState(false);
+  const last = task?.lastReview;
+  const running = asked || last?.state === "running";
+  const worked = task?.history?.some(({ startedAt, status }) => startedAt > Date.now() - WEEK_MS && status !== "skipped" && status !== "running");
+  return (
+    <>
+      <AgentLine label={tr("agents.review.weekly")} hint={tr("agents.review.hint")}>
+        <Switch checked={draft.review} label={`${tr("agents.review.title")}: ${tr("agents.review.weekly")}`} onChange={(review) => onChange({ ...draft, review })} />
+      </AgentLine>
+      {last && (
+        <AgentLine label={tr("agents.review.last")}>
+          <Button size="sm" variant="ghost" iconEnd={ChevronRightIcon} disabled={!onOpen} onClick={() => onOpen?.(last.sessionId)}>
+            {last.state === "running" ? tr("agents.review.running")
+              : `${dayLabel(last.at)} · ${last.state === "failed" ? tr("agents.review.failed")
+                : last.proposed ? tr("agents.review.proposedValue", { count: last.proposed }) : tr("agents.review.nothing")}`}
+          </Button>
+        </AgentLine>
+      )}
+      {task && (
+        <div className="agent-fold-actions">
+          <Button
+            size="sm" busy={running} disabled={running || !worked}
+            onClick={() => { setAsked(true); void reviewAgent(task).finally(() => setAsked(false)); }}
+          >{tr("agents.review.run")}</Button>
+          {!worked && <span className="agent-field-hint">{tr("agents.review.noWork")}</span>}
+        </div>
+      )}
     </>
   );
 }
